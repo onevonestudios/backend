@@ -1,0 +1,17 @@
+import { z } from 'zod';
+import { createZodDto } from 'nestjs-zod';
+import { SkillTier, GameVersion, Platform } from '@prisma/client';
+
+export const createLeagueSchema = z.object({
+  name: z.string().min(2).max(100),
+  tier: z.nativeEnum(SkillTier),
+  gameVersion: z.nativeEnum(GameVersion),
+  platform: z.nativeEnum(Platform),
+  seasonStartDate: z.string().datetime(),
+  seasonEndDate: z.string().datetime(),
+  maxPlayers: z.number().int().min(10).max(30).default(20),
+  description: z.string().max(1000).optional(),
+});
+
+export class CreateLeagueDto extends createZodDto(createLeagueSchema) {}
+

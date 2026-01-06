@@ -1,0 +1,48 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import { EventEmitterModule } from '@nestjs/event-emitter';
+import { ConfigModule } from './config/config.module';
+import { DatabaseModule } from './database/database.module';
+import { AuthModule } from './auth/auth.module';
+import { UsersModule } from './users/users.module';
+import { SkillVerificationModule } from './skill-verification/skill-verification.module';
+import { LeaguesModule } from './leagues/leagues.module';
+import { MatchesModule } from './matches/matches.module';
+import { StatisticsModule } from './statistics/statistics.module';
+import { PromotionRelegationModule } from './promotion-relegation/promotion-relegation.module';
+import { FileUploadModule } from './common/file-upload/file-upload.module';
+import { EmailModule } from './common/email/email.module';
+import { ListenersModule } from './common/listeners/listeners.module';
+import { AppController } from './app.controller';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+
+@Module({
+  imports: [
+    ConfigModule,
+    DatabaseModule,
+    EventEmitterModule.forRoot(),
+    ListenersModule,
+    AuthModule,
+    UsersModule,
+    SkillVerificationModule,
+    LeaguesModule,
+    MatchesModule,
+    StatisticsModule,
+    PromotionRelegationModule,
+    FileUploadModule,
+    EmailModule,
+  ],
+  controllers: [AppController],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+  ],
+})
+export class AppModule {}

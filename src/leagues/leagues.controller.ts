@@ -1,0 +1,100 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Param,
+  Body,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { LeaguesService } from './leagues.service';
+import { CreateLeagueDto } from './dto/create-league.dto';
+import { RegisterLeagueDto } from './dto/register-league.dto';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { UserRole, LeagueStatus } from '@prisma/client';
+
+@ApiTags('Leagues')
+@Controller('leagues')
+export class LeaguesController {
+  constructor(private readonly leaguesService: LeaguesService) {}
+
+  @Post()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Create a new league (Admin only)' })
+  @ApiResponse({ status: 201, description: 'League created successfully' })
+  async createLeague(@Body() createLeagueDto: CreateLeagueDto) {
+    return this.leaguesService.createLeague(createLeagueDto);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'Get all leagues' })
+  @ApiResponse({ status: 200, description: 'Leagues retrieved successfully' })
+  async getAllLeagues(
+    @Query('tier') tier?: string,
+    @Query('platform') platform?: string,
+    @Query('gameVersion') gameVersion?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.leaguesService.getAllLeagues(tier, platform, gameVersion, status);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get league by ID' })
+  @ApiResponse({ status: 200, description: 'League retrieved successfully' })
+  async getLeagueById(@Param('id') id: string) {
+    return this.leaguesService.getLeagueById(id);
+  }
+
+  @Post(':id/register')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Register for a league' })
+  @ApiResponse({ status: 201, description: 'Registration successful' })
+  async registerForLeague(
+    @Param('id') leagueId: string,
+    @CurrentUser() user: any,
+  ) {
+    return this.leaguesService.registerForLeague(user.id, { leagueId });
+  }
+
+  @Put('registrations/:id/approve')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Approve league registration (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Registration approved' })
+  async approveRegistration(@Param('id') id: string) {
+    return this.leaguesService.approveRegistration(id);
+  }
+
+  @Put('registrations/:id/reject')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Reject league registration (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Registration rejected' })
+  async rejectRegistration(@Param('id') id: string) {
+    return this.leaguesService.rejectRegistration(id);
+  }
+
+  @Put(':id/status')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Update league status (Admin only)' })
+  @ApiResponse({ status: 200, description: 'League status updated' })
+  async updateLeagueStatus(
+    @Param('id') id: string,
+    @Body('status') status: LeagueStatus,
+  ) {
+    return this.leaguesService.updateLeagueStatus(id, status);
+  }
+}
+

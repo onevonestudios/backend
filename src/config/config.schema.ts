@@ -1,0 +1,78 @@
+import { z } from 'zod';
+
+export const configSchema = z.object({
+
+  // Database
+  DATABASE_URL: z.string().min(1),
+  POSTGRES_USER: z.string().optional(),
+  POSTGRES_PASSWORD: z.string().optional(),
+  POSTGRES_DB: z.string().optional(),
+  POSTGRES_PORT: z.string().optional(),
+
+  // Application
+  NODE_ENV: z.enum(['development', 'production', 'staging', 'localhost', 'test']).default('development'),
+  PORT: z.string().default('3000'),
+  FRONTEND_URL: z.string().url().default('http://localhost:3001'),
+
+  // JWT Authentication
+  JWT_SECRET: z.string().min(32),
+  JWT_REFRESH_SECRET: z.string().min(32),
+  JWT_EXPIRATION: z.string().default('1h'),
+  JWT_REFRESH_EXPIRATION: z.string().default('7d'),
+
+  // Email Configuration
+  EMAIL_PROVIDER: z.enum(['smtp', 'aws-ses', 'resend']).default('smtp'),
+  EMAIL_FROM: z.string().email().optional(),
+  EMAIL_FROM_NAME: z.string().optional(),
+  
+  // SMTP Configuration (for EMAIL_PROVIDER=smtp)
+  EMAIL_HOST: z.string().optional(),
+  EMAIL_PORT: z.string().optional(),
+  EMAIL_USER: z.string().optional(),
+  EMAIL_PASSWORD: z.string().optional(),
+  
+  // AWS SES Configuration (for EMAIL_PROVIDER=aws-ses)
+  AWS_SES_REGION: z.string().optional(),
+  AWS_SES_ACCESS_KEY_ID: z.string().optional(),
+  AWS_SES_SECRET_ACCESS_KEY: z.string().optional(),
+  
+  // Resend Configuration (for EMAIL_PROVIDER=resend)
+  RESEND_API_KEY: z.string().optional(),
+
+  // AWS S3 Configuration
+  AWS_ACCESS_KEY_ID: z.string().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  AWS_REGION: z.string().optional(),
+  AWS_S3_BUCKET: z.string().optional(),
+
+  // Cloudflare R2 Configuration
+  CLOUDFLARE_R2_ACCOUNT_ID: z.string().optional(),
+  CLOUDFLARE_R2_ACCESS_KEY_ID: z.string().optional(),
+  CLOUDFLARE_R2_SECRET_ACCESS_KEY: z.string().optional(),
+  CLOUDFLARE_R2_BUCKET: z.string().optional(),
+
+  // File Upload
+  MAX_FILE_SIZE: z.string().default('5242880'), // 5MB
+  UPLOAD_DEST: z.string().default('./uploads'),
+
+  // Rate Limiting
+  THROTTLE_TTL: z.string().default('60'),
+  THROTTLE_LIMIT: z.string().default('10'),
+
+  // Swagger
+  SWAGGER_ENABLED: z.string().default('true'),
+
+  // OAuth Providers
+  TWITCH_CLIENT_ID: z.string().optional(),
+  TWITCH_CLIENT_SECRET: z.string().optional(),
+  TWITCH_REDIRECT_URI: z.string().url().optional(),
+  DISCORD_CLIENT_ID: z.string().optional(),
+  DISCORD_CLIENT_SECRET: z.string().optional(),
+  DISCORD_REDIRECT_URI: z.string().url().optional(),
+  EA_CLIENT_ID: z.string().optional(),
+  EA_CLIENT_SECRET: z.string().optional(),
+  EA_REDIRECT_URI: z.string().url().optional(),
+});
+
+export type ConfigSchema = z.infer<typeof configSchema>;
+

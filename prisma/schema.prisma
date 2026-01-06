@@ -1,0 +1,460 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Enums
+enum UserRole {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum GameVersion {
+  FC25
+  FC26
+}
+
+enum Platform {
+  PC
+  PS5
+  XBOX
+}
+
+enum SkillTier {
+  ELITE // Div 1-2
+  ADVANCED // Div 3-5
+  INTERMEDIATE // Div 6-8
+  BEGINNER // Div 9-10
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LeagueStatus {
+  DRAFT
+  REGISTRATION_OPEN
+  REGISTRATION_CLOSED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum SeasonStatus {
+  UPCOMING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum MatchStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  POSTPONED
+}
+
+enum ResultStatus {
+  PENDING
+  CONFIRMED
+  DISPUTED
+  ADMIN_OVERRIDE
+}
+
+enum DisputeStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
+enum PromotionType {
+  PROMOTION
+  RELEGATION
+}
+
+enum OAuthProvider {
+  TWITCH
+  DISCORD
+  EA
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum OtpType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+  PHONE_VERIFICATION
+}
+
+// User & Profile Models
+model User {
+  id                     String    @id @default(cuid())
+  firstName              String?
+  lastName               String?
+  email                  String?   @unique
+  phone                  String?   @unique
+  password               String?
+  dob                    DateTime?
+  gender                 Gender?
+  role                   UserRole  @default(USER)
+  emailVerified          Boolean   @default(false)
+  emailVerificationToken String?
+  passwordResetToken     String?
+  passwordResetExpires   DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  profile               Profile?
+  otps                  Otp[]
+  oauthAccounts         OAuthAccount[]
+  gamingPlatformLinks   GamingPlatformLink[]
+  skillVerifications    SkillVerification[]
+  leagueRegistrations   LeagueRegistration[]
+  matchesAsPlayer1      Match[]              @relation("Player1Matches")
+  matchesAsPlayer2      Match[]              @relation("Player2Matches")
+  submittedResults      MatchResult[]        @relation("SubmittedBy")
+  confirmedResults      MatchResult[]        @relation("ConfirmedBy")
+  disputes              MatchDispute[]       @relation("DisputeFiler")
+  resolvedDisputes      MatchDispute[]       @relation("DisputeResolver")
+  playerStatistics      PlayerStatistics[]
+  matchHistory          MatchHistory[]
+  promotionHistory      PromotionHistory[]
+  reviewedVerifications SkillVerification[]  @relation("ReviewedBy")
+
+  @@index([email])
+  @@index([emailVerified])
+  @@map("users")
+}
+
+model OAuthAccount {
+  id             String        @id @default(cuid())
+  userId         String
+  provider       OAuthProvider
+  providerId     String // External provider user ID
+  email          String?
+  username       String?
+  displayName    String?
+  avatarUrl      String?
+  accessToken    String? // Encrypted in production
+  refreshToken   String? // Encrypted in production
+  tokenExpiresAt DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerId])
+  @@unique([userId, provider])
+  @@index([userId])
+  @@index([provider, providerId])
+  @@map("oauth_accounts")
+}
+
+model Profile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  displayName String
+  avatarUrl   String?
+  bio         String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model Otp {
+  id        String   @id @default(cuid())
+  userId    String?
+  email     String?
+  code      String   // 6-digit OTP code
+  type      OtpType
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([email])
+  @@index([code, type, used])
+  @@index([expiresAt])
+  @@map("otps")
+}
+
+model GamingPlatformLink {
+  id          String      @id @default(cuid())
+  userId      String
+  platform    Platform
+  platformId  String // PSN ID, Xbox Gamertag, EA ID, Steam ID
+  gameVersion GameVersion
+  verified    Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, platform, gameVersion])
+  @@index([userId])
+  @@index([platform, gameVersion])
+  @@map("gaming_platform_links")
+}
+
+// Skill Verification Models
+model SkillVerification {
+  id            String             @id @default(cuid())
+  userId        String
+  gameVersion   GameVersion
+  screenshotUrl String
+  status        VerificationStatus @default(PENDING)
+  skillTier     SkillTier?
+  adminNotes    String?
+  reviewedBy    String?
+  reviewedAt    DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  user     User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewer User? @relation("ReviewedBy", fields: [reviewedBy], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([gameVersion])
+  @@map("skill_verifications")
+}
+
+// League Models
+model League {
+  id              String       @id @default(cuid())
+  name            String
+  tier            SkillTier
+  gameVersion     GameVersion
+  platform        Platform
+  seasonStartDate DateTime
+  seasonEndDate   DateTime
+  status          LeagueStatus @default(DRAFT)
+  maxPlayers      Int          @default(20)
+  description     String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  seasons              Season[]
+  registrations        LeagueRegistration[]
+  matches              Match[]
+  playerStatistics     PlayerStatistics[]
+  promotionHistoryFrom PromotionHistory[]   @relation("FromLeague")
+  promotionHistoryTo   PromotionHistory[]   @relation("ToLeague")
+
+  @@index([tier, platform, gameVersion])
+  @@index([status])
+  @@index([gameVersion, platform])
+  @@map("leagues")
+}
+
+model Season {
+  id        String       @id @default(cuid())
+  leagueId  String
+  startDate DateTime
+  endDate   DateTime
+  status    SeasonStatus @default(UPCOMING)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  league           League             @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  matches          Match[]
+  playerStatistics PlayerStatistics[]
+  promotionHistory PromotionHistory[]
+
+  @@index([leagueId])
+  @@index([status])
+  @@map("seasons")
+}
+
+model LeagueRegistration {
+  id           String             @id @default(cuid())
+  leagueId     String
+  userId       String
+  status       RegistrationStatus @default(PENDING)
+  registeredAt DateTime           @default(now())
+  approvedAt   DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  league League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([leagueId, userId])
+  @@index([leagueId])
+  @@index([userId])
+  @@index([status])
+  @@map("league_registrations")
+}
+
+// Match Models
+model Match {
+  id            String      @id @default(cuid())
+  leagueId      String
+  seasonId      String
+  player1Id     String
+  player2Id     String
+  scheduledDate DateTime
+  status        MatchStatus @default(SCHEDULED)
+  resultId      String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  league       League         @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  season       Season         @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  player1      User           @relation("Player1Matches", fields: [player1Id], references: [id])
+  player2      User           @relation("Player2Matches", fields: [player2Id], references: [id])
+  result       MatchResult?
+  matchHistory MatchHistory[]
+
+  @@index([leagueId])
+  @@index([seasonId])
+  @@index([player1Id])
+  @@index([player2Id])
+  @@index([status])
+  @@index([scheduledDate])
+  @@map("matches")
+}
+
+model MatchResult {
+  id            String       @id @default(cuid())
+  matchId       String       @unique
+  player1Score  Int
+  player2Score  Int
+  submittedBy   String
+  confirmedBy   String?
+  status        ResultStatus @default(PENDING)
+  screenshotUrl String?
+  submittedAt   DateTime     @default(now())
+  confirmedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  match     Match         @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  submitter User          @relation("SubmittedBy", fields: [submittedBy], references: [id])
+  confirmer User?         @relation("ConfirmedBy", fields: [confirmedBy], references: [id])
+  dispute   MatchDispute?
+
+  @@index([matchId])
+  @@index([status])
+  @@index([submittedAt])
+  @@map("match_results")
+}
+
+model MatchDispute {
+  id              String        @id @default(cuid())
+  matchResultId   String        @unique
+  filedBy         String
+  reason          String
+  evidenceUrl     String?
+  status          DisputeStatus @default(PENDING)
+  resolvedBy      String?
+  resolvedAt      DateTime?
+  resolutionNotes String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  matchResult MatchResult @relation(fields: [matchResultId], references: [id], onDelete: Cascade)
+  filer       User        @relation("DisputeFiler", fields: [filedBy], references: [id])
+  resolver    User?       @relation("DisputeResolver", fields: [resolvedBy], references: [id])
+
+  @@index([matchResultId])
+  @@index([status])
+  @@index([filedBy])
+  @@map("match_disputes")
+}
+
+// Statistics Models
+model PlayerStatistics {
+  id            String   @id @default(cuid())
+  userId        String
+  leagueId      String
+  seasonId      String
+  matchesPlayed Int      @default(0)
+  wins          Int      @default(0)
+  draws         Int      @default(0)
+  losses        Int      @default(0)
+  goalsFor      Int      @default(0)
+  goalsAgainst  Int      @default(0)
+  points        Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  league League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, leagueId, seasonId])
+  @@index([userId])
+  @@index([leagueId])
+  @@index([seasonId])
+  @@index([points])
+  @@map("player_statistics")
+}
+
+model MatchHistory {
+  id         String   @id @default(cuid())
+  userId     String
+  matchId    String
+  opponentId String
+  result     String // "win", "draw", "loss"
+  score      String // "3-1" format
+  date       DateTime
+  createdAt  DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([matchId])
+  @@index([date])
+  @@map("match_history")
+}
+
+// Promotion/Relegation Models
+model PromotionHistory {
+  id           String        @id @default(cuid())
+  userId       String
+  fromLeagueId String
+  toLeagueId   String
+  seasonId     String
+  type         PromotionType
+  createdAt    DateTime      @default(now())
+
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromLeague League @relation("FromLeague", fields: [fromLeagueId], references: [id])
+  toLeague   League @relation("ToLeague", fields: [toLeagueId], references: [id])
+  season     Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([seasonId])
+  @@index([type])
+  @@map("promotion_history")
+}

@@ -1,0 +1,63 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: touchline-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # backend:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile
+  #   container_name: touchline-backend
+  #   restart: unless-stopped
+  #   ports:
+  #     - "${PORT}:3000"
+  #   env_file:
+  #     - .env
+  #   environment:
+  #     DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+  #     NODE_ENV: ${NODE_ENV}
+  #     PORT: 3000
+  #     JWT_SECRET: ${JWT_SECRET}
+  #     JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+  #     JWT_EXPIRATION: ${JWT_EXPIRATION}
+  #     JWT_REFRESH_EXPIRATION: ${JWT_REFRESH_EXPIRATION}
+  #     EMAIL_HOST: ${EMAIL_HOST}
+  #     EMAIL_PORT: ${EMAIL_PORT}
+  #     EMAIL_USER: ${EMAIL_USER}
+  #     EMAIL_PASSWORD: ${EMAIL_PASSWORD}
+  #     EMAIL_FROM: ${EMAIL_FROM}
+  #     AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+  #     AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+  #     AWS_REGION: ${AWS_REGION}
+  #     AWS_S3_BUCKET: ${AWS_S3_BUCKET}
+  #     CLOUDFLARE_R2_ACCOUNT_ID: ${CLOUDFLARE_R2_ACCOUNT_ID}
+  #     CLOUDFLARE_R2_ACCESS_KEY_ID: ${CLOUDFLARE_R2_ACCESS_KEY_ID}
+  #     CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${CLOUDFLARE_R2_SECRET_ACCESS_KEY}
+  #     CLOUDFLARE_R2_BUCKET: ${CLOUDFLARE_R2_BUCKET}
+  #     FRONTEND_URL: ${FRONTEND_URL}
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   volumes:
+  #     - ./uploads:/app/uploads
+  #   command: sh -c "pnpm prisma migrate deploy && node dist/main.js"
+
+volumes:
+  postgres_data:
+

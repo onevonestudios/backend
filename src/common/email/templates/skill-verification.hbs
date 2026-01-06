@@ -1,0 +1,9 @@
+<h1>Skill Verification {{#if (eq status "approved")}}Approved{{else}}Rejected{{/if}}</h1>
+<p>Your skill verification has been <strong>{{status}}</strong>.</p>
+{{#if notes}}
+<p><strong>Notes:</strong> {{notes}}</p>
+{{/if}}
+<p>Visit your profile to see your updated status.</p>
+<p>
+  <a href="{{frontendUrl}}/profile" class="button">View Profile</a>
+</p>

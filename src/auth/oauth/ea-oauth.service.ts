@@ -1,0 +1,194 @@
+import { Injectable, BadRequestException } from '@nestjs/common';
+import { ConfigService } from '../../config/config.service';
+import { PrismaService } from '../../database/prisma.service';
+import { JwtService } from '@nestjs/jwt';
+import axios from 'axios';
+
+interface EATokenResponse {
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+  token_type: string;
+  scope?: string;
+}
+
+interface EAUserResponse {
+  pid: {
+    pidId: string;
+    email: {
+      email: string;
+    };
+  };
+  displayName?: string;
+  firstName?: string;
+  lastName?: string;
+}
+
+@Injectable()
+export class EAOAuthService {
+  // EA uses Epic Games OAuth infrastructure
+  private readonly authUrl = 'https://www.ea.com/connect/authorize';
+  private readonly tokenUrl = 'https://api.origin.com/auth/oauth2/token';
+  private readonly userUrl = 'https://api.origin.com/users/me';
+
+  constructor(
+    private configService: ConfigService,
+    private prisma: PrismaService,
+    private jwtService: JwtService,
+  ) {}
+
+  getAuthorizationUrl(state: string): string {
+    const { clientId } = this.configService.oauth.ea;
+    if (!clientId) {
+      throw new BadRequestException('EA OAuth is not configured');
+    }
+
+    const redirectUri = `${this.configService.app.frontendUrl}/auth/ea/callback`;
+    const scopes = ['basic.identity', 'basic.profile'];
+
+    return `${this.authUrl}?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopes.join('+')}&state=${state}`;
+  }
+
+  async handleCallback(code: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
+    const { clientId, clientSecret } = this.configService.oauth.ea;
+    if (!clientId || !clientSecret) {
+      throw new BadRequestException('EA OAuth is not configured');
+    }
+
+    const redirectUri = `${this.configService.app.frontendUrl}/auth/ea/callback`;
+
+    // Exchange code for access token
+    const tokenResponse = await axios.post<EATokenResponse>(
+      this.tokenUrl,
+      new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        grant_type: 'authorization_code',
+        redirect_uri: redirectUri,
+      }),
+      {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+      },
+    );
+
+    const { access_token, refresh_token, expires_in } = tokenResponse.data;
+
+    // Get user information
+    let eaUser: EAUserResponse;
+    try {
+      const userResponse = await axios.get<EAUserResponse>(
+        this.userUrl,
+        {
+          headers: {
+            Authorization: `Bearer ${access_token}`,
+          },
+        },
+      );
+      eaUser = userResponse.data;
+    } catch (error) {
+      // Fallback: use basic info from token if user endpoint fails
+      throw new BadRequestException('Failed to fetch EA user information');
+    }
+
+    const providerId = eaUser.pid?.pidId || '';
+    const email = eaUser.pid?.email?.email;
+    const displayName = eaUser.displayName || `${eaUser.firstName || ''} ${eaUser.lastName || ''}`.trim() || 'EA User';
+
+    if (!providerId) {
+      throw new BadRequestException('Invalid EA user data');
+    }
+
+    // Find or create user
+    let oauthAccount = await (this.prisma as any).oAuthAccount.findUnique({
+      where: {
+        provider_providerId: {
+          provider: 'EA',
+          providerId,
+        },
+      },
+      include: { user: { include: { profile: true } } },
+    });
+
+    let user;
+    if (oauthAccount) {
+      // Update existing account
+      oauthAccount = await (this.prisma as any).oAuthAccount.update({
+        where: { id: oauthAccount.id },
+        data: {
+          email,
+          displayName,
+          accessToken: access_token,
+          refreshToken: refresh_token,
+          tokenExpiresAt: expires_in
+            ? new Date(Date.now() + expires_in * 1000)
+            : null,
+        },
+        include: { user: { include: { profile: true } } },
+      });
+      user = oauthAccount.user;
+    } else {
+      // Create new user and OAuth account
+      user = await (this.prisma as any).user.create({
+        data: {
+          email,
+          emailVerified: !!email,
+          oauthAccounts: {
+            create: {
+              provider: 'EA',
+              providerId,
+              email,
+              displayName,
+              accessToken: access_token,
+              refreshToken: refresh_token,
+              tokenExpiresAt: expires_in
+                ? new Date(Date.now() + expires_in * 1000)
+                : null,
+            },
+          },
+          profile: {
+            create: {
+              displayName,
+            },
+          },
+        },
+        include: { profile: true },
+      });
+    }
+
+    // Generate JWT tokens
+    const tokens = await this.generateTokens(user.id, user.email || email || '');
+
+    return {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        displayName: user.profile?.displayName,
+        role: user.role,
+        emailVerified: user.emailVerified,
+      },
+    };
+  }
+
+  private async generateTokens(userId: string, email: string) {
+    const payload = { sub: userId, email };
+
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(payload, {
+        secret: this.configService.jwt.secret,
+        expiresIn: this.configService.jwt.expiration as any,
+      }),
+      this.jwtService.signAsync(payload, {
+        secret: this.configService.jwt.refreshSecret,
+        expiresIn: this.configService.jwt.refreshExpiration as any,
+      }),
+    ]);
+
+    return { accessToken, refreshToken };
+  }
+}
+

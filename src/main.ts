@@ -1,0 +1,76 @@
+import 'dotenv/config';
+import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { AppModule } from './app.module';
+import { ConfigService } from './config/config.service';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  const configService = app.get(ConfigService);
+
+  // Enable CORS
+  app.enableCors({
+    origin: configService.app.frontendUrl,
+    credentials: true,
+  });
+
+  // Global validation pipe
+  // Note: whitelist and forbidNonWhitelisted are disabled to work with Zod DTOs
+  // Zod schemas use .strict() to reject unknown properties
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: false,
+      forbidNonWhitelisted: false,
+      transform: true,
+      transformOptions: {
+        enableImplicitConversion: true,
+      },
+    }),
+  );
+
+  // Global exception filter
+  app.useGlobalFilters(new HttpExceptionFilter());
+
+  // Swagger setup
+  if (configService.swagger.enabled) {
+    const config = new DocumentBuilder()
+      .setTitle('The Goal Kick API')
+      .setDescription('API documentation for The Goal Kick - FC 25/26 Competitive League Platform')
+      .setVersion('1.0')
+      .addBearerAuth(
+        {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+        'JWT-auth',
+      )
+      .addTag('Authentication', 'User authentication and authorization')
+      .addTag('Users', 'User management and profiles')
+      .addTag('Skill Verification', 'Skill verification and tier assignment')
+      .addTag('Leagues', 'League management and registration')
+      .addTag('Matches', 'Match results and disputes')
+      .addTag('Statistics', 'League standings and player statistics')
+      .addTag('Promotion & Relegation', 'Season end processing and tier changes')
+      .build();
+
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api', app, document, {
+      swaggerOptions: {
+        persistAuthorization: true,
+      },
+    });
+  }
+
+  const port = configService.app.port;
+  await app.listen(port);
+
+  console.log(`Application is running on: http://localhost:${port}`);
+  if (configService.swagger.enabled) {
+    console.log(`Swagger documentation: http://localhost:${port}/api`);
+  }
+}
+bootstrap();

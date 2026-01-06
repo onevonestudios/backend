@@ -1,0 +1,11 @@
+{{#if (eq type "promotion")}}
+<h1>🎉 Congratulations! You've been Promoted</h1>
+<p>You have been <strong>promoted</strong> to <strong>{{leagueName}}</strong>.</p>
+{{else}}
+<h1>League Relegation Notice</h1>
+<p>You have been <strong>relegated</strong> to <strong>{{leagueName}}</strong>.</p>
+{{/if}}
+<p>Visit your dashboard to see your new league and continue competing!</p>
+<p>
+  <a href="{{frontendUrl}}/dashboard" class="button">View Dashboard</a>
+</p>

@@ -1,0 +1,14 @@
+import { Module } from '@nestjs/common';
+import { LeaguesService } from './leagues.service';
+import { LeaguesController } from './leagues.controller';
+import { DatabaseModule } from '../database/database.module';
+import { SkillVerificationModule } from '../skill-verification/skill-verification.module';
+
+@Module({
+  imports: [DatabaseModule, SkillVerificationModule],
+  controllers: [LeaguesController],
+  providers: [LeaguesService],
+  exports: [LeaguesService],
+})
+export class LeaguesModule {}
+

@@ -1,0 +1,95 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Param,
+  Body,
+  UseGuards,
+  UseInterceptors,
+  UploadedFile,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { MatchesService } from './matches.service';
+import { SubmitResultDto } from './dto/submit-result.dto';
+import { FileDisputeDto } from './dto/file-dispute.dto';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+
+@ApiTags('Matches')
+@Controller('matches')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('JWT-auth')
+export class MatchesController {
+  constructor(private readonly matchesService: MatchesService) {}
+
+  @Post('submit-result')
+  @UseInterceptors(FileInterceptor('screenshot'))
+  @ApiOperation({ summary: 'Submit match result' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        matchId: { type: 'string' },
+        player1Score: { type: 'number' },
+        player2Score: { type: 'number' },
+        screenshot: {
+          type: 'string',
+          format: 'binary',
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 201, description: 'Result submitted successfully' })
+  async submitResult(
+    @CurrentUser() user: any,
+    @Body() submitResultDto: SubmitResultDto,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.matchesService.submitResult(user.id, submitResultDto, file);
+  }
+
+  @Put('results/:id/confirm')
+  @ApiOperation({ summary: 'Confirm match result' })
+  @ApiResponse({ status: 200, description: 'Result confirmed successfully' })
+  async confirmResult(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.matchesService.confirmResult(id, user.id);
+  }
+
+  @Post('disputes')
+  @UseInterceptors(FileInterceptor('evidence'))
+  @ApiOperation({ summary: 'File a dispute for a match result' })
+  @ApiConsumes('multipart/form-data')
+  @ApiResponse({ status: 201, description: 'Dispute filed successfully' })
+  async fileDispute(
+    @CurrentUser() user: any,
+    @Body() fileDisputeDto: FileDisputeDto,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.matchesService.fileDispute(user.id, fileDisputeDto, file);
+  }
+
+  @Get('me')
+  @ApiOperation({ summary: 'Get my matches' })
+  @ApiResponse({ status: 200, description: 'Matches retrieved successfully' })
+  async getMyMatches(@CurrentUser() user: any) {
+    return this.matchesService.getMyMatches(user.id);
+  }
+
+  @Get('leagues/:leagueId')
+  @ApiOperation({ summary: 'Get all matches for a league' })
+  @ApiResponse({ status: 200, description: 'Matches retrieved successfully' })
+  async getLeagueMatches(@Param('leagueId') leagueId: string) {
+    return this.matchesService.getLeagueMatches(leagueId);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get match by ID' })
+  @ApiResponse({ status: 200, description: 'Match retrieved successfully' })
+  async getMatchById(@Param('id') id: string) {
+    return this.matchesService.getMatchById(id);
+  }
+}
+

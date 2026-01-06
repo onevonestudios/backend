@@ -1,0 +1,117 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { EmailService } from '../email/email.service';
+import { PrismaService } from '../../database/prisma.service';
+import {
+  UserCreatedEvent,
+  PasswordResetRequestedEvent,
+  SkillVerificationReviewedEvent,
+  MatchResultSubmittedEvent,
+  PromotionRelegationProcessedEvent,
+} from '../events';
+
+@Injectable()
+export class EmailListener {
+  private readonly logger = new Logger(EmailListener.name);
+
+  constructor(
+    private readonly emailService: EmailService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  @OnEvent('user.created')
+  async handleUserCreated(event: UserCreatedEvent) {
+    this.logger.log(`Handling user.created event for user ${event.user.id}`);
+    
+    if (event.user.email) {
+      try {
+        // Find the most recent unused EMAIL_VERIFICATION OTP for this user
+        const otpRecord = await this.prisma.otp.findFirst({
+          where: {
+            userId: event.user.id,
+            email: event.user.email,
+            type: 'EMAIL_VERIFICATION',
+            used: false,
+            expiresAt: {
+              gt: new Date(),
+            },
+          },
+          orderBy: {
+            createdAt: 'desc',
+          },
+        });
+
+        if (otpRecord) {
+          await this.emailService.sendVerificationEmail(
+            event.user.email,
+            otpRecord.code,
+          );
+          this.logger.log(`Verification email sent to ${event.user.email}`);
+        } else {
+          this.logger.warn(`No valid OTP found for user ${event.user.id}`);
+        }
+      } catch (error) {
+        this.logger.error(`Failed to send verification email: ${error.message}`);
+      }
+    }
+  }
+
+  @OnEvent('password.reset.requested')
+  async handlePasswordResetRequested(event: PasswordResetRequestedEvent) {
+    this.logger.log(`Handling password.reset.requested event for user ${event.userId}`);
+    
+    try {
+      await this.emailService.sendPasswordResetEmail(
+        event.email,
+        event.resetToken,
+      );
+      this.logger.log(`Password reset email sent to ${event.email}`);
+    } catch (error) {
+      this.logger.error(`Failed to send password reset email: ${error.message}`);
+    }
+  }
+
+  @OnEvent('skill.verification.reviewed')
+  async handleSkillVerificationReviewed(event: SkillVerificationReviewedEvent) {
+    this.logger.log(`Handling skill.verification.reviewed event for verification ${event.verificationId}`);
+    
+    try {
+      await this.emailService.sendSkillVerificationNotification(
+        event.email,
+        event.status,
+        event.adminNotes || undefined,
+      );
+      this.logger.log(`Skill verification notification sent to ${event.email}`);
+    } catch (error) {
+      this.logger.error(`Failed to send skill verification notification: ${error.message}`);
+    }
+  }
+
+  @OnEvent('match.result.submitted')
+  async handleMatchResultSubmitted(event: MatchResultSubmittedEvent) {
+    this.logger.log(`Handling match.result.submitted event for match ${event.matchId}`);
+    
+    // Get opponent details and send notification
+    // Note: This requires database access, so we'll need to inject PrismaService
+    // For now, we'll handle this in the matches service listener
+  }
+
+  @OnEvent('promotion.relegation.processed')
+  async handlePromotionRelegationProcessed(event: PromotionRelegationProcessedEvent) {
+    this.logger.log(`Handling promotion.relegation.processed event for user ${event.userId}`);
+    
+    if (event.email) {
+      try {
+        await this.emailService.sendPromotionRelegationNotification(
+          event.email,
+          event.type,
+          event.leagueName,
+        );
+        this.logger.log(`${event.type} notification sent to ${event.email}`);
+      } catch (error) {
+        this.logger.error(`Failed to send ${event.type} notification: ${error.message}`);
+      }
+    }
+  }
+}
+

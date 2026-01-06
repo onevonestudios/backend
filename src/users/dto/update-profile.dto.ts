@@ -1,0 +1,16 @@
+import { z } from 'zod';
+import { createZodDto } from 'nestjs-zod';
+
+export const updateProfileSchema = z.object({
+  firstName: z.string().min(1).max(50).optional(),
+  lastName: z.string().min(1).max(50).optional(),
+  phone: z.string().optional(),
+  dob: z.string().datetime().optional(),
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY']).optional(),
+  bio: z.string().max(500).optional(),
+  displayName: z.string().min(2).max(50).optional(),
+  avatarUrl: z.string().url().optional(),
+}).strict();
+
+export class UpdateProfileDto extends createZodDto(updateProfileSchema) {}
+

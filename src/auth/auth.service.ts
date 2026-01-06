@@ -1,0 +1,372 @@
+import {
+  Injectable,
+  UnauthorizedException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import * as bcrypt from 'bcrypt';
+import { PrismaService } from '../database/prisma.service';
+import { ConfigService } from '../config/config.service';
+import { RegisterDto } from './dto/register.dto';
+import { LoginDto } from './dto/login.dto';
+import { VerifyEmailDto } from './dto/verify-email.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { randomBytes } from 'crypto';
+import {
+  UserCreatedEvent,
+  PasswordResetRequestedEvent,
+} from '../common/events';
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private prisma: PrismaService,
+    private jwtService: JwtService,
+    private configService: ConfigService,
+    private eventEmitter: EventEmitter2,
+  ) {}
+
+  /**
+   * Register a new user
+   * 
+   * @param {RegisterDto} registerDto - Registration data
+   * @returns {Promise<{user: {id: string, email: string | null, displayName: string | null, emailVerified: boolean}}>} User data
+   * @throws {ConflictException} If user already exists
+   */
+  async register(registerDto: RegisterDto): Promise<{ user: { id: string; email: string | null; displayName: string | null; emailVerified: boolean } }> {
+    const { email, password, displayName } = registerDto;
+
+    // Check if user already exists
+    const existingUser = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (existingUser) {
+      throw new ConflictException('User with this email already exists');
+    }
+
+    // Hash password
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    // Generate email verification OTP (6-digit code)
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+
+    // Create user and profile
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        password: passwordHash,
+        profile: {
+          create: {
+            displayName,
+          },
+        },
+      },
+      include: {
+        profile: true,
+      },
+    });
+
+    // Create OTP record
+    await this.prisma.otp.create({
+      data: {
+        userId: user.id,
+        email: user.email || undefined,
+        code: otpCode,
+        type: 'EMAIL_VERIFICATION',
+        expiresAt,
+      },
+    });
+
+    // Emit user created event
+    this.eventEmitter.emit(
+      'user.created',
+      new UserCreatedEvent(user),
+    );
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        displayName: user.profile?.displayName ?? null,
+        emailVerified: user.emailVerified,
+      },
+    };
+  }
+
+  /**
+   * Authenticate user and generate tokens
+   * 
+   * @param {LoginDto} loginDto - Login credentials
+   * @returns {Promise<{accessToken: string, refreshToken: string, user: any}>} Authentication tokens and user data
+   * @throws {UnauthorizedException} If credentials are invalid or email not verified
+   */
+  async login(loginDto: LoginDto): Promise<{ accessToken: string; refreshToken: string; user: any }> {
+    const { email, password } = loginDto;
+
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      include: { profile: true },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    if (!user.password) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    if (!user.emailVerified) {
+      throw new UnauthorizedException('Please verify your email before logging in');
+    }
+
+    const tokens = await this.generateTokens(user.id, user.email || '');
+
+    return {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        displayName: user.profile?.displayName ?? null,
+        role: user.role,
+        emailVerified: user.emailVerified,
+      },
+    };
+  }
+
+  /**
+   * Verify user email address using OTP code
+   * 
+   * @param {VerifyEmailDto} verifyEmailDto - Email and OTP code
+   * @returns {Promise<null>} No return value on success
+   * @throws {BadRequestException} If OTP is invalid or expired
+   */
+  async verifyEmail(verifyEmailDto: VerifyEmailDto): Promise<null> {
+    const { email, otp } = verifyEmailDto;
+
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Invalid email address');
+    }
+
+    // Find valid, unused OTP for this user and email
+    const otpRecord = await this.prisma.otp.findFirst({
+      where: {
+        userId: user.id,
+        email: email,
+        code: otp,
+        type: 'EMAIL_VERIFICATION',
+        used: false,
+        expiresAt: {
+          gt: new Date(),
+        },
+      },
+    });
+
+    if (!otpRecord) {
+      throw new BadRequestException('Invalid or expired OTP code');
+    }
+
+    // Mark OTP as used and verify user email
+    await this.prisma.$transaction([
+      this.prisma.otp.update({
+        where: { id: otpRecord.id },
+        data: { used: true },
+      }),
+      this.prisma.user.update({
+        where: { id: user.id },
+        data: { emailVerified: true },
+      }),
+    ]);
+
+    // Email verified successfully - no data to return
+    return null;
+  }
+
+  /**
+   * Resend email verification OTP
+   * 
+   * @param {string} email - User email address
+   * @returns {Promise<null>} No return value on success
+   * @throws {BadRequestException} If email is invalid or user already verified
+   */
+  async resendVerificationOtp(email: string): Promise<null> {
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (!user) {
+      // Don't reveal if user exists for security
+      return null;
+    }
+
+    if (user.emailVerified) {
+      throw new BadRequestException('Email is already verified');
+    }
+
+    // Generate new OTP
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+
+    // Create new OTP record
+    await this.prisma.otp.create({
+      data: {
+        userId: user.id,
+        email: user.email || undefined,
+        code: otpCode,
+        type: 'EMAIL_VERIFICATION',
+        expiresAt,
+      },
+    });
+
+    // Emit user created event to trigger email sending
+    this.eventEmitter.emit(
+      'user.created',
+      new UserCreatedEvent(user),
+    );
+
+    return null;
+  }
+
+  /**
+   * Refresh access token using refresh token
+   * 
+   * @param {string} refreshToken - Refresh token
+   * @returns {Promise<{accessToken: string, refreshToken: string}>} New tokens
+   * @throws {UnauthorizedException} If refresh token is invalid or expired
+   */
+  async refreshToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+    try {
+      const payload = await this.jwtService.verifyAsync(refreshToken, {
+        secret: this.configService.jwt.refreshSecret,
+      });
+
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+      });
+
+      if (!user) {
+        throw new UnauthorizedException('User not found');
+      }
+
+      const tokens = await this.generateTokens(user.id, user.email || '');
+
+      return {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+      };
+    } catch (error) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+  }
+
+  /**
+   * Request password reset
+   * 
+   * @param {ForgotPasswordDto} forgotPasswordDto - User email
+   * @returns {Promise<null>} Always returns null (security: doesn't reveal if user exists)
+   */
+  async forgotPassword(forgotPasswordDto: ForgotPasswordDto): Promise<null> {
+    const { email } = forgotPasswordDto;
+
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (!user) {
+      // Don't reveal if user exists - return null to indicate no action taken
+      return null;
+    }
+
+    const passwordResetToken = randomBytes(32).toString('hex');
+    const passwordResetExpires = new Date(Date.now() + 3600000); // 1 hour
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordResetToken,
+        passwordResetExpires,
+      },
+    });
+
+    // Emit password reset requested event
+    this.eventEmitter.emit(
+      'password.reset.requested',
+      new PasswordResetRequestedEvent(user.id, email, passwordResetToken),
+    );
+
+    // Password reset email sent - no data to return
+    return null;
+  }
+
+  /**
+   * Reset user password
+   * 
+   * @param {ResetPasswordDto} resetPasswordDto - Reset token and new password
+   * @returns {Promise<null>} No return value on success
+   * @throws {BadRequestException} If token is invalid or expired
+   */
+  async resetPassword(resetPasswordDto: ResetPasswordDto): Promise<null> {
+    const { token, password } = resetPasswordDto;
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        passwordResetToken: token,
+        passwordResetExpires: {
+          gt: new Date(),
+        },
+      },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Invalid or expired reset token');
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        password: passwordHash,
+        passwordResetToken: null,
+        passwordResetExpires: null,
+      },
+    });
+
+    // Password reset successfully - no data to return
+    return null;
+  }
+
+  private async generateTokens(userId: string, email: string) {
+    const payload = { sub: userId, email };
+
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(payload, {
+        secret: this.configService.jwt.secret,
+        expiresIn: this.configService.jwt.expiration as any,
+      }),
+      this.jwtService.signAsync(payload, {
+        secret: this.configService.jwt.refreshSecret,
+        expiresIn: this.configService.jwt.refreshExpiration as any,
+      }),
+    ]);
+
+    return { accessToken, refreshToken };
+  }
+}
+
