@@ -71,7 +71,11 @@ export class DiscordOAuthService {
       },
     );
 
+    console.log('tokenResponse', tokenResponse.data);
+
     const { access_token, refresh_token, expires_in } = tokenResponse.data;
+
+    console.log('access_token', access_token);
 
     // Get user information
     const userResponse = await axios.get<DiscordUserResponse>(
