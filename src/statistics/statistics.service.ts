@@ -73,7 +73,7 @@ export class StatisticsService {
       league: {
         id: league.id,
         name: league.name,
-        tier: league.tier,
+        tiers: league.tiers,
       },
       season: {
         id: targetSeasonId,
@@ -203,7 +203,7 @@ export class StatisticsService {
       league: {
         id: season.league.id,
         name: season.league.name,
-        tier: season.league.tier,
+        tiers: season.league.tiers,
       },
       totalMatches,
       totalGoals,

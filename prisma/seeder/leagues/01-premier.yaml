@@ -1,0 +1,45 @@
+leagues:
+  - name: "Premier Division One"
+    tiers: ["ELITE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "The top tier of Premier Division. Reserved for the most elite players."
+
+  - name: "Premier Division Two"
+    tiers: ["ELITE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Second tier of Premier Division. Competitive league for elite players."
+
+  - name: "Premier Division Three"
+    tiers: ["ELITE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Third tier of Premier Division. High-level competitive play."
+
+  - name: "Premier Division Four"
+    tiers: ["ELITE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Fourth tier of Premier Division. Competitive league for skilled players."
+
+  - name: "Premier Division Five"
+    tiers: ["ELITE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Fifth tier of Premier Division. Entry-level elite competition."

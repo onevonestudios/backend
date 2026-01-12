@@ -1,0 +1,46 @@
+leagues:
+  - name: "Academy Division One"
+    tiers: ["INTERMEDIATE", "BEGINNER"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "The top tier of Academy Division. Open to intermediate and beginner players."
+
+  - name: "Academy Division Two"
+    tiers: ["INTERMEDIATE", "BEGINNER"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Second tier of Academy Division. Competitive league for intermediate and beginner players."
+
+  - name: "Academy Division Three"
+    tiers: ["BEGINNER"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Third tier of Academy Division. Competitive play for beginner players."
+
+  - name: "Academy Division Four"
+    tiers: ["BEGINNER"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Fourth tier of Academy Division. Competitive league for beginner players."
+
+  - name: "Academy Division Five"
+    tiers: ["BEGINNER"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Fifth tier of Academy Division. Entry-level competition for beginner players."
+

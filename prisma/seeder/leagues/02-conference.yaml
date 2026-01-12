@@ -1,0 +1,46 @@
+leagues:
+  - name: "Conference Division One"
+    tiers: ["ELITE", "ADVANCED"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "The top tier of Conference Division. Open to elite and advanced players."
+
+  - name: "Conference Division Two"
+    tiers: ["ELITE", "ADVANCED"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Second tier of Conference Division. Competitive league for elite and advanced players."
+
+  - name: "Conference Division Three"
+    tiers: ["ADVANCED"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Third tier of Conference Division. High-level competitive play for elite and advanced players."
+
+  - name: "Conference Division Four"
+    tiers: ["ADVANCED"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Fourth tier of Conference Division. Competitive league for elite and advanced players."
+
+  - name: "Conference Division Five"
+    tiers: ["ADVANCED"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Fifth tier of Conference Division. Entry-level competition for elite and advanced players."
+

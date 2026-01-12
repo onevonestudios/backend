@@ -17,6 +17,7 @@ import { AuthService } from './auth.service';
 import { TwitchOAuthService } from './oauth/twitch-oauth.service';
 import { DiscordOAuthService } from './oauth/discord-oauth.service';
 import { EAOAuthService } from './oauth/ea-oauth.service';
+import { PSNOAuthService } from './oauth/psn-oauth.service';
 import { RegisterDto, registerSchema } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -39,6 +40,7 @@ export class AuthController {
     private readonly twitchOAuthService: TwitchOAuthService,
     private readonly discordOAuthService: DiscordOAuthService,
     private readonly eaOAuthService: EAOAuthService,
+    private readonly psnOAuthService: PSNOAuthService,
   ) {}
 
   /**
@@ -328,6 +330,60 @@ export class AuthController {
   ) {
     try {
       const result = await this.eaOAuthService.handleCallback(code);
+      const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
+      return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
+    } catch (error) {
+      const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
+      return res?.redirect(`${frontendUrl}?error=${encodeURIComponent(error.message)}`);
+    }
+  }
+
+  /**
+   * Initiates PlayStation Network OAuth login flow.
+   *
+   * @function getPSNAuth
+   * @param {string} [redirect] - Optional frontend URL to redirect to after authentication.
+   * @param {Response} res - The response object to perform the redirect.
+   * @returns {void} Redirects to PlayStation Network authorization page.
+   */
+  @Public()
+  @Get('psn')
+  @ApiOperation({ summary: 'Initiate PlayStation Network OAuth login' })
+  @SwaggerApiResponse({ status: 302, description: 'Redirects to PlayStation Network authorization' })
+  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
+  getPSNAuth(@Query('redirect') redirect?: string, @Res() res?: Response) {
+    const state = randomBytes(32).toString('hex');
+    const authUrl = this.psnOAuthService.getAuthorizationUrl(state);
+    
+    if (redirect) {
+      return res?.redirect(`${authUrl}&redirect=${encodeURIComponent(redirect)}`);
+    }
+    
+    return res?.redirect(authUrl);
+  }
+
+  /**
+   * Handles PlayStation Network OAuth callback.
+   *
+   * @function psnCallback
+   * @param {string} code - The authorization code from PlayStation Network.
+   * @param {string} [redirect] - Optional frontend URL to redirect to after authentication.
+   * @param {Response} res - The response object to perform the redirect.
+   * @returns {Promise<void>} Redirects to frontend with tokens or error.
+   */
+  @Public()
+  @Get('psn/callback')
+  @ApiOperation({ summary: 'PlayStation Network OAuth callback' })
+  @ApiQuery({ name: 'code', description: 'Authorization code from PlayStation Network' })
+  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
+  @SwaggerApiResponse({ status: 302, description: 'Redirects to frontend' })
+  async psnCallback(
+    @Query('code') code: string,
+    @Query('redirect') redirect?: string,
+    @Res() res?: Response,
+  ) {
+    try {
+      const result = await this.psnOAuthService.handleCallback(code);
       const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
       return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
     } catch (error) {

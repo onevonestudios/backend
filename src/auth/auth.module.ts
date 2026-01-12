@@ -9,6 +9,7 @@ import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
 import { TwitchOAuthService } from './oauth/twitch-oauth.service';
 import { DiscordOAuthService } from './oauth/discord-oauth.service';
 import { EAOAuthService } from './oauth/ea-oauth.service';
+import { PSNOAuthService } from './oauth/psn-oauth.service';
 import { ConfigModule } from '../config/config.module';
 import { ConfigService } from '../config/config.service';
 import { DatabaseModule } from '../database/database.module';
@@ -50,6 +51,7 @@ import { EmailModule } from '../common/email/email.module';
     TwitchOAuthService,
     DiscordOAuthService,
     EAOAuthService,
+    PSNOAuthService,
   ],
   exports: [AuthService],
 })

@@ -17,6 +17,28 @@ export class LeaguesService {
     private skillVerificationService: SkillVerificationService,
   ) {}
 
+  /**
+   * Get season name based on date (format: Q1 - 2026)
+   */
+  private getSeasonName(date: Date): string {
+    const month = date.getMonth() + 1; // getMonth() returns 0-11
+    const year = date.getFullYear();
+    
+    // Determine quarter based on month
+    let quarter: number;
+    if (month >= 1 && month <= 3) {
+      quarter = 1;
+    } else if (month >= 4 && month <= 6) {
+      quarter = 2;
+    } else if (month >= 7 && month <= 9) {
+      quarter = 3;
+    } else {
+      quarter = 4;
+    }
+    
+    return `Q${quarter} - ${year}`;
+  }
+
   async createLeague(createLeagueDto: CreateLeagueDto) {
     const { seasonStartDate, seasonEndDate, ...leagueData } = createLeagueDto;
 
@@ -32,6 +54,7 @@ export class LeaguesService {
         status: LeagueStatus.DRAFT,
         seasons: {
           create: {
+            name: this.getSeasonName(new Date(seasonStartDate)),
             startDate: new Date(seasonStartDate),
             endDate: new Date(seasonEndDate),
             status: SeasonStatus.UPCOMING,
@@ -54,7 +77,7 @@ export class LeaguesService {
   ) {
     const where: any = {};
 
-    if (tier) where.tier = tier;
+    if (tier) where.tiers = { has: tier };
     if (platform) where.platform = platform;
     if (gameVersion) where.gameVersion = gameVersion;
     if (status) where.status = status;
@@ -200,25 +223,27 @@ export class LeaguesService {
       league.gameVersion,
     );
 
-    if (!userSkillTier || userSkillTier !== league.tier) {
+    if (!userSkillTier || !league.tiers.includes(userSkillTier)) {
       throw new BadRequestException(
-        `Your skill tier (${userSkillTier || 'not verified'}) does not match the league tier (${league.tier})`,
+        `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join the league. Consider joining a lower league for better gaming experience.`,
       );
     }
 
-    // Check platform link
-    const platformLink = await this.prisma.gamingPlatformLink.findFirst({
-      where: {
-        userId,
-        platform: league.platform,
-        gameVersion: league.gameVersion,
-      },
-    });
+    // Check platform link (only if league has a specific platform requirement)
+    if (league.platform) {
+      const platformLink = await this.prisma.gamingPlatformLink.findFirst({
+        where: {
+          userId,
+          platform: league.platform,
+          gameVersion: league.gameVersion,
+        },
+      });
 
-    if (!platformLink) {
-      throw new BadRequestException(
-        `You must link your ${league.platform} account for ${league.gameVersion} before registering`,
-      );
+      if (!platformLink) {
+        throw new BadRequestException(
+          `You must link your ${league.platform} account for ${league.gameVersion} before registering`,
+        );
+      }
     }
 
     const registration = await this.prisma.leagueRegistration.create({

@@ -4,9 +4,10 @@ import { SkillTier, GameVersion, Platform } from '@prisma/client';
 
 export const createLeagueSchema = z.object({
   name: z.string().min(2).max(100),
-  tier: z.nativeEnum(SkillTier),
+  tiers: z.array(z.nativeEnum(SkillTier)).min(1).max(2),
+  divisionId: z.string(),
   gameVersion: z.nativeEnum(GameVersion),
-  platform: z.nativeEnum(Platform),
+  platform: z.nativeEnum(Platform).optional(),
   seasonStartDate: z.string().datetime(),
   seasonEndDate: z.string().datetime(),
   maxPlayers: z.number().int().min(10).max(30).default(20),

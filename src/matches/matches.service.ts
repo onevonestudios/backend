@@ -71,6 +71,7 @@ export class MatchesService {
           screenshotUrl: screenshotUrl || match.result.screenshotUrl,
           submittedBy: userId,
           status: ResultStatus.PENDING,
+          statisticsProcessedAt: null, // Reset processing flag when result is resubmitted
         },
       });
     } else {
@@ -122,7 +123,7 @@ export class MatchesService {
       throw new BadRequestException('Result has already been confirmed');
     }
 
-    const updatedResult = await (this.prisma as any).matchResult.update({
+    const updatedResult = await this.prisma.matchResult.update({
       where: { id: matchResultId },
       data: {
         status: ResultStatus.CONFIRMED,
@@ -406,7 +407,7 @@ export class MatchesService {
   async autoConfirmPendingResults() {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    const pendingResults = await (this.prisma as any).matchResult.findMany({
+    const pendingResults = await this.prisma.matchResult.findMany({
       where: {
         status: ResultStatus.PENDING,
         submittedAt: {
@@ -419,7 +420,7 @@ export class MatchesService {
     });
 
     for (const result of pendingResults) {
-      await (this.prisma as any).matchResult.update({
+      await this.prisma.matchResult.update({
         where: { id: result.id },
         data: {
           status: ResultStatus.CONFIRMED,

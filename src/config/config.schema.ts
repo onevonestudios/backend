@@ -72,6 +72,9 @@ export const configSchema = z.object({
   EA_CLIENT_ID: z.string().optional(),
   EA_CLIENT_SECRET: z.string().optional(),
   EA_REDIRECT_URI: z.string().url().optional(),
+  PSN_CLIENT_ID: z.string().optional(),
+  PSN_CLIENT_SECRET: z.string().optional(),
+  PSN_REDIRECT_URI: z.string().url().optional(),
 });
 
 export type ConfigSchema = z.infer<typeof configSchema>;

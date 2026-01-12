@@ -115,6 +115,11 @@ export class ConfigService {
         clientSecret: this.get('EA_CLIENT_SECRET'),
         redirectUri: this.get('EA_REDIRECT_URI') as string,
       },
+      psn: {
+        clientId: this.get('PSN_CLIENT_ID'),
+        clientSecret: this.get('PSN_CLIENT_SECRET'),
+        redirectUri: this.get('PSN_REDIRECT_URI') as string,
+      },
       redirectBaseUrl: `${this.app.frontendUrl}/auth`,
     };
   }

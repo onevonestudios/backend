@@ -94,7 +94,7 @@ export class DiscordOAuthService {
       : null;
 
     // Find or create user
-    let oauthAccount = await (this.prisma as any).oAuthAccount.findUnique({
+    let oauthAccount = await this.prisma.oAuthAccount.findUnique({
       where: {
         provider_providerId: {
           provider: 'DISCORD',
@@ -107,7 +107,7 @@ export class DiscordOAuthService {
     let user;
     if (oauthAccount) {
       // Update existing account
-      oauthAccount = await (this.prisma as any).oAuthAccount.update({
+      oauthAccount = await this.prisma.oAuthAccount.update({
         where: { id: oauthAccount.id },
         data: {
           email: discordUser.email,
@@ -125,7 +125,7 @@ export class DiscordOAuthService {
       user = oauthAccount.user;
     } else {
       // Create new user and OAuth account
-      user = await (this.prisma as any).user.create({
+      user = await this.prisma.user.create({
         data: {
           email: discordUser.email,
           emailVerified: discordUser.verified || false,

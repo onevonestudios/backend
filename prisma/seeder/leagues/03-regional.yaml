@@ -1,0 +1,46 @@
+leagues:
+  - name: "Regional Division One"
+    tiers: ["ADVANCED", "INTERMEDIATE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "The top tier of Regional Division. Open to advanced and intermediate players."
+
+  - name: "Regional Division Two"
+    tiers: ["ADVANCED", "INTERMEDIATE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Second tier of Regional Division. Competitive league for advanced and intermediate players."
+
+  - name: "Regional Division Three"
+    tiers: ["INTERMEDIATE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Third tier of Regional Division. Competitive play for intermediate players."
+
+  - name: "Regional Division Four"
+    tiers: ["INTERMEDIATE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Fourth tier of Regional Division. Competitive league for intermediate players."
+
+  - name: "Regional Division Five"
+    tiers: ["INTERMEDIATE"]
+    gameVersion: "FC25"
+    seasonStartDate: "2025-02-01T00:00:00Z"
+    seasonEndDate: "2025-05-31T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Fifth tier of Regional Division. Entry-level competition for intermediate players."
+

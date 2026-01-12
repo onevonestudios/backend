@@ -93,6 +93,7 @@ enum OAuthProvider {
   TWITCH
   DISCORD
   EA
+  PSN
 }
 
 enum Gender {
@@ -247,13 +248,29 @@ model SkillVerification {
   @@map("skill_verifications")
 }
 
+// Division Models
+model Division {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  order       Int      // Order for display (1 = Premier, 2 = Conference, etc.)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  leagues League[]
+
+  @@index([order])
+  @@map("divisions")
+}
+
 // League Models
 model League {
   id              String       @id @default(cuid())
   name            String
-  tier            SkillTier
+  divisionId      String
+  tiers           SkillTier[]  // Array of tiers (max 2) - league can be open to multiple tiers
   gameVersion     GameVersion
-  platform        Platform
+  platform        Platform?    // Optional - if null, league is available to all platforms
   seasonStartDate DateTime
   seasonEndDate   DateTime
   status          LeagueStatus @default(DRAFT)
@@ -262,22 +279,24 @@ model League {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
-  seasons              Season[]
-  registrations        LeagueRegistration[]
-  matches              Match[]
-  playerStatistics     PlayerStatistics[]
-  promotionHistoryFrom PromotionHistory[]   @relation("FromLeague")
-  promotionHistoryTo   PromotionHistory[]   @relation("ToLeague")
+  division              Division              @relation(fields: [divisionId], references: [id], onDelete: Cascade)
+  seasons               Season[]
+  registrations         LeagueRegistration[]
+  matches               Match[]
+  playerStatistics      PlayerStatistics[]
+  promotionHistoryFrom  PromotionHistory[]   @relation("FromLeague")
+  promotionHistoryTo    PromotionHistory[]   @relation("ToLeague")
 
-  @@index([tier, platform, gameVersion])
+  @@index([divisionId])
   @@index([status])
-  @@index([gameVersion, platform])
+  @@index([gameVersion])
   @@map("leagues")
 }
 
 model Season {
   id        String       @id @default(cuid())
   leagueId  String
+  name      String       // Season name (e.g., "Season 1", "Spring 2025")
   startDate DateTime
   endDate   DateTime
   status    SeasonStatus @default(UPCOMING)
@@ -344,18 +363,19 @@ model Match {
 }
 
 model MatchResult {
-  id            String       @id @default(cuid())
-  matchId       String       @unique
-  player1Score  Int
-  player2Score  Int
-  submittedBy   String
-  confirmedBy   String?
-  status        ResultStatus @default(PENDING)
-  screenshotUrl String?
-  submittedAt   DateTime     @default(now())
-  confirmedAt   DateTime?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  id                   String       @id @default(cuid())
+  matchId              String       @unique
+  player1Score         Int
+  player2Score         Int
+  submittedBy          String
+  confirmedBy          String?
+  status               ResultStatus @default(PENDING)
+  screenshotUrl        String?
+  submittedAt          DateTime     @default(now())
+  confirmedAt          DateTime?
+  statisticsProcessedAt DateTime?  // Track when statistics were last updated for this result
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
 
   match     Match         @relation(fields: [matchId], references: [id], onDelete: Cascade)
   submitter User          @relation("SubmittedBy", fields: [submittedBy], references: [id])
@@ -365,6 +385,7 @@ model MatchResult {
   @@index([matchId])
   @@index([status])
   @@index([submittedAt])
+  @@index([statisticsProcessedAt])
   @@map("match_results")
 }
 

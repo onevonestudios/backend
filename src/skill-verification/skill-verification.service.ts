@@ -46,7 +46,7 @@ export class SkillVerificationService {
     }
 
     // Create verification
-    const verification = await (this.prisma as any).skillVerification.create({
+    const verification = await this.prisma.skillVerification.create({
       data: {
         userId,
         gameVersion,
@@ -148,7 +148,7 @@ export class SkillVerificationService {
       throw new BadRequestException('Skill tier is required when approving verification');
     }
 
-    const updatedVerification = await (this.prisma as any).skillVerification.update({
+    const updatedVerification = await this.prisma.skillVerification.update({
       where: { id: verificationId },
       data: {
         status,
