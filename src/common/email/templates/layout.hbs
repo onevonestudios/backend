@@ -1,75 +1,302 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{title}}</title>
+  <!--[if !mso]><!-->
   <style>
+    @font-face {
+      font-family: 'Lexend';
+      font-style: normal;
+      font-weight: 300;
+      font-display: swap;
+      src: url(https://fonts.gstatic.com/s/lexend/v26/wlptgwvFAVdoq2_F94zlCfv0bz1WC2UW_LA.ttf) format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Lexend';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url(https://fonts.gstatic.com/s/lexend/v26/wlptgwvFAVdoq2_F94zlCfv0bz1WCzsW_LA.ttf) format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Lexend';
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url(https://fonts.gstatic.com/s/lexend/v26/wlptgwvFAVdoq2_F94zlCfv0bz1WCwkW_LA.ttf) format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Lexend';
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url(https://fonts.gstatic.com/s/lexend/v26/wlptgwvFAVdoq2_F94zlCfv0bz1WC-UR_LA.ttf) format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Teko';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url(https://fonts.gstatic.com/s/teko/v23/LYjYdG7kmE0gV69VVPPdFl06VN8XG7Sy.ttf) format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Teko';
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url(https://fonts.gstatic.com/s/teko/v23/LYjYdG7kmE0gV69VVPPdFl06VN8lG7Sy.ttf) format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Teko';
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url(https://fonts.gstatic.com/s/teko/v23/LYjYdG7kmE0gV69VVPPdFl06VN_JHLSy.ttf) format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Teko';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url(https://fonts.gstatic.com/s/teko/v23/LYjYdG7kmE0gV69VVPPdFl06VN_wHLSy.ttf) format('truetype');
+    }
+  </style>
+  <!--<![endif]-->
+  <style>
+    /* Reset & Base */
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      font-family: 'Lexend', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       line-height: 1.6;
-      color: #333;
+      color: #334155;
+      /* Slate 700 */
+      background-color: #f8fafc;
+      /* Slate 50 */
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrapper {
+      width: 100%;
+      background-color: #f8fafc;
+      padding: 40px 0;
+    }
+
+    .container {
       max-width: 600px;
       margin: 0 auto;
-      padding: 20px;
-      background-color: #f4f4f4;
-    }
-    .container {
       background-color: #ffffff;
-      border-radius: 8px;
-      padding: 30px;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+      border: 1px solid #f1f5f9;
     }
+
+    /* Header */
     .header {
-      text-align: center;
-      margin-bottom: 30px;
+      padding: 30px 40px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #f8fafc;
     }
-    .header h1 {
-      color: #2563eb;
-      margin: 0;
+
+    .logo-container {
+      text-align: left;
     }
-    .content {
-      margin-bottom: 30px;
-    }
-    .button {
-      display: inline-block;
-      padding: 12px 24px;
-      background-color: #2563eb;
-      color: #ffffff;
+
+    .brand-logo {
+      font-family: 'Lexend', Impact, 'Arial Narrow', sans-serif;
+      font-size: 28px;
+      font-weight: 700;
+      color: #0f172a;
+      /* Slate 900 */
+      text-transform: uppercase;
       text-decoration: none;
-      border-radius: 6px;
+      letter-spacing: 1px;
+      display: inline-block;
+    }
+
+    .brand-badge {
+      font-family: 'Lexend', sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      float: right;
+      padding-top: 10px;
+    }
+
+    /* Content */
+    .content {
+      padding: 40px;
+      text-align: center;
+    }
+
+    h1,
+    h2,
+    h3 {
+      font-family: 'Lexend', Impact, 'Arial Narrow', sans-serif;
+      color: #0f172a;
+      text-transform: uppercase;
+      margin-top: 0;
+      line-height: 1.1;
+    }
+
+    h1 {
+      font-size: 42px;
+      margin-bottom: 10px;
+    }
+
+    h2 {
+      font-size: 28px;
+      margin-bottom: 15px;
+    }
+
+    .gradient-text {
+      background: linear-gradient(90deg, #00D195 0%, #A855F7 50%, #EC4899 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      color: #00D195;
+      /* Fallback */
+    }
+
+    p {
+      margin-bottom: 24px;
+      color: #475569;
+      /* Slate 600 */
+      font-size: 16px;
+    }
+
+    /* Components */
+    .btn {
+      display: inline-block;
+      padding: 16px 48px;
+      background-color: #00D195;
+      color: #ffffff;
+      font-family: 'Lexend', Impact, 'Arial Narrow', sans-serif;
+      font-size: 22px;
+      font-weight: 600;
+      text-decoration: none;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      border-radius: 9999px;
+      /* Pill shape */
+      box-shadow: 0 10px 15px -3px rgba(0, 209, 149, 0.4);
+      margin: 20px 0;
+      transition: transform 0.2s;
+    }
+
+    .otp-box {
+      background-color: #f1f5f9;
+      /* Slate 100 */
+      border-radius: 16px;
+      padding: 30px;
+      margin: 30px 0;
+    }
+
+    .otp-code {
+      font-family: 'Lexend', sans-serif;
+      font-size: 48px;
+      font-weight: 700;
+      letter-spacing: 4px;
+      margin: 0;
+      background: linear-gradient(90deg, #00D195 0%, #0ea5e9 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      color: #00D195;
+    }
+
+    .status-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 20px;
       margin: 20px 0;
     }
-    .button:hover {
-      background-color: #1d4ed8;
+
+    .link {
+      color: #0ea5e9;
+      text-decoration: none;
+      font-weight: 500;
     }
+
+    /* Footer */
     .footer {
-      margin-top: 30px;
-      padding-top: 20px;
-      border-top: 1px solid #e5e7eb;
-      font-size: 12px;
-      color: #6b7280;
+      background-color: #f8fafc;
+      padding: 30px 40px;
       text-align: center;
+      border-top: 1px solid #f1f5f9;
     }
-    .url {
-      word-break: break-all;
-      color: #2563eb;
-      font-size: 14px;
+
+    .footer-logo {
+      font-family: 'Lexend', sans-serif;
+      font-size: 20px;
+      font-weight: 700;
+      color: #0f172a;
+      text-transform: uppercase;
+      margin-bottom: 15px;
+      display: block;
+    }
+
+    .footer p {
+      color: #94a3b8;
+      /* Slate 400 */
+      font-size: 12px;
+      margin: 5px 0;
+    }
+
+    .footer-links {
+      margin-bottom: 20px;
+    }
+
+    .footer-link {
+      color: #64748b;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      margin: 0 10px;
+      letter-spacing: 0.5px;
     }
   </style>
 </head>
+
 <body>
-  <div class="container">
-    <div class="header">
-      <h1>TouchlineHQ</h1>
-    </div>
-    <div class="content">
-      {{{body}}}
-    </div>
-    <div class="footer">
-      <p>© {{year}} TouchlineHQ. All rights reserved.</p>
-      <p>If you have any questions, please contact our support team.</p>
+  <div class="wrapper">
+    <div class="container">
+
+      <div class="content">
+        {{{body}}}
+      </div>
+
+      <div class="footer">
+        <span class="footer-logo">ONEVONE PRO</span>
+        <div class="footer-links">
+          <a href="#" class="footer-link">Leagues</a>
+          <a href="#" class="footer-link">Tournaments</a>
+          <a href="#" class="footer-link">How it Works</a>
+        </div>
+        <p>&copy; {{year}} OneVone Play. All rights reserved.</p>
+        <p>
+          You're receiving this because you signed up for OneVone Pro.
+        </p>
+      </div>
     </div>
   </div>
 </body>
+
 </html>

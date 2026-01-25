@@ -74,6 +74,8 @@ export class LeaguesService {
     platform?: string,
     gameVersion?: string,
     status?: string,
+    page: number = 1,
+    limit: number = 6,
   ) {
     const where: any = {};
 
@@ -82,44 +84,63 @@ export class LeaguesService {
     if (gameVersion) where.gameVersion = gameVersion;
     if (status) where.status = status;
 
-    const leagues = await this.prisma.league.findMany({
-      where,
-      include: {
-        registrations: {
-          where: {
-            status: RegistrationStatus.APPROVED,
-          },
-          include: {
-            user: {
-              include: {
-                profile: true,
-              },
+    const skip = (page - 1) * limit;
+
+    const [leagues, total] = await Promise.all([
+      this.prisma.league.findMany({
+        where,
+        include: {
+          division: true,
+          registrations: {
+            where: {
+              status: RegistrationStatus.APPROVED,
+            },
+            select: {
+              id: true,
+              userId: true,
+              status: true,
             },
           },
-        },
-        seasons: {
-          orderBy: {
-            startDate: 'desc',
+          seasons: {
+            orderBy: {
+              startDate: 'desc',
+            },
+            take: 1,
           },
-          take: 1,
         },
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
+        orderBy: [
+          // { name: 'asc' },
+          { createdAt: 'asc' },
+        ],
+        skip,
+        take: limit,
+      }),
+      this.prisma.league.count({ where }),
+    ]);
 
-    return leagues.map((league) => ({
+    const data = leagues.map((league) => ({
       ...league,
       currentPlayerCount: league.registrations.length,
       spotsAvailable: league.maxPlayers - league.registrations.length,
     }));
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+        hasMore: page * limit < total,
+      },
+    };
   }
 
   async getLeagueById(leagueId: string) {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
       include: {
+        division: true,
         registrations: {
           include: {
             user: {

@@ -14,18 +14,31 @@ The backend supports OAuth login/registration through three providers:
 Add the following to your `.env` file:
 
 ```env
+# Frontend URL (for OAuth redirects after authentication)
+FRONTEND_URL=http://localhost:3001
+
 # Twitch OAuth
 TWITCH_CLIENT_ID=your_twitch_client_id
 TWITCH_CLIENT_SECRET=your_twitch_client_secret
+TWITCH_REDIRECT_URI=http://localhost:3000/api/v1/auth/twitch/callback
 
 # Discord OAuth
 DISCORD_CLIENT_ID=your_discord_client_id
 DISCORD_CLIENT_SECRET=your_discord_client_secret
+DISCORD_REDIRECT_URI=http://localhost:3000/api/v1/auth/discord/callback
 
 # EA OAuth
 EA_CLIENT_ID=your_ea_client_id
 EA_CLIENT_SECRET=your_ea_client_secret
+EA_REDIRECT_URI=http://localhost:3000/api/v1/auth/ea/callback
+
+# PSN OAuth
+PSN_CLIENT_ID=your_psn_client_id
+PSN_CLIENT_SECRET=your_psn_client_secret
+PSN_REDIRECT_URI=http://localhost:3000/api/v1/auth/psn/callback
 ```
+
+**Important**: The `*_REDIRECT_URI` values must point to the **backend** callback endpoints and must match exactly what you configure in each provider's developer console.
 
 ## Provider Setup Instructions
 
@@ -38,18 +51,21 @@ EA_CLIENT_SECRET=your_ea_client_secret
 2. **Register Your Application**
    - Click "Register Your Application"
    - Fill in:
-     - **Name**: Your application name (e.g., "TouchlineHQ")
-     - **OAuth Redirect URLs**: `http://localhost:3001/auth/twitch/callback` (development)
+     - **Name**: Your application name (e.g., "oneVone Play")
+     - **OAuth Redirect URLs**: `http://localhost:3000/api/v1/auth/twitch/callback` (development)
+     - For production: `https://your-api-domain.com/api/v1/auth/twitch/callback`
      - **Category**: Choose appropriate category
    - Click "Create"
 
 3. **Get Credentials**
    - Copy the **Client ID**
    - Click "New Secret" to generate a **Client Secret**
-   - Add these to your `.env` file
+   - Add these to your `.env` file along with `TWITCH_REDIRECT_URI`
 
 4. **Scopes Used**
    - `user:read:email` - To access user email
+
+**Important**: The redirect URL in Twitch Developer Console must exactly match the `TWITCH_REDIRECT_URI` in your `.env` file.
 
 ### Discord OAuth Setup
 
@@ -60,14 +76,17 @@ EA_CLIENT_SECRET=your_ea_client_secret
 
 2. **Configure OAuth2**
    - Go to "OAuth2" → "General"
-   - Add Redirect URL: `http://localhost:3001/auth/discord/callback`
+   - Add Redirect URL: `http://localhost:3000/api/v1/auth/discord/callback` (development)
+   - For production: `https://your-api-domain.com/api/v1/auth/discord/callback`
    - Copy the **Client ID**
    - Click "Reset Secret" to generate a **Client Secret**
-   - Add these to your `.env` file
+   - Add these to your `.env` file along with `DISCORD_REDIRECT_URI`
 
 3. **Scopes Used**
    - `identify` - Basic user information
    - `email` - User email address
+
+**Important**: The redirect URL in Discord Developer Portal must exactly match the `DISCORD_REDIRECT_URI` in your `.env` file.
 
 ### EA OAuth Setup
 
@@ -123,31 +142,43 @@ These endpoints handle the OAuth callback and:
 
 ### Redirect Flow
 
-1. User clicks "Login with Twitch/Discord/EA"
-2. Frontend redirects to: `GET /auth/{provider}?redirect=<frontend_callback_url>`
-3. User authorizes on provider's site
-4. Provider redirects to backend callback
-5. Backend processes OAuth and redirects to: `<frontend_callback_url>?token=<jwt>&refreshToken=<refresh_token>`
-6. Frontend stores tokens and logs user in
+1. User clicks "Sign in with Discord/Twitch/etc." on frontend
+2. Frontend redirects to: `GET /api/v1/auth/{provider}?redirect=<frontend_callback_url>`
+3. Backend redirects to provider's authorization page with `redirect_uri` pointing to backend callback
+4. User authorizes on provider's site
+5. Provider redirects to backend callback: `GET /api/v1/auth/{provider}/callback?code=<auth_code>`
+6. Backend exchanges code for tokens, creates/updates user, generates JWT
+7. Backend redirects to frontend: `<frontend_callback_url>?token=<jwt>&refreshToken=<refresh_token>`
+8. Frontend callback page stores tokens and redirects to dashboard
+
+### Frontend Components
+
+The frontend includes:
+- `SocialAuthButtons` component - renders OAuth provider buttons
+- `/auth/callback` page - handles OAuth callback with tokens
 
 ### Example Frontend Code
 
 ```typescript
-// Initiate OAuth
-const loginWithTwitch = () => {
-  const redirectUrl = encodeURIComponent('http://localhost:3001/auth/callback');
-  window.location.href = `http://localhost:3000/auth/twitch?redirect=${redirectUrl}`;
+// SocialAuthButtons component handles OAuth initiation
+const handleSocialAuth = (authPath: string) => {
+  const callbackUrl = `${window.location.origin}/auth/callback`;
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+  window.location.href = `${apiUrl}/api/v1${authPath}?redirect=${encodeURIComponent(callbackUrl)}`;
 };
 
-// Handle callback
-const urlParams = new URLSearchParams(window.location.search);
-const token = urlParams.get('token');
-const refreshToken = urlParams.get('refreshToken');
+// /auth/callback page handles the response
+const token = searchParams.get('token');
+const refreshToken = searchParams.get('refreshToken');
+const error = searchParams.get('error');
 
-if (token) {
-  localStorage.setItem('accessToken', token);
-  localStorage.setItem('refreshToken', refreshToken);
-  // Redirect to dashboard
+if (error) {
+  // Handle error
+  toast.error('Authentication Failed', { description: error });
+} else if (token) {
+  // Store tokens using useAuth hook
+  setTokens(token, refreshToken);
+  router.push('/dashboard');
 }
 ```
 

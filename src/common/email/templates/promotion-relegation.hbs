@@ -1,11 +1,21 @@
 {{#if (eq type "promotion")}}
-<h1>🎉 Congratulations! You've been Promoted</h1>
-<p>You have been <strong>promoted</strong> to <strong>{{leagueName}}</strong>.</p>
+<h1>YOU'VE BEEN <span class="gradient-text">PROMOTED!</span></h1>
+<p style="font-size: 18px;">Congratulations! You have advanced to <strong>{{leagueName}}</strong>.</p>
+<div class="status-card" style="text-align: center; border-color: #00D195; background-color: #f0fdf4;">
+  <span style="font-size: 48px;">🏆</span>
+  <p style="color: #047857; margin: 10px 0 0; font-weight: 600;">LEVEL UP</p>
+</div>
 {{else}}
-<h1>League Relegation Notice</h1>
-<p>You have been <strong>relegated</strong> to <strong>{{leagueName}}</strong>.</p>
+<h1>LEAGUE <span style="color: #ef4444;">UPDATE</span></h1>
+<p>You have been relegated to <strong>{{leagueName}}</strong>.</p>
+<div class="status-card" style="text-align: center; border-color: #ef4444; background-color: #fef2f2;">
+  <span style="font-size: 48px;">📉</span>
+  <p style="color: #b91c1c; margin: 10px 0 0; font-weight: 600;">NEW CHALLENGE</p>
+</div>
 {{/if}}
-<p>Visit your dashboard to see your new league and continue competing!</p>
-<p>
-  <a href="{{frontendUrl}}/dashboard" class="button">View Dashboard</a>
-</p>
+
+<p>Visit your dashboard to see your new league details.</p>
+
+<div style="text-align: center;">
+  <a href="{{frontendUrl}}/dashboard" class="btn">VIEW DASHBOARD</a>
+</div>

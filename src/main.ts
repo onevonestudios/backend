@@ -12,9 +12,26 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
 
   // Enable CORS
+  const allowedOrigins = [
+    configService.app.frontendUrl,
+    'http://localhost:3000', // Next.js default port
+    'http://localhost:3001', // Alternative frontend port
+  ].filter(Boolean);
+
   app.enableCors({
-    origin: configService.app.frontendUrl,
+    origin: (origin, callback) => {
+      // Allow requests with no origin (like mobile apps or curl requests)
+      if (!origin) return callback(null, true);
+      
+      if (allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
 
   // Global validation pipe
@@ -33,6 +50,9 @@ async function bootstrap() {
 
   // Global exception filter
   app.useGlobalFilters(new HttpExceptionFilter());
+
+  // Set global API prefix
+  app.setGlobalPrefix('api/v1');
 
   // Swagger setup
   if (configService.swagger.enabled) {

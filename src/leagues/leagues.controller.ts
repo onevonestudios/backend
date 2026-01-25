@@ -17,6 +17,8 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole, LeagueStatus } from '@prisma/client';
+import { response } from '../common/utils/response.util';
+import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
 
 @ApiTags('Leagues')
 @Controller('leagues')
@@ -41,15 +43,26 @@ export class LeaguesController {
     @Query('platform') platform?: string,
     @Query('gameVersion') gameVersion?: string,
     @Query('status') status?: string,
-  ) {
-    return this.leaguesService.getAllLeagues(tier, platform, gameVersion, status);
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.leaguesService.getAllLeagues(
+      tier,
+      platform,
+      gameVersion,
+      status,
+      page ? parseInt(page, 10) : 1,
+      limit ? parseInt(limit, 10) : 6,
+    );
+    return response(result, 'Leagues retrieved successfully');
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get league by ID' })
   @ApiResponse({ status: 200, description: 'League retrieved successfully' })
-  async getLeagueById(@Param('id') id: string) {
-    return this.leaguesService.getLeagueById(id);
+  async getLeagueById(@Param('id') id: string): Promise<ApiResponseInterface<any>> {
+    const result = await this.leaguesService.getLeagueById(id);
+    return response(result, 'League retrieved successfully');
   }
 
   @Post(':id/register')

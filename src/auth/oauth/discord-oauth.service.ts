@@ -35,24 +35,21 @@ export class DiscordOAuthService {
   ) {}
 
   getAuthorizationUrl(state: string): string {
-    const { clientId } = this.configService.oauth.discord;
+    const { clientId, redirectUri } = this.configService.oauth.discord;
     if (!clientId) {
       throw new BadRequestException('Discord OAuth is not configured');
     }
 
-    const redirectUri = `${this.configService.app.frontendUrl}/auth/discord/callback`;
     const scopes = ['identify', 'email'];
 
     return `${this.authUrl}?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopes.join('+')}&state=${state}`;
   }
 
   async handleCallback(code: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
-    const { clientId, clientSecret } = this.configService.oauth.discord;
+    const { clientId, clientSecret, redirectUri } = this.configService.oauth.discord;
     if (!clientId || !clientSecret) {
       throw new BadRequestException('Discord OAuth is not configured');
     }
-
-    const redirectUri = `${this.configService.app.frontendUrl}/auth/discord/callback`;
 
     // Exchange code for access token
     const tokenResponse = await axios.post<DiscordTokenResponse>(
@@ -71,11 +68,7 @@ export class DiscordOAuthService {
       },
     );
 
-    console.log('tokenResponse', tokenResponse.data);
-
     const { access_token, refresh_token, expires_in } = tokenResponse.data;
-
-    console.log('access_token', access_token);
 
     // Get user information
     const userResponse = await axios.get<DiscordUserResponse>(
