@@ -10,6 +10,7 @@ import { TwitchOAuthService } from './oauth/twitch-oauth.service';
 import { DiscordOAuthService } from './oauth/discord-oauth.service';
 import { EAOAuthService } from './oauth/ea-oauth.service';
 import { PSNOAuthService } from './oauth/psn-oauth.service';
+import { SteamOAuthService } from './oauth/steam-oauth.service';
 import { ConfigModule } from '../config/config.module';
 import { ConfigService } from '../config/config.service';
 import { DatabaseModule } from '../database/database.module';
@@ -41,8 +42,8 @@ import { EmailModule } from '../common/email/email.module';
       inject: [ConfigService],
     }),
     ConfigModule,
-        DatabaseModule,
-      ],
+    DatabaseModule,
+  ],
   controllers: [AuthController],
   providers: [
     AuthService,
@@ -52,8 +53,9 @@ import { EmailModule } from '../common/email/email.module';
     DiscordOAuthService,
     EAOAuthService,
     PSNOAuthService,
+    SteamOAuthService,
   ],
   exports: [AuthService],
 })
-export class AuthModule {}
+export class AuthModule { }
 

@@ -94,6 +94,7 @@ enum OAuthProvider {
   DISCORD
   EA
   PSN
+  STEAM
 }
 
 enum Gender {

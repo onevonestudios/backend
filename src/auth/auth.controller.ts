@@ -13,11 +13,14 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse as SwaggerApiResponse, ApiBearerAuth, ApiQuery, ApiBody, ApiConsumes } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service';
+import { ConfigService } from '../config/config.service';
 import { TwitchOAuthService } from './oauth/twitch-oauth.service';
 import { DiscordOAuthService } from './oauth/discord-oauth.service';
 import { EAOAuthService } from './oauth/ea-oauth.service';
 import { PSNOAuthService } from './oauth/psn-oauth.service';
+import { SteamOAuthService } from './oauth/steam-oauth.service';
 import { RegisterDto, registerSchema } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -41,7 +44,10 @@ export class AuthController {
     private readonly discordOAuthService: DiscordOAuthService,
     private readonly eaOAuthService: EAOAuthService,
     private readonly psnOAuthService: PSNOAuthService,
-  ) {}
+    private readonly steamOAuthService: SteamOAuthService,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+  ) { }
 
   /**
    * Creates a new user account.
@@ -191,12 +197,12 @@ export class AuthController {
   getTwitchAuth(@Query('redirect') redirect?: string, @Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
     const authUrl = this.twitchOAuthService.getAuthorizationUrl(state);
-    
+
     if (redirect) {
       // Store redirect URL in state or session (simplified - use session/redis in production)
       return res?.redirect(`${authUrl}&redirect=${encodeURIComponent(redirect)}`);
     }
-    
+
     return res?.redirect(authUrl);
   }
 
@@ -246,11 +252,11 @@ export class AuthController {
   getDiscordAuth(@Query('redirect') redirect?: string, @Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
     const authUrl = this.discordOAuthService.getAuthorizationUrl(state);
-    
+
     if (redirect) {
       return res?.redirect(`${authUrl}&redirect=${encodeURIComponent(redirect)}`);
     }
-    
+
     return res?.redirect(authUrl);
   }
 
@@ -268,14 +274,39 @@ export class AuthController {
   @ApiOperation({ summary: 'Discord OAuth callback' })
   @ApiQuery({ name: 'code', description: 'Authorization code from Discord' })
   @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
+  @ApiQuery({ name: 'linkToken', required: false, description: 'JWT token for linking accounts' })
   @SwaggerApiResponse({ status: 302, description: 'Redirects to frontend' })
   async discordCallback(
     @Query('code') code: string,
     @Query('redirect') redirect?: string,
+    @Query('linkToken') linkToken?: string,
     @Res() res?: Response,
   ) {
     try {
-      const result = await this.discordOAuthService.handleCallback(code);
+      let userId: string | undefined;
+
+      // If linkToken is provided, verify it to get the user ID
+      if (linkToken) {
+        try {
+          const payload = this.jwtService.verify(linkToken, {
+            secret: this.configService.jwt.secret,
+          });
+          userId = payload.sub;
+        } catch (error) {
+          // If token is invalid, we ignore it and proceed with normal login/signup
+          console.error('Invalid link token:', error.message);
+        }
+      }
+
+      const result = await this.discordOAuthService.handleCallback(code, userId);
+
+      // If we were linking (userId exists), we don't need to return new tokens in the URL
+      // just redirect back to profile with a success flag
+      if (userId) {
+        const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/profile`;
+        return res?.redirect(`${frontendUrl}?linked=success&provider=discord`);
+      }
+
       const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
       return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
     } catch (error) {
@@ -300,11 +331,11 @@ export class AuthController {
   getEAAuth(@Query('redirect') redirect?: string, @Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
     const authUrl = this.eaOAuthService.getAuthorizationUrl(state);
-    
+
     if (redirect) {
       return res?.redirect(`${authUrl}&redirect=${encodeURIComponent(redirect)}`);
     }
-    
+
     return res?.redirect(authUrl);
   }
 
@@ -354,11 +385,11 @@ export class AuthController {
   getPSNAuth(@Query('redirect') redirect?: string, @Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
     const authUrl = this.psnOAuthService.getAuthorizationUrl(state);
-    
+
     if (redirect) {
       return res?.redirect(`${authUrl}&redirect=${encodeURIComponent(redirect)}`);
     }
-    
+
     return res?.redirect(authUrl);
   }
 
@@ -388,6 +419,50 @@ export class AuthController {
       return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
     } catch (error) {
       const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
+      return res?.redirect(`${frontendUrl}?error=${encodeURIComponent(error.message)}`);
+    }
+  }
+  /**
+   * Initiates Steam OpenID login flow.
+   *
+   * @function getSteamAuth
+   * @param {string} [redirect] - Optional frontend URL to redirect to after authentication.
+   * @param {Response} res - The response object to perform the redirect.
+   * @returns {void} Redirects to Steam authorization page.
+   */
+  @Public()
+  @Get('steam')
+  @ApiOperation({ summary: 'Initiate Steam OpenID login' })
+  @SwaggerApiResponse({ status: 302, description: 'Redirects to Steam authorization' })
+  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
+  getSteamAuth(@Query('redirect') redirect?: string, @Res() res?: Response) {
+    const authUrl = this.steamOAuthService.getAuthorizationUrl(redirect || '');
+    return res?.redirect(authUrl);
+  }
+
+  /**
+   * Handles Steam OpenID callback.
+   *
+   * @function steamCallback
+   * @param {Record<string, any>} query - All query parameters from Steam OpenID response.
+   * @param {string} [redirect] - Optional frontend URL to redirect to after authentication.
+   * @param {Response} res - The response object to perform the redirect.
+   * @returns {Promise<void>} Redirects to frontend with tokens or error.
+   */
+  @Public()
+  @Get('steam/callback')
+  @ApiOperation({ summary: 'Steam OpenID callback' })
+  @SwaggerApiResponse({ status: 302, description: 'Redirects to frontend' })
+  async steamCallback(
+    @Query() query: Record<string, any>,
+    @Res() res?: Response,
+  ) {
+    try {
+      const result = await this.steamOAuthService.handleCallback(query);
+      const frontendUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
+      return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
+    } catch (error) {
+      const frontendUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
       return res?.redirect(`${frontendUrl}?error=${encodeURIComponent(error.message)}`);
     }
   }

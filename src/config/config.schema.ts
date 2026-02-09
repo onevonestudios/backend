@@ -24,18 +24,18 @@ export const configSchema = z.object({
   EMAIL_PROVIDER: z.enum(['smtp', 'aws-ses', 'resend']).default('smtp'),
   EMAIL_FROM: z.string().email().optional(),
   EMAIL_FROM_NAME: z.string().optional(),
-  
+
   // SMTP Configuration (for EMAIL_PROVIDER=smtp)
   EMAIL_HOST: z.string().optional(),
   EMAIL_PORT: z.string().optional(),
   EMAIL_USER: z.string().optional(),
   EMAIL_PASSWORD: z.string().optional(),
-  
+
   // AWS SES Configuration (for EMAIL_PROVIDER=aws-ses)
   AWS_SES_REGION: z.string().optional(),
   AWS_SES_ACCESS_KEY_ID: z.string().optional(),
   AWS_SES_SECRET_ACCESS_KEY: z.string().optional(),
-  
+
   // Resend Configuration (for EMAIL_PROVIDER=resend)
   RESEND_API_KEY: z.string().optional(),
 
@@ -75,6 +75,8 @@ export const configSchema = z.object({
   PSN_CLIENT_ID: z.string().optional(),
   PSN_CLIENT_SECRET: z.string().optional(),
   PSN_REDIRECT_URI: z.string().url().optional(),
+  STEAM_API_KEY: z.string().optional(),
+  STEAM_REDIRECT_URI: z.string().url().optional(),
 });
 
 export type ConfigSchema = z.infer<typeof configSchema>;

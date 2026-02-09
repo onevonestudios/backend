@@ -6,7 +6,7 @@ import { User } from '@prisma/client';
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService) { }
 
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -14,6 +14,17 @@ export class UsersService {
       include: {
         profile: true,
         gamingPlatformLinks: true,
+        oauthAccounts: {
+          select: {
+            id: true,
+            provider: true,
+            username: true,
+            displayName: true,
+            avatarUrl: true,
+            email: true,
+            createdAt: true,
+          },
+        },
         skillVerifications: {
           where: {
             status: 'APPROVED',
@@ -42,6 +53,7 @@ export class UsersService {
       emailVerified: user.emailVerified,
       profile: user.profile,
       gamingPlatformLinks: user.gamingPlatformLinks,
+      oauthAccounts: user.oauthAccounts,
       skillTier: user.skillVerifications[0]?.skillTier || null,
     };
   }
@@ -75,8 +87,8 @@ export class UsersService {
     if (updateProfileDto.phone !== undefined) userFields.phone = updateProfileDto.phone;
     if (updateProfileDto.dob !== undefined) {
       // Convert string to Date if needed
-      userFields.dob = typeof updateProfileDto.dob === 'string' 
-        ? new Date(updateProfileDto.dob) 
+      userFields.dob = typeof updateProfileDto.dob === 'string'
+        ? new Date(updateProfileDto.dob)
         : updateProfileDto.dob;
     }
     if (updateProfileDto.gender !== undefined) userFields.gender = updateProfileDto.gender;
