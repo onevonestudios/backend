@@ -26,7 +26,9 @@ export class MatchesService {
   ) {}
 
   async submitResult(userId: string, submitResultDto: SubmitResultDto, file?: Express.Multer.File) {
-    const { matchId, player1Score, player2Score } = submitResultDto;
+    const { matchId, player1Score: p1Raw, player2Score: p2Raw } = submitResultDto;
+    const player1Score = Number(p1Raw);
+    const player2Score = Number(p2Raw);
 
     const match = await this.prisma.match.findUnique({
       where: { id: matchId },

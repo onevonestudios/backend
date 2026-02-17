@@ -4,24 +4,30 @@ leagues:
     gameVersion: "FC25"
     seasonStartDate: "2025-02-01T00:00:00Z"
     seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    registrationStartDate: "2024-10-01T00:00:00Z"
+    registrationEndDate: "2024-12-31T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
     maxPlayers: 20
     description: "The top tier of Regional Division. Open to advanced and intermediate players."
 
   - name: "Regional Division Two"
     tiers: ["ADVANCED", "INTERMEDIATE"]
     gameVersion: "FC25"
-    seasonStartDate: "2025-02-01T00:00:00Z"
-    seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    seasonStartDate: "2024-10-01T00:00:00Z"
+    seasonEndDate: "2025-01-31T23:59:59Z"
+    registrationStartDate: "2024-08-01T00:00:00Z"
+    registrationEndDate: "2024-09-20T23:59:59Z"
+    status: "IN_PROGRESS"
     maxPlayers: 20
     description: "Second tier of Regional Division. Competitive league for advanced and intermediate players."
 
   - name: "Regional Division Three"
     tiers: ["INTERMEDIATE"]
     gameVersion: "FC25"
-    seasonStartDate: "2025-02-01T00:00:00Z"
-    seasonEndDate: "2025-05-31T23:59:59Z"
+    seasonStartDate: "2025-06-15T00:00:00Z"
+    seasonEndDate: "2025-09-15T23:59:59Z"
+    registrationStartDate: "2025-04-25T00:00:00Z"
+    registrationEndDate: "2025-06-05T23:59:59Z"
     status: "DRAFT"
     maxPlayers: 20
     description: "Third tier of Regional Division. Competitive play for intermediate players."
@@ -31,16 +37,74 @@ leagues:
     gameVersion: "FC25"
     seasonStartDate: "2025-02-01T00:00:00Z"
     seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    registrationStartDate: "2024-11-25T00:00:00Z"
+    registrationEndDate: "2025-01-12T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
     maxPlayers: 20
     description: "Fourth tier of Regional Division. Competitive league for intermediate players."
 
   - name: "Regional Division Five"
     tiers: ["INTERMEDIATE"]
     gameVersion: "FC25"
-    seasonStartDate: "2025-02-01T00:00:00Z"
-    seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    seasonStartDate: "2025-04-10T00:00:00Z"
+    seasonEndDate: "2025-07-15T23:59:59Z"
+    registrationStartDate: "2025-02-15T00:00:00Z"
+    registrationEndDate: "2025-04-01T23:59:59Z"
+    status: "REGISTRATION_OPEN"
     maxPlayers: 20
     description: "Fifth tier of Regional Division. Entry-level competition for intermediate players."
 
+  - name: "Regional Division One (FC26)"
+    tiers: ["ADVANCED", "INTERMEDIATE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-02-01T00:00:00Z"
+    seasonEndDate: "2026-05-31T23:59:59Z"
+    registrationStartDate: "2025-11-01T00:00:00Z"
+    registrationEndDate: "2026-01-20T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
+    maxPlayers: 20
+    description: "The top tier of Regional Division. Open to advanced and intermediate players."
+
+  - name: "Regional Division Two (FC26)"
+    tiers: ["ADVANCED", "INTERMEDIATE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2025-08-01T00:00:00Z"
+    seasonEndDate: "2025-10-31T23:59:59Z"
+    registrationStartDate: "2025-06-01T00:00:00Z"
+    registrationEndDate: "2025-07-25T23:59:59Z"
+    status: "IN_PROGRESS"
+    maxPlayers: 20
+    description: "Second tier of Regional Division. Competitive league for advanced and intermediate players."
+
+  - name: "Regional Division Three (FC26)"
+    tiers: ["INTERMEDIATE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-08-01T00:00:00Z"
+    seasonEndDate: "2026-10-31T23:59:59Z"
+    registrationStartDate: "2026-06-01T00:00:00Z"
+    registrationEndDate: "2026-07-20T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Third tier of Regional Division. Competitive play for intermediate players."
+
+  - name: "Regional Division Four (FC26)"
+    tiers: ["INTERMEDIATE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-02-01T00:00:00Z"
+    seasonEndDate: "2026-05-31T23:59:59Z"
+    registrationStartDate: "2025-12-01T00:00:00Z"
+    registrationEndDate: "2026-01-22T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
+    maxPlayers: 20
+    description: "Fourth tier of Regional Division. Competitive league for intermediate players."
+
+  - name: "Regional Division Five (FC26)"
+    tiers: ["INTERMEDIATE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-06-01T00:00:00Z"
+    seasonEndDate: "2026-08-31T23:59:59Z"
+    registrationStartDate: "2026-03-01T00:00:00Z"
+    registrationEndDate: "2026-05-15T23:59:59Z"
+    status: "REGISTRATION_OPEN"
+    maxPlayers: 20
+    description: "Fifth tier of Regional Division. Entry-level competition for intermediate players."

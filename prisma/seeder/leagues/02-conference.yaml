@@ -4,24 +4,30 @@ leagues:
     gameVersion: "FC25"
     seasonStartDate: "2025-02-01T00:00:00Z"
     seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    registrationStartDate: "2024-11-15T00:00:00Z"
+    registrationEndDate: "2025-01-05T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
     maxPlayers: 20
     description: "The top tier of Conference Division. Open to elite and advanced players."
 
   - name: "Conference Division Two"
     tiers: ["ELITE", "ADVANCED"]
     gameVersion: "FC25"
-    seasonStartDate: "2025-02-01T00:00:00Z"
-    seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    seasonStartDate: "2024-06-01T00:00:00Z"
+    seasonEndDate: "2024-08-31T23:59:59Z"
+    registrationStartDate: "2024-04-01T00:00:00Z"
+    registrationEndDate: "2024-05-20T23:59:59Z"
+    status: "COMPLETED"
     maxPlayers: 20
     description: "Second tier of Conference Division. Competitive league for elite and advanced players."
 
   - name: "Conference Division Three"
     tiers: ["ADVANCED"]
     gameVersion: "FC25"
-    seasonStartDate: "2025-02-01T00:00:00Z"
-    seasonEndDate: "2025-05-31T23:59:59Z"
+    seasonStartDate: "2025-05-01T00:00:00Z"
+    seasonEndDate: "2025-08-31T23:59:59Z"
+    registrationStartDate: "2025-03-20T00:00:00Z"
+    registrationEndDate: "2025-04-25T23:59:59Z"
     status: "DRAFT"
     maxPlayers: 20
     description: "Third tier of Conference Division. High-level competitive play for elite and advanced players."
@@ -31,16 +37,74 @@ leagues:
     gameVersion: "FC25"
     seasonStartDate: "2025-02-01T00:00:00Z"
     seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    registrationStartDate: "2024-12-10T00:00:00Z"
+    registrationEndDate: "2025-01-18T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
     maxPlayers: 20
     description: "Fourth tier of Conference Division. Competitive league for elite and advanced players."
 
   - name: "Conference Division Five"
     tiers: ["ADVANCED"]
     gameVersion: "FC25"
-    seasonStartDate: "2025-02-01T00:00:00Z"
-    seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    seasonStartDate: "2025-03-15T00:00:00Z"
+    seasonEndDate: "2025-06-30T23:59:59Z"
+    registrationStartDate: "2025-01-20T00:00:00Z"
+    registrationEndDate: "2025-03-10T23:59:59Z"
+    status: "REGISTRATION_OPEN"
     maxPlayers: 20
     description: "Fifth tier of Conference Division. Entry-level competition for elite and advanced players."
 
+  - name: "Conference Division One (FC26)"
+    tiers: ["ELITE", "ADVANCED"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-02-01T00:00:00Z"
+    seasonEndDate: "2026-05-31T23:59:59Z"
+    registrationStartDate: "2025-12-10T00:00:00Z"
+    registrationEndDate: "2026-01-15T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
+    maxPlayers: 20
+    description: "The top tier of Conference Division. Open to elite and advanced players."
+
+  - name: "Conference Division Two (FC26)"
+    tiers: ["ELITE", "ADVANCED"]
+    gameVersion: "FC26"
+    seasonStartDate: "2025-09-01T00:00:00Z"
+    seasonEndDate: "2025-11-30T23:59:59Z"
+    registrationStartDate: "2025-07-15T00:00:00Z"
+    registrationEndDate: "2025-08-28T23:59:59Z"
+    status: "IN_PROGRESS"
+    maxPlayers: 20
+    description: "Second tier of Conference Division. Competitive league for elite and advanced players."
+
+  - name: "Conference Division Three (FC26)"
+    tiers: ["ADVANCED"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-07-01T00:00:00Z"
+    seasonEndDate: "2026-09-30T23:59:59Z"
+    registrationStartDate: "2026-05-01T00:00:00Z"
+    registrationEndDate: "2026-06-20T23:59:59Z"
+    status: "DRAFT"
+    maxPlayers: 20
+    description: "Third tier of Conference Division. High-level competitive play for elite and advanced players."
+
+  - name: "Conference Division Four (FC26)"
+    tiers: ["ADVANCED"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-02-01T00:00:00Z"
+    seasonEndDate: "2026-05-31T23:59:59Z"
+    registrationStartDate: "2025-11-20T00:00:00Z"
+    registrationEndDate: "2026-01-08T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
+    maxPlayers: 20
+    description: "Fourth tier of Conference Division. Competitive league for elite and advanced players."
+
+  - name: "Conference Division Five (FC26)"
+    tiers: ["ADVANCED"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-05-01T00:00:00Z"
+    seasonEndDate: "2026-08-31T23:59:59Z"
+    registrationStartDate: "2026-02-15T00:00:00Z"
+    registrationEndDate: "2026-04-25T23:59:59Z"
+    status: "REGISTRATION_OPEN"
+    maxPlayers: 20
+    description: "Fifth tier of Conference Division. Entry-level competition for elite and advanced players."
