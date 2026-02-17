@@ -339,14 +339,17 @@ export class LeaguesService {
       throw new ConflictException('You are already registered for this league');
     }
 
-    // Check max 2 leagues per member (PENDING + APPROVED count toward limit)
-    const myRegistrationCount = await this.prisma.leagueRegistration.count({
+    // Check max 2 active leagues per member (COMPLETED/CANCELLED leagues do not count toward limit)
+    const myActiveRegistrationCount = await this.prisma.leagueRegistration.count({
       where: {
         userId,
         status: { in: [RegistrationStatus.PENDING, RegistrationStatus.APPROVED] },
+        league: {
+          status: { notIn: [LeagueStatus.COMPLETED, LeagueStatus.CANCELLED] },
+        },
       },
     });
-    if (myRegistrationCount >= 2) {
+    if (myActiveRegistrationCount >= 2) {
       throw new BadRequestException('You can join at most 2 leagues');
     }
 
