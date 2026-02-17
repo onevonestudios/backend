@@ -4,7 +4,7 @@ import { PrismaService } from '../database/prisma.service';
 import { MatchStatus } from '@prisma/client';
 
 /** Maximum fixture duration in minutes; after this, match is marked COMPLETED by cron. */
-const FIXTURE_DURATION_MINUTES = 10;
+const FIXTURE_DURATION_MINUTES = 8;
 
 @Injectable()
 export class MatchLifecycleService {
