@@ -112,11 +112,27 @@ export class LeaguesService {
     if (seasonId) {
       where.seasonId = seasonId;
     } else {
-      // Exclude leagues whose season is DRAFT so they don't appear on public list
-      where.OR = [
-        { seasonId: null },
-        { season: { status: { not: 'DRAFT' } } },
-      ];
+      // Only show leagues from the single latest ACTIVE season
+      const latestActiveSeason = await this.prisma.season.findFirst({
+        where: { status: 'ACTIVE' },
+        orderBy: [{ year: 'desc' }, { quarter: 'desc' }],
+        select: { id: true },
+      });
+      if (latestActiveSeason) {
+        where.seasonId = latestActiveSeason.id;
+      } else {
+        const skip = (page - 1) * limit;
+        return {
+          data: [],
+          meta: {
+            total: 0,
+            page,
+            limit,
+            totalPages: 0,
+            hasMore: false,
+          },
+        };
+      }
     }
 
     const skip = (page - 1) * limit;
@@ -277,6 +293,7 @@ export class LeaguesService {
       where: { id: leagueId },
       include: {
         division: true,
+        seasonTier: { include: { season: true } },
         registrations: {
           include: {
             user: {
@@ -764,6 +781,13 @@ export class LeaguesService {
       });
     }
 
+    if (status === LeagueStatus.COMPLETED && league.leagueSeasons[0]) {
+      await this.prisma.leagueSeason.update({
+        where: { id: league.leagueSeasons[0].id },
+        data: { status: SeasonStatus.COMPLETED },
+      });
+    }
+
     if (status === LeagueStatus.CANCELLED) {
       await this.prisma.match.updateMany({
         where: { leagueId },
@@ -772,6 +796,61 @@ export class LeaguesService {
     }
 
     return updated;
+  }
+
+  /**
+   * Update status for multiple leagues in a single transaction (bulk action for admin).
+   */
+  async bulkUpdateLeagueStatus(leagueIds: string[], status: LeagueStatus) {
+    return this.prisma.$transaction(async (tx) => {
+      const results: { id: string; updated: boolean }[] = [];
+      for (const leagueId of leagueIds) {
+        const league = await tx.league.findUnique({
+          where: { id: leagueId },
+          include: {
+            leagueSeasons: { orderBy: { startDate: 'desc' }, take: 1 },
+          },
+        });
+        if (!league) {
+          continue;
+        }
+        if (league.status === LeagueStatus.COMPLETED || league.status === LeagueStatus.CANCELLED) {
+          continue;
+        }
+        const data: Record<string, unknown> = { status };
+        if (status === LeagueStatus.REGISTRATION_CLOSED) {
+          data.registrationEndDate = new Date();
+        }
+        if (status === LeagueStatus.DRAFT) {
+          data.registrationStartDate = null;
+          data.registrationEndDate = null;
+        }
+        await tx.league.update({
+          where: { id: leagueId },
+          data,
+        });
+        if (status === LeagueStatus.IN_PROGRESS && league.leagueSeasons[0]) {
+          await tx.leagueSeason.update({
+            where: { id: league.leagueSeasons[0].id },
+            data: { status: SeasonStatus.IN_PROGRESS },
+          });
+        }
+        if (status === LeagueStatus.COMPLETED && league.leagueSeasons[0]) {
+          await tx.leagueSeason.update({
+            where: { id: league.leagueSeasons[0].id },
+            data: { status: SeasonStatus.COMPLETED },
+          });
+        }
+        if (status === LeagueStatus.CANCELLED) {
+          await tx.match.updateMany({
+            where: { leagueId },
+            data: { status: MatchStatus.CANCELLED },
+          });
+        }
+        results.push({ id: leagueId, updated: true });
+      }
+      return { updatedCount: results.length, leagueIds: results.map((r) => r.id) };
+    });
   }
 
   async updateLeague(leagueId: string, updateLeagueDto: UpdateLeagueDto) {
@@ -877,6 +956,19 @@ export class LeaguesService {
         await this.prisma.leagueSeason.update({
           where: { id: currentSeason.id },
           data: { startDate: seasonStart, endDate: seasonEnd },
+        });
+      }
+    }
+
+    if (data.status === LeagueStatus.IN_PROGRESS) {
+      const currentSeason = await this.prisma.leagueSeason.findFirst({
+        where: { leagueId },
+        orderBy: { startDate: 'desc' },
+      });
+      if (currentSeason) {
+        await this.prisma.leagueSeason.update({
+          where: { id: currentSeason.id },
+          data: { status: SeasonStatus.IN_PROGRESS },
         });
       }
     }

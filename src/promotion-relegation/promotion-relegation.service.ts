@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
-import { PromotionType, SeasonStatus, LeagueStatus } from '@prisma/client';
+import { PromotionType, SeasonStatus } from '@prisma/client';
 import { PromotionRelegationProcessedEvent } from '../common/events';
 
 @Injectable()
@@ -64,6 +64,53 @@ export class PromotionRelegationService {
       promotions: top3.length,
       relegations: bottom3.length,
     };
+  }
+
+  async processSeasonEndBulk(seasonIds: string[]): Promise<{
+    processed: number;
+    failed: number;
+    results: Array<{
+      seasonId: string;
+      success: boolean;
+      message?: string;
+      promotions?: number;
+      relegations?: number;
+      error?: string;
+    }>;
+  }> {
+    const results: Array<{
+      seasonId: string;
+      success: boolean;
+      message?: string;
+      promotions?: number;
+      relegations?: number;
+      error?: string;
+    }> = [];
+
+    for (const seasonId of seasonIds) {
+      try {
+        const data = await this.processSeasonEnd(seasonId);
+        results.push({
+          seasonId,
+          success: true,
+          message: data.message,
+          promotions: data.promotions,
+          relegations: data.relegations,
+        });
+      } catch (err: unknown) {
+        const errorMessage =
+          err instanceof Error ? err.message : typeof err === 'string' ? err : 'Unknown error';
+        results.push({
+          seasonId,
+          success: false,
+          error: errorMessage,
+        });
+      }
+    }
+
+    const processed = results.filter((r) => r.success).length;
+    const failed = results.filter((r) => !r.success).length;
+    return { processed, failed, results };
   }
 
   private async processPromotion(userId: string, currentLeagueId: string, seasonId: string) {

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Param, Query, Body, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { PromotionRelegationService } from './promotion-relegation.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -6,6 +6,8 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
+import { response } from '../common/utils/response.util';
+import { BulkProcessSeasonEndDto, bulkProcessSeasonEndSchema } from './dto/bulk-process.dto';
 
 @ApiTags('Promotion & Relegation')
 @Controller('promotion-relegation')
@@ -14,6 +16,22 @@ export class PromotionRelegationController {
     private readonly promotionRelegationService: PromotionRelegationService,
   ) {}
 
+  @Post('seasons/bulk-process')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Bulk process season end (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Bulk season end processed' })
+  async processSeasonEndBulk(@Body() body: unknown) {
+    const dto = bulkProcessSeasonEndSchema.parse(body) as BulkProcessSeasonEndDto;
+    const data = await this.promotionRelegationService.processSeasonEndBulk(dto.seasonIds);
+    const message =
+      data.failed === 0
+        ? `${data.processed} season(s) processed successfully`
+        : `${data.processed} succeeded, ${data.failed} failed`;
+    return response(data, message);
+  }
+
   @Post('seasons/:seasonId/process')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
@@ -21,7 +39,8 @@ export class PromotionRelegationController {
   @ApiOperation({ summary: 'Process season end and promotion/relegation (Admin only)' })
   @ApiResponse({ status: 200, description: 'Season end processed successfully' })
   async processSeasonEnd(@Param('seasonId') seasonId: string) {
-    return this.promotionRelegationService.processSeasonEnd(seasonId);
+    const data = await this.promotionRelegationService.processSeasonEnd(seasonId);
+    return response(data, data.message ?? 'Season end processed successfully');
   }
 
   @Get('history')
@@ -33,7 +52,8 @@ export class PromotionRelegationController {
     @CurrentUser() user: any,
     @Query('seasonId') seasonId?: string,
   ) {
-    return this.promotionRelegationService.getPromotionHistory(user.id, seasonId);
+    const data = await this.promotionRelegationService.getPromotionHistory(user.id, seasonId);
+    return response(data, 'History retrieved successfully');
   }
 
   @Get('history/all')
@@ -43,7 +63,8 @@ export class PromotionRelegationController {
   @ApiOperation({ summary: 'Get all promotion/relegation history (Admin only)' })
   @ApiResponse({ status: 200, description: 'History retrieved successfully' })
   async getAllPromotionHistory(@Query('userId') userId?: string, @Query('seasonId') seasonId?: string) {
-    return this.promotionRelegationService.getPromotionHistory(userId, seasonId);
+    const data = await this.promotionRelegationService.getPromotionHistory(userId, seasonId);
+    return response(data, 'History retrieved successfully');
   }
 }
 

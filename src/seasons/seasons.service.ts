@@ -56,6 +56,7 @@ export class SeasonsService {
             return {
               tier,
               entryFeeCents: fee.entryFeeCents,
+              grandPrizeCents: fee.grandPrizeCents ?? 0,
               currency: fee.currency,
             };
           }),
@@ -89,6 +90,8 @@ export class SeasonsService {
               seasonEndDate: endDate,
               status: LeagueStatus.DRAFT,
               maxPlayers: 20,
+              entryFeeCentsAtCreation: seasonTier.entryFeeCents,
+              grandPrizeCentsAtCreation: seasonTier.grandPrizeCents,
               leagueSeasons: {
                 create: {
                   name: season.name,
@@ -202,6 +205,31 @@ export class SeasonsService {
   async getDivisions() {
     return this.prisma.division.findMany({
       orderBy: { order: 'asc' },
+    });
+  }
+
+  /**
+   * Update a season tier's pricing (entry fee, grand prize, currency). Admin only.
+   * Verifies the tier belongs to the given season.
+   */
+  async updateTier(
+    seasonId: string,
+    tierId: string,
+    data: { entryFeeCents?: number; grandPrizeCents?: number; currency?: string },
+  ) {
+    const tier = await this.prisma.seasonTier.findFirst({
+      where: { id: tierId, seasonId },
+    });
+    if (!tier) {
+      throw new NotFoundException('Season tier not found');
+    }
+    const updateData: { entryFeeCents?: number; grandPrizeCents?: number; currency?: string } = {};
+    if (data.entryFeeCents !== undefined) updateData.entryFeeCents = data.entryFeeCents;
+    if (data.grandPrizeCents !== undefined) updateData.grandPrizeCents = data.grandPrizeCents;
+    if (data.currency !== undefined) updateData.currency = data.currency;
+    return this.prisma.seasonTier.update({
+      where: { id: tierId },
+      data: updateData,
     });
   }
 

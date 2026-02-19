@@ -293,13 +293,14 @@ model Season {
 }
 
 model SeasonTier {
-  id             String     @id @default(cuid())
-  seasonId       String
-  tier           SkillTier
-  entryFeeCents  Int        @default(0)
-  currency       String     @default("USD")
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  id               String     @id @default(cuid())
+  seasonId         String
+  tier             SkillTier
+  entryFeeCents    Int        @default(0)
+  grandPrizeCents  Int        @default(0)
+  currency         String     @default("USD")
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
   season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
   leagues League[]
@@ -323,11 +324,13 @@ model League {
   seasonEndDate         DateTime
   registrationStartDate DateTime?    // Optional - before this, registration is not open
   registrationEndDate   DateTime?    // Optional - after this or season start, registration is closed
-  status                LeagueStatus @default(DRAFT)
-  maxPlayers            Int          @default(20)
-  description           String?
-  createdAt             DateTime     @default(now())
-  updatedAt             DateTime     @updatedAt
+  status                     LeagueStatus @default(DRAFT)
+  maxPlayers                 Int          @default(20)
+  description                String?
+  entryFeeCentsAtCreation    Int?         // Snapshot when league created (for earnings/history)
+  grandPrizeCentsAtCreation  Int?         // Snapshot when league created (for earnings/history)
+  createdAt                  DateTime     @default(now())
+  updatedAt                  DateTime     @updatedAt
 
   division              Division              @relation(fields: [divisionId], references: [id], onDelete: Cascade)
   seasonTier            SeasonTier?           @relation(fields: [seasonTierId], references: [id], onDelete: SetNull)

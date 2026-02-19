@@ -21,6 +21,8 @@ import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-re
 import { createSeasonSchema } from './dto/create-season.dto';
 import { updateSeasonSchema } from './dto/update-season.dto';
 import type { UpdateSeasonDto } from './dto/update-season.dto';
+import { updateSeasonTierSchema } from './dto/update-season-tier.dto';
+import type { UpdateSeasonTierDto } from './dto/update-season-tier.dto';
 import { SeasonPeriodStatus } from '@prisma/client';
 
 @ApiTags('Seasons')
@@ -76,6 +78,22 @@ export class SeasonsController {
   async getTiers(@Param('id') id: string): Promise<ApiResponseInterface<any>> {
     const data = await this.seasonsService.getTiers(id);
     return response(data, 'Tiers retrieved successfully');
+  }
+
+  @Patch(':id/tiers/:tierId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Update season tier pricing (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Tier updated successfully' })
+  async updateTier(
+    @Param('id') seasonId: string,
+    @Param('tierId') tierId: string,
+    @Body() body: unknown,
+  ): Promise<ApiResponseInterface<any>> {
+    const dto = updateSeasonTierSchema.parse(body) as UpdateSeasonTierDto;
+    const data = await this.seasonsService.updateTier(seasonId, tierId, dto);
+    return response(data, 'Tier updated successfully');
   }
 
   @Patch(':id')
