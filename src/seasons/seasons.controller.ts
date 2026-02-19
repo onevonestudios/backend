@@ -1,0 +1,106 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Param,
+  Body,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { SeasonsService } from './seasons.service';
+import { CreateSeasonDto } from './dto/create-season.dto';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { UserRole } from '@prisma/client';
+import { response } from '../common/utils/response.util';
+import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
+import { createSeasonSchema } from './dto/create-season.dto';
+import { updateSeasonSchema } from './dto/update-season.dto';
+import type { UpdateSeasonDto } from './dto/update-season.dto';
+import { SeasonPeriodStatus } from '@prisma/client';
+
+@ApiTags('Seasons')
+@Controller('seasons')
+export class SeasonsController {
+  constructor(private readonly seasonsService: SeasonsService) {}
+
+  @Post()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Create a new season with tiers and division leagues (Admin only)' })
+  @ApiResponse({ status: 201, description: 'Season created with all leagues in DRAFT' })
+  async create(@Body() body: unknown): Promise<ApiResponseInterface<any>> {
+    const dto = createSeasonSchema.parse(body) as CreateSeasonDto;
+    const season = await this.seasonsService.create(dto);
+    return response(season, 'Season created successfully');
+  }
+
+  @Get('divisions')
+  @ApiOperation({ summary: 'List all divisions' })
+  @ApiResponse({ status: 200, description: 'Divisions retrieved successfully' })
+  async getDivisions(): Promise<ApiResponseInterface<any>> {
+    const data = await this.seasonsService.getDivisions();
+    return response(data, 'Divisions retrieved successfully');
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'List all seasons' })
+  @ApiResponse({ status: 200, description: 'Seasons retrieved successfully' })
+  async findAll(
+    @Query('status') status?: SeasonPeriodStatus,
+    @Query('year') year?: string,
+  ): Promise<ApiResponseInterface<any>> {
+    const filters: { status?: SeasonPeriodStatus; year?: number } = {};
+    if (status) filters.status = status;
+    if (year != null) filters.year = parseInt(year, 10);
+    const data = await this.seasonsService.findAll(filters);
+    return response(data, 'Seasons retrieved successfully');
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get season by ID with tiers and league count' })
+  @ApiResponse({ status: 200, description: 'Season retrieved successfully' })
+  async findById(@Param('id') id: string): Promise<ApiResponseInterface<any>> {
+    const data = await this.seasonsService.findById(id);
+    return response(data, 'Season retrieved successfully');
+  }
+
+  @Get(':id/tiers')
+  @ApiOperation({ summary: 'Get tiers for a season' })
+  @ApiResponse({ status: 200, description: 'Tiers retrieved successfully' })
+  async getTiers(@Param('id') id: string): Promise<ApiResponseInterface<any>> {
+    const data = await this.seasonsService.getTiers(id);
+    return response(data, 'Tiers retrieved successfully');
+  }
+
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Update season (e.g. status) (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Season updated successfully' })
+  async update(
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<ApiResponseInterface<{ id: string; name: string; status: SeasonPeriodStatus }>> {
+    const dto = updateSeasonSchema.parse(body) as UpdateSeasonDto;
+    const data = await this.seasonsService.update(id, dto);
+    return response(data, 'Season updated successfully');
+  }
+
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Delete a season and all associated data (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Season deleted successfully' })
+  async delete(@Param('id') id: string): Promise<ApiResponseInterface<any>> {
+    const data = await this.seasonsService.delete(id);
+    return response(data, 'Season deleted successfully');
+  }
+}

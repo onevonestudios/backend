@@ -79,7 +79,7 @@ export async function seedPlayerStatistics(prisma: PrismaClient) {
       gameVersion: 'FC25',
     },
     include: {
-      seasons: {
+      leagueSeasons: {
         where: {
           status: { in: [SeasonStatus.UPCOMING, SeasonStatus.IN_PROGRESS] },
         },
@@ -89,18 +89,18 @@ export async function seedPlayerStatistics(prisma: PrismaClient) {
     },
   });
 
-  if (!league || league.seasons.length === 0) {
+  if (!league || league.leagueSeasons.length === 0) {
     console.log('⚠️  No active league/season found. Please run division seeder first.');
     return;
   }
 
-  const season = league.seasons[0];
+  const season = league.leagueSeasons[0];
   console.log(`📊 Using league: ${league.name} (${league.id})`);
   console.log(`📅 Using season: ${season.name} (${season.id})`);
 
   // Update season status to IN_PROGRESS if needed
   if (season.status === SeasonStatus.UPCOMING) {
-    await prisma.season.update({
+    await prisma.leagueSeason.update({
       where: { id: season.id },
       data: { status: SeasonStatus.IN_PROGRESS },
     });

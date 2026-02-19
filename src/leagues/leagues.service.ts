@@ -18,13 +18,25 @@ export class LeaguesService {
     private skillVerificationService: SkillVerificationService,
   ) {}
 
+  private static startOfDay(d: Date): Date {
+    const out = new Date(d);
+    out.setUTCHours(0, 0, 0, 0);
+    return out;
+  }
+
+  private static endOfDay(d: Date): Date {
+    const out = new Date(d);
+    out.setUTCHours(23, 59, 59, 999);
+    return out;
+  }
+
   /**
    * Get season name based on date (format: Q1 - 2026)
    */
   private getSeasonName(date: Date): string {
     const month = date.getMonth() + 1; // getMonth() returns 0-11
     const year = date.getFullYear();
-    
+
     // Determine quarter based on month
     let quarter: number;
     if (month >= 1 && month <= 3) {
@@ -36,7 +48,7 @@ export class LeaguesService {
     } else {
       quarter = 4;
     }
-    
+
     return `Q${quarter} - ${year}`;
   }
 
@@ -61,7 +73,7 @@ export class LeaguesService {
         ...(registrationStartDate && { registrationStartDate: new Date(registrationStartDate) }),
         ...(registrationEndDate && { registrationEndDate: new Date(registrationEndDate) }),
         status: LeagueStatus.DRAFT,
-        seasons: {
+        leagueSeasons: {
           create: {
             name: this.getSeasonName(new Date(seasonStartDate)),
             startDate: new Date(seasonStartDate),
@@ -71,7 +83,7 @@ export class LeaguesService {
         },
       } as any,
       include: {
-        seasons: true,
+        leagueSeasons: true,
       },
     });
 
@@ -83,6 +95,7 @@ export class LeaguesService {
     platform?: string,
     gameVersion?: string,
     status?: string,
+    seasonId?: string,
     page: number = 1,
     limit: number = 6,
   ) {
@@ -91,7 +104,20 @@ export class LeaguesService {
     if (tier) where.tiers = { has: tier };
     if (platform) where.platform = platform;
     if (gameVersion) where.gameVersion = gameVersion;
-    if (status) where.status = status;
+    if (status) {
+      where.status = status;
+    } else if (!seasonId) {
+      where.status = { not: LeagueStatus.DRAFT };
+    }
+    if (seasonId) {
+      where.seasonId = seasonId;
+    } else {
+      // Exclude leagues whose season is DRAFT so they don't appear on public list
+      where.OR = [
+        { seasonId: null },
+        { season: { status: { not: 'DRAFT' } } },
+      ];
+    }
 
     const skip = (page - 1) * limit;
 
@@ -100,6 +126,7 @@ export class LeaguesService {
         where,
         include: {
           division: true,
+          seasonTier: { include: { season: true } },
           registrations: {
             select: {
               id: true,
@@ -107,7 +134,7 @@ export class LeaguesService {
               status: true,
             },
           },
-          seasons: {
+          leagueSeasons: {
             orderBy: {
               startDate: 'desc',
             },
@@ -158,6 +185,7 @@ export class LeaguesService {
         league: {
           include: {
             division: true,
+            season: true,
           },
         },
       },
@@ -211,6 +239,9 @@ export class LeaguesService {
             gameVersion: reg.league.gameVersion,
             division: reg.league.division,
             status: reg.league.status,
+            season: reg.league.season
+              ? { id: reg.league.season.id, name: reg.league.season.name, startDate: reg.league.season.startDate }
+              : null,
           },
           registrationStatus: reg.status,
           liveMatches: matchesWithOpponent(liveMatches),
@@ -218,6 +249,26 @@ export class LeaguesService {
         };
       }),
     );
+
+    const statusOrder: Record<string, number> = {
+      IN_PROGRESS: 0,
+      REGISTRATION_CLOSED: 1,
+      REGISTRATION_OPEN: 2,
+      COMPLETED: 3,
+      DRAFT: 4,
+      CANCELLED: 5,
+    };
+    const getStatusRank = (s: string) => statusOrder[s] ?? 99;
+
+    result.sort((a, b) => {
+      const aStart = a.league.season?.startDate ? new Date(a.league.season.startDate).getTime() : 0;
+      const bStart = b.league.season?.startDate ? new Date(b.league.season.startDate).getTime() : 0;
+      if (bStart !== aStart) {
+        return bStart - aStart;
+      }
+      return getStatusRank(a.league.status) - getStatusRank(b.league.status);
+    });
+
     return result;
   }
 
@@ -245,7 +296,7 @@ export class LeaguesService {
             },
           },
         },
-        seasons: {
+        leagueSeasons: {
           orderBy: {
             startDate: 'desc',
           },
@@ -290,6 +341,7 @@ export class LeaguesService {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
       include: {
+        seasonTier: { include: { season: true } },
         registrations: {
           where: {
             status: RegistrationStatus.APPROVED,
@@ -317,12 +369,17 @@ export class LeaguesService {
       registrationStartDate?: Date | null;
       registrationEndDate?: Date | null;
     };
-    if (leagueWithRegDates.registrationEndDate && now > new Date(leagueWithRegDates.registrationEndDate)) {
-      throw new BadRequestException('Registration period has ended');
+    if (leagueWithRegDates.registrationEndDate) {
+      const endOfReg = LeaguesService.endOfDay(new Date(leagueWithRegDates.registrationEndDate));
+      if (now > endOfReg) {
+        throw new BadRequestException('Registration period has ended');
+      }
     }
-
-    if (leagueWithRegDates.registrationStartDate && now < new Date(leagueWithRegDates.registrationStartDate)) {
-      throw new BadRequestException('Registration has not opened yet');
+    if (leagueWithRegDates.registrationStartDate) {
+      const startOfReg = LeaguesService.startOfDay(new Date(leagueWithRegDates.registrationStartDate));
+      if (now < startOfReg) {
+        throw new BadRequestException('Registration has not opened yet');
+      }
     }
 
     // Check if already registered
@@ -339,18 +396,26 @@ export class LeaguesService {
       throw new ConflictException('You are already registered for this league');
     }
 
-    // Check max 2 active leagues per member (COMPLETED/CANCELLED leagues do not count toward limit)
+    // Max 2 leagues per season (when league has seasonId); else global max 2 for legacy leagues
+    const seasonId = league.seasonId ?? league.seasonTier?.seasonId;
     const myActiveRegistrationCount = await this.prisma.leagueRegistration.count({
       where: {
         userId,
         status: { in: [RegistrationStatus.PENDING, RegistrationStatus.APPROVED] },
         league: {
           status: { notIn: [LeagueStatus.COMPLETED, LeagueStatus.CANCELLED] },
+          ...(seasonId
+            ? { seasonId }
+            : { seasonId: null }),
         },
       },
     });
     if (myActiveRegistrationCount >= 2) {
-      throw new BadRequestException('You can join at most 2 leagues');
+      throw new BadRequestException(
+        seasonId
+          ? 'You can join at most 2 leagues per season'
+          : 'You can join at most 2 leagues',
+      );
     }
 
     // Check if league is full
@@ -364,7 +429,8 @@ export class LeaguesService {
       league.gameVersion,
     );
 
-    if (!userSkillTier || !league.tiers.includes(userSkillTier)) {
+    const leagueTiers = league.seasonTierId ? [league.seasonTier!.tier] : league.tiers;
+    if (!userSkillTier || !leagueTiers.includes(userSkillTier)) {
       throw new BadRequestException(
         `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join the league. Consider joining a lower league for better gaming experience.`,
       );
@@ -483,7 +549,7 @@ export class LeaguesService {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
       include: {
-        seasons: {
+        leagueSeasons: {
           orderBy: { startDate: 'desc' },
           take: 1,
         },
@@ -507,7 +573,7 @@ export class LeaguesService {
       );
     }
 
-    const season = league.seasons[0];
+    const season = league.leagueSeasons[0];
     if (!season) {
       throw new BadRequestException('League has no season');
     }
@@ -609,11 +675,68 @@ export class LeaguesService {
     return { matchCount, playerCount: playerIds.length };
   }
 
+  /**
+   * Regenerate fixtures when league is not yet in progress and all existing fixtures are SCHEDULED (or CANCELLED/POSTPONED).
+   * Deletes existing matches and player stats for the current season, then generates new fixtures using season start/end dates.
+   */
+  async regenerateFixtures(leagueId: string): Promise<{ matchCount: number; playerCount: number }> {
+    const league = await this.prisma.league.findUnique({
+      where: { id: leagueId },
+      include: {
+        leagueSeasons: { orderBy: { startDate: 'desc' }, take: 1 },
+      },
+    });
+
+    if (!league) {
+      throw new NotFoundException('League not found');
+    }
+
+    if (
+      league.status === LeagueStatus.IN_PROGRESS ||
+      league.status === LeagueStatus.COMPLETED ||
+      league.status === LeagueStatus.CANCELLED
+    ) {
+      throw new BadRequestException(
+        'Cannot regenerate fixtures once the league is in progress, completed, or cancelled',
+      );
+    }
+
+    const season = league.leagueSeasons[0];
+    if (!season) {
+      throw new BadRequestException('League has no season');
+    }
+
+    const existingMatches = await this.prisma.match.findMany({
+      where: { leagueId, seasonId: season.id },
+      select: { status: true },
+    });
+
+    const cannotRegenerate = existingMatches.some(
+      (m) => m.status === MatchStatus.IN_PROGRESS || m.status === MatchStatus.COMPLETED,
+    );
+    if (cannotRegenerate) {
+      throw new BadRequestException(
+        'Cannot regenerate: some fixtures are already in progress or completed',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.playerStatistics.deleteMany({
+        where: { leagueId, seasonId: season.id },
+      });
+      await tx.match.deleteMany({
+        where: { leagueId, seasonId: season.id },
+      });
+    });
+
+    return this.generateFixtures(leagueId);
+  }
+
   async updateLeagueStatus(leagueId: string, status: LeagueStatus) {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
       include: {
-        seasons: {
+        leagueSeasons: {
           orderBy: { startDate: 'desc' },
           take: 1,
         },
@@ -634,10 +757,17 @@ export class LeaguesService {
       data,
     });
 
-    if (status === LeagueStatus.IN_PROGRESS && league.seasons[0]) {
-      await this.prisma.season.update({
-        where: { id: league.seasons[0].id },
+    if (status === LeagueStatus.IN_PROGRESS && league.leagueSeasons[0]) {
+      await this.prisma.leagueSeason.update({
+        where: { id: league.leagueSeasons[0].id },
         data: { status: SeasonStatus.IN_PROGRESS },
+      });
+    }
+
+    if (status === LeagueStatus.CANCELLED) {
+      await this.prisma.match.updateMany({
+        where: { leagueId },
+        data: { status: MatchStatus.CANCELLED },
       });
     }
 
@@ -653,12 +783,39 @@ export class LeaguesService {
       throw new NotFoundException('League not found');
     }
 
+    if (
+      league.status === LeagueStatus.COMPLETED ||
+      league.status === LeagueStatus.CANCELLED
+    ) {
+      throw new BadRequestException('Cannot update a completed or cancelled league');
+    }
+
     const data: Record<string, unknown> = {};
 
     if (updateLeagueDto.status !== undefined) {
       data.status = updateLeagueDto.status;
       if (updateLeagueDto.status === LeagueStatus.REGISTRATION_CLOSED) {
         data.registrationEndDate = new Date();
+      }
+      if (updateLeagueDto.status === LeagueStatus.DRAFT) {
+        data.registrationStartDate = null;
+        data.registrationEndDate = null;
+      }
+      if (
+        updateLeagueDto.status === LeagueStatus.REGISTRATION_OPEN &&
+        (updateLeagueDto.registrationStartDate === null || updateLeagueDto.registrationStartDate === undefined)
+      ) {
+        const todayStart = LeaguesService.startOfDay(new Date());
+        const regClose = new Date(todayStart);
+        regClose.setUTCDate(regClose.getUTCDate() + 10);
+        const seasonStart = new Date(todayStart);
+        seasonStart.setUTCDate(seasonStart.getUTCDate() + 5);
+        const seasonEnd = new Date(seasonStart);
+        seasonEnd.setUTCDate(seasonEnd.getUTCDate() + 30);
+        data.registrationStartDate = todayStart;
+        data.registrationEndDate = LeaguesService.endOfDay(regClose);
+        data.seasonStartDate = seasonStart;
+        data.seasonEndDate = seasonEnd;
       }
     }
     if (updateLeagueDto.seasonStartDate !== undefined) {
@@ -691,6 +848,38 @@ export class LeaguesService {
       where: { id: leagueId },
       data: data as any,
     });
+
+    if (data.status === LeagueStatus.CANCELLED) {
+      await this.prisma.match.updateMany({
+        where: { leagueId },
+        data: { status: MatchStatus.CANCELLED },
+      });
+    }
+
+    if (data.status === LeagueStatus.DRAFT) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.playerStatistics.deleteMany({ where: { leagueId } });
+        await tx.match.deleteMany({ where: { leagueId } });
+        await tx.leagueRegistration.deleteMany({ where: { leagueId } });
+      });
+      await this.prisma.leagueSeason.updateMany({
+        where: { leagueId },
+        data: { status: SeasonStatus.UPCOMING },
+      });
+    }
+
+    if (data.status === LeagueStatus.REGISTRATION_OPEN && data.seasonStartDate && data.seasonEndDate) {
+      const currentSeason = await this.prisma.leagueSeason.findFirst({
+        where: { leagueId },
+        orderBy: { startDate: 'desc' },
+      });
+      if (currentSeason) {
+        await this.prisma.leagueSeason.update({
+          where: { id: currentSeason.id },
+          data: { startDate: seasonStart, endDate: seasonEnd },
+        });
+      }
+    }
 
     return updated;
   }

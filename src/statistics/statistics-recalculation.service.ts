@@ -15,8 +15,8 @@ export class StatisticsRecalculationService {
   async recalculateSeasonStatistics(seasonId: string): Promise<void> {
     this.logger.log(`Starting statistics recalculation for season ${seasonId}`);
 
-    // Verify season exists
-    const season = await this.prisma.season.findUnique({
+    // Verify season exists (LeagueSeason - per-league season)
+    const season = await this.prisma.leagueSeason.findUnique({
       where: { id: seasonId },
       include: {
         league: true,
@@ -184,7 +184,7 @@ export class StatisticsRecalculationService {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
       include: {
-        seasons: true,
+        leagueSeasons: true,
       },
     });
 
@@ -193,7 +193,7 @@ export class StatisticsRecalculationService {
     }
 
     // Recalculate each season
-    for (const season of league.seasons) {
+    for (const season of league.leagueSeasons) {
       await this.recalculateSeasonStatistics(season.id);
     }
 

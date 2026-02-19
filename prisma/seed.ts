@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { seedAdmin } from './seeder/admin.seeder';
 import { seedDivisions } from './seeder/division.seeder';
+import { seedSeasons } from './seeder/season.seeder';
 import { seedPlayerStatistics } from './seeder/player-statistics.seeder';
 import * as dotenv from 'dotenv';
 
@@ -12,6 +13,7 @@ const prisma = new PrismaClient();
 async function main() {
   await seedAdmin(prisma);
   await seedDivisions(prisma);
+  await seedSeasons(prisma);
   await seedPlayerStatistics(prisma);
 }
 

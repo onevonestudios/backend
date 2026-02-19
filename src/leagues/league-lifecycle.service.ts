@@ -54,7 +54,7 @@ export class LeagueLifecycleService {
         seasonStartDate: { lte: now },
       },
       include: {
-        seasons: {
+        leagueSeasons: {
           orderBy: { startDate: 'desc' },
           take: 1,
         },
@@ -62,7 +62,7 @@ export class LeagueLifecycleService {
     });
 
     for (const league of leagues) {
-      const season = league.seasons[0];
+      const season = league.leagueSeasons[0];
       if (!season) {
         continue;
       }

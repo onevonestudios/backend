@@ -150,7 +150,7 @@ export async function seedDivisions(prisma: PrismaClient) {
           status: leagueData.status,
           maxPlayers: leagueData.maxPlayers,
           description: leagueData.description,
-          seasons: {
+          leagueSeasons: {
             create: {
               name: getSeasonName(new Date(leagueData.seasonStartDate)),
               startDate: new Date(leagueData.seasonStartDate),

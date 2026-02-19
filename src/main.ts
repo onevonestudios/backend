@@ -72,6 +72,7 @@ async function bootstrap() {
       .addTag('Users', 'User management and profiles')
       .addTag('Skill Verification', 'Skill verification and tier assignment')
       .addTag('Leagues', 'League management and registration')
+      .addTag('Seasons', 'Season hierarchy and admin')
       .addTag('Matches', 'Match results and disputes')
       .addTag('Statistics', 'League standings and player statistics')
       .addTag('Promotion & Relegation', 'Season end processing and tier changes')

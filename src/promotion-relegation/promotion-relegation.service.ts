@@ -12,7 +12,7 @@ export class PromotionRelegationService {
   ) {}
 
   async processSeasonEnd(seasonId: string) {
-    const season = await this.prisma.season.findUnique({
+    const season = await this.prisma.leagueSeason.findUnique({
       where: { id: seasonId },
       include: {
         league: true,
@@ -38,7 +38,7 @@ export class PromotionRelegationService {
     }
 
     // Update season status
-    await this.prisma.season.update({
+    await this.prisma.leagueSeason.update({
       where: { id: seasonId },
       data: {
         status: SeasonStatus.COMPLETED,
