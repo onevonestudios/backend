@@ -1,4 +1,4 @@
-import { PrismaClient, SkillTier, GameVersion, Platform, LeagueStatus, SeasonStatus } from '@prisma/client';
+import { PrismaClient, SkillTier, GameVersion, Platform, LeagueStatus, SeasonStatus, TierType } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as yaml from 'js-yaml';
@@ -42,6 +42,13 @@ function getSeasonName(date: Date): string {
   
   return `Q${quarter} - ${year}`;
 }
+
+const DIVISION_NAME_TO_TIER_TYPE: Record<string, TierType> = {
+  Premier: 'PREMIER',
+  Conference: 'CONFERENCE',
+  Regional: 'REGIONAL',
+  Academy: 'ACADEMY',
+};
 
 export async function seedDivisions(prisma: PrismaClient) {
   console.log('🌱 Starting division and league seeder...');
@@ -138,9 +145,11 @@ export async function seedDivisions(prisma: PrismaClient) {
         const tiersArray = leagueData.tiers.slice(0, 2); // Ensure max 2 tiers
 
         // Create league with season (no platform restriction - platform field omitted for all-platform leagues)
+        const tierType = DIVISION_NAME_TO_TIER_TYPE[divisionName];
         const leagueDataToCreate: any = {
           name: leagueData.name,
           divisionId: division.id,
+          ...(tierType != null && { tierType }),
           tiers: tiersArray,
           gameVersion: leagueData.gameVersion,
           seasonStartDate: new Date(leagueData.seasonStartDate),

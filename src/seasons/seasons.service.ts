@@ -12,7 +12,15 @@ import {
   SeasonPeriodStatus,
   SeasonStatus,
   SkillTier,
+  TierType,
 } from '@prisma/client';
+
+const DIVISION_NAME_TO_TIER_TYPE: Record<string, TierType> = {
+  Premier: 'PREMIER',
+  Conference: 'CONFERENCE',
+  Regional: 'REGIONAL',
+  Academy: 'ACADEMY',
+};
 
 const SKILL_TIERS: SkillTier[] = ['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER'];
 const GAME_VERSIONS: GameVersion[] = ['FC25', 'FC26'];
@@ -78,6 +86,7 @@ export class SeasonsService {
       for (const division of divisions) {
         for (const gameVersion of GAME_VERSIONS) {
           const name = `${division.name} – ${seasonTier.tier} – ${season.name} (${gameVersion})`;
+          const tierType = DIVISION_NAME_TO_TIER_TYPE[division.name] ?? null;
           await this.prisma.league.create({
             data: {
               name,
@@ -86,6 +95,7 @@ export class SeasonsService {
               seasonId: season.id,
               tiers: [seasonTier.tier],
               gameVersion,
+              ...(tierType != null && { tierType }),
               seasonStartDate: startDate,
               seasonEndDate: endDate,
               status: LeagueStatus.DRAFT,

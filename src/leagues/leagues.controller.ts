@@ -116,6 +116,16 @@ export class LeaguesController {
     return this.leaguesService.rejectRegistration(id);
   }
 
+  @Post(':id/registrations/approve-all')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Approve all pending registrations for a league (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Registrations approved' })
+  async approveAllRegistrations(@Param('id') leagueId: string) {
+    return this.leaguesService.approveAllRegistrations(leagueId);
+  }
+
   @Post(':id/generate-fixtures')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)

@@ -52,7 +52,7 @@ export class PromotionRelegationController {
     @CurrentUser() user: any,
     @Query('seasonId') seasonId?: string,
   ) {
-    const data = await this.promotionRelegationService.getPromotionHistory(user.id, seasonId);
+    const data = await this.promotionRelegationService.getPromotionHistory({ userId: user.id, seasonId });
     return response(data, 'History retrieved successfully');
   }
 
@@ -62,8 +62,24 @@ export class PromotionRelegationController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get all promotion/relegation history (Admin only)' })
   @ApiResponse({ status: 200, description: 'History retrieved successfully' })
-  async getAllPromotionHistory(@Query('userId') userId?: string, @Query('seasonId') seasonId?: string) {
-    const data = await this.promotionRelegationService.getPromotionHistory(userId, seasonId);
+  async getAllPromotionHistory(
+    @Query('userId') userId?: string,
+    @Query('seasonId') seasonId?: string,
+    @Query('type') type?: string,
+    @Query('leagueId') leagueId?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('playerSearch') playerSearch?: string,
+  ) {
+    const data = await this.promotionRelegationService.getPromotionHistory({
+      userId,
+      seasonId,
+      type: type as 'PROMOTION' | 'RELEGATION' | undefined,
+      leagueId,
+      dateFrom,
+      dateTo,
+      playerSearch,
+    });
     return response(data, 'History retrieved successfully');
   }
 }
