@@ -43,6 +43,16 @@ export class PromotionRelegationController {
     return response(data, data.message ?? 'Season end processed successfully');
   }
 
+  @Get('eligibility')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Get my season eligibility for next/active season' })
+  @ApiResponse({ status: 200, description: 'Eligibility for active season' })
+  async getMyEligibility(@CurrentUser() user: any) {
+    const data = await this.promotionRelegationService.getMyEligibility(user.id);
+    return response(data, data ? 'Eligibility retrieved' : 'No eligibility for active season');
+  }
+
   @Get('history')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')

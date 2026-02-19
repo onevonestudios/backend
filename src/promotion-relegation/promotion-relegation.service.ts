@@ -303,6 +303,61 @@ export class PromotionRelegationService {
     }
   }
 
+  /**
+   * Get current user's season eligibility for the active (next) season.
+   * Returns null if no active season or no eligibility record.
+   */
+  async getMyEligibility(userId: string): Promise<{
+    seasonId: string;
+    seasonName: string;
+    skillTier: SkillTier;
+    allowedTierTypes: TierType[];
+    label: string;
+  } | null> {
+    const activeSeason = await this.prisma.season.findFirst({
+      where: { status: 'ACTIVE' },
+      orderBy: [{ startDate: 'desc' }],
+      select: { id: true, name: true },
+    });
+
+    if (!activeSeason) return null;
+
+    const eligibility = await this.prisma.seasonEligibility.findUnique({
+      where: {
+        userId_forSeasonId: { userId, forSeasonId: activeSeason.id },
+      },
+    });
+
+    if (!eligibility) return null;
+
+    const TIER_LABELS: Record<string, string> = {
+      ELITE: 'Elite',
+      ADVANCED: 'Advanced',
+      INTERMEDIATE: 'Intermediate',
+      BEGINNER: 'Beginner',
+    };
+    const TYPE_LABELS: Record<string, string> = {
+      PREMIER: 'Premier',
+      CONFERENCE: 'Conference',
+      REGIONAL: 'Regional',
+      ACADEMY: 'Academy',
+    };
+
+    const tierLabel = TIER_LABELS[eligibility.skillTier] ?? eligibility.skillTier;
+    const types = eligibility.allowedTierTypes
+      .map((t) => TYPE_LABELS[t] ?? t)
+      .filter(Boolean);
+    const label = types.length > 0 ? `${tierLabel} ${types[0]}` : tierLabel;
+
+    return {
+      seasonId: activeSeason.id,
+      seasonName: activeSeason.name,
+      skillTier: eligibility.skillTier,
+      allowedTierTypes: eligibility.allowedTierTypes,
+      label,
+    };
+  }
+
   async getPromotionHistory(filters: {
     userId?: string;
     seasonId?: string;
