@@ -3,7 +3,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
-import { UserRole, SeasonPeriodStatus } from '@prisma/client';
+import { UserRole } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { WalletService } from './wallet.service';
 import { PaymentStatus } from '@prisma/client';
@@ -23,8 +23,8 @@ export class AdminAnalyticsController {
   @Get('analytics/overview')
   @ApiOperation({ summary: 'Payment overview for dashboard (Admin only)' })
   @ApiResponse({ status: 200, description: 'Overview stats' })
-  async getOverview() {
-    const [totalRevenueResult, paidCount, currentSeason] = await Promise.all([
+  async getOverview(@Query('seasonId') seasonId?: string) {
+    const [totalRevenueResult, paidCount] = await Promise.all([
       this.prisma.payment.aggregate({
         where: { status: PaymentStatus.SUCCEEDED },
         _sum: { amountCents: true },
@@ -32,22 +32,23 @@ export class AdminAnalyticsController {
       this.prisma.payment.count({
         where: { status: PaymentStatus.SUCCEEDED },
       }),
-      this.prisma.season.findFirst({
-        where: { status: SeasonPeriodStatus.ACTIVE },
-        orderBy: { startDate: 'desc' },
-        select: { id: true },
-      }),
     ]);
 
     const totalRevenueCents = totalRevenueResult._sum.amountCents ?? 0;
 
     let revenueThisSeasonCents = 0;
-    if (currentSeason) {
+    if (seasonId?.trim()) {
+      const sid = seasonId.trim();
       const seasonRevenue = await this.prisma.payment.aggregate({
         where: {
           status: PaymentStatus.SUCCEEDED,
           leagueRegistration: {
-            league: { seasonId: currentSeason.id },
+            league: {
+              OR: [
+                { seasonId: sid },
+                { seasonTier: { seasonId: sid } },
+              ],
+            },
           },
         },
         _sum: { amountCents: true },
@@ -73,6 +74,9 @@ export class AdminAnalyticsController {
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
     @Query('leagueId') leagueId?: string,
+    @Query('tier') tier?: string,
+    @Query('type') tierType?: string,
+    @Query('paymentMethod') paymentMethod?: string,
     @Query('limit') limitStr?: string,
     @Query('offset') offsetStr?: string,
   ) {
@@ -80,12 +84,34 @@ export class AdminAnalyticsController {
     const offset = offsetStr != null ? Math.max(0, parseInt(offsetStr, 10) || 0) : 0;
 
     const where: any = {};
-    const leagueReg: { leagueId?: string; league?: { seasonId: string } } = {};
+    const leagueReg: { leagueId?: string; league?: any } = {};
     if (leagueId) {
       leagueReg.leagueId = leagueId;
     }
+    const tierNorm = (tier ?? '').trim().toUpperCase() || null;
+    const typeNorm = (tierType ?? '').trim().toUpperCase() || null;
+    const leagueConditions: any[] = [];
     if (seasonId) {
-      leagueReg.league = { seasonId };
+      leagueConditions.push({ seasonId });
+    }
+    if (tierNorm) {
+      leagueConditions.push({
+        OR: [
+          { seasonTier: { tier: tierNorm } },
+          { tiers: { has: tierNorm } },
+        ],
+      });
+    }
+    if (typeNorm) {
+      leagueConditions.push({
+        OR: [
+          { tierType: typeNorm },
+          { division: { name: { equals: typeNorm, mode: 'insensitive' } } },
+        ],
+      });
+    }
+    if (leagueConditions.length > 0) {
+      leagueReg.league = leagueConditions.length === 1 ? leagueConditions[0] : { AND: leagueConditions };
     }
     if (Object.keys(leagueReg).length > 0) {
       where.leagueRegistration = leagueReg;
@@ -100,6 +126,12 @@ export class AdminAnalyticsController {
         end.setHours(23, 59, 59, 999);
         where.createdAt.lte = end;
       }
+    }
+    const methodNorm = (paymentMethod ?? '').toUpperCase().trim();
+    if (methodNorm === 'CARD') {
+      where.stripePaymentIntentId = { not: null };
+    } else if (methodNorm === 'WALLET') {
+      where.stripePaymentIntentId = null;
     }
 
     const [payments, total, aggregates] = await Promise.all([
