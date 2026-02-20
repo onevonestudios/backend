@@ -13,12 +13,14 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { LeaguesService } from './leagues.service';
 import { CreateLeagueDto } from './dto/create-league.dto';
 import { UpdateLeagueDto } from './dto/update-league.dto';
+import { BulkUpdateStatusDto, bulkUpdateStatusSchema } from './dto/bulk-update-status.dto';
 import { RegisterLeagueDto } from './dto/register-league.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole, LeagueStatus } from '@prisma/client';
+import { SkipThrottle } from '@nestjs/throttler';
 import { response } from '../common/utils/response.util';
 import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
 
@@ -37,6 +39,7 @@ export class LeaguesController {
     return this.leaguesService.createLeague(createLeagueDto);
   }
 
+  @SkipThrottle()
   @Get()
   @ApiOperation({ summary: 'Get all leagues' })
   @ApiResponse({ status: 200, description: 'Leagues retrieved successfully' })
@@ -45,6 +48,7 @@ export class LeaguesController {
     @Query('platform') platform?: string,
     @Query('gameVersion') gameVersion?: string,
     @Query('status') status?: string,
+    @Query('seasonId') seasonId?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ): Promise<ApiResponseInterface<any>> {
@@ -53,12 +57,14 @@ export class LeaguesController {
       platform,
       gameVersion,
       status,
+      seasonId,
       page ? parseInt(page, 10) : 1,
       limit ? parseInt(limit, 10) : 6,
     );
     return response(result, 'Leagues retrieved successfully');
   }
 
+  @SkipThrottle()
   @Get('me')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
@@ -69,6 +75,7 @@ export class LeaguesController {
     return response(result, 'My leagues retrieved successfully');
   }
 
+  @SkipThrottle()
   @Get(':id')
   @ApiOperation({ summary: 'Get league by ID' })
   @ApiResponse({ status: 200, description: 'League retrieved successfully' })
@@ -109,6 +116,16 @@ export class LeaguesController {
     return this.leaguesService.rejectRegistration(id);
   }
 
+  @Post(':id/registrations/approve-all')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Approve all pending registrations for a league (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Registrations approved' })
+  async approveAllRegistrations(@Param('id') leagueId: string) {
+    return this.leaguesService.approveAllRegistrations(leagueId);
+  }
+
   @Post(':id/generate-fixtures')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
@@ -118,6 +135,29 @@ export class LeaguesController {
   async generateFixtures(@Param('id') id: string): Promise<ApiResponseInterface<{ matchCount: number; playerCount: number }>> {
     const result = await this.leaguesService.generateFixtures(id);
     return response(result, 'Fixtures generated successfully');
+  }
+
+  @Post(':id/regenerate-fixtures')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Regenerate fixtures when league not in progress and all fixtures SCHEDULED (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Fixtures regenerated successfully' })
+  async regenerateFixtures(@Param('id') id: string): Promise<ApiResponseInterface<{ matchCount: number; playerCount: number }>> {
+    const result = await this.leaguesService.regenerateFixtures(id);
+    return response(result, 'Fixtures regenerated successfully');
+  }
+
+  @Patch('bulk-status')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Bulk update league status (Admin only)' })
+  @ApiResponse({ status: 200, description: 'League statuses updated' })
+  async bulkUpdateLeagueStatus(@Body() body: unknown): Promise<ApiResponseInterface<{ updatedCount: number; leagueIds: string[] }>> {
+    const dto = bulkUpdateStatusSchema.parse(body) as BulkUpdateStatusDto;
+    const result = await this.leaguesService.bulkUpdateLeagueStatus(dto.leagueIds, dto.status);
+    return response(result, `${result.updatedCount} league(s) updated`);
   }
 
   @Put(':id/status')

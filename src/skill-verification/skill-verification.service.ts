@@ -183,19 +183,19 @@ export class SkillVerificationService {
     return updatedVerification;
   }
 
-  async getUserSkillTier(userId: string, gameVersion: string) {
+  /**
+   * Returns the user's skill tier for league eligibility. Not tied to game version.
+   * Uses the same query as UsersService.getProfile so the tier matches what the profile shows.
+   */
+  async getUserSkillTier(userId: string, _gameVersion?: string) {
     const verification = await this.prisma.skillVerification.findFirst({
       where: {
         userId,
-        gameVersion: gameVersion as any,
         status: VerificationStatus.APPROVED,
       },
-      orderBy: {
-        reviewedAt: 'desc',
-      },
+      orderBy: { createdAt: 'desc' },
     });
-
-    return verification?.skillTier || null;
+    return verification?.skillTier ?? null;
   }
 }
 

@@ -1,0 +1,319 @@
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service';
+import { CreateSeasonDto } from './dto/create-season.dto';
+import {
+  GameVersion,
+  LeagueStatus,
+  SeasonPeriodStatus,
+  SeasonStatus,
+  SkillTier,
+  TierType,
+} from '@prisma/client';
+
+const DIVISION_NAME_TO_TIER_TYPE: Record<string, TierType> = {
+  Premier: 'PREMIER',
+  Conference: 'CONFERENCE',
+  Regional: 'REGIONAL',
+  Academy: 'ACADEMY',
+};
+
+const SKILL_TIERS: SkillTier[] = ['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER'];
+const GAME_VERSIONS: GameVersion[] = ['FC25', 'FC26'];
+
+@Injectable()
+export class SeasonsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(dto: CreateSeasonDto) {
+    const startDate = new Date(dto.startDate);
+    const endDate = new Date(dto.endDate);
+    if (startDate >= endDate) {
+      throw new BadRequestException('Season end date must be after start date');
+    }
+
+    const existing = await this.prisma.season.findUnique({
+      where: {
+        year_quarter: { year: dto.year, quarter: dto.quarter },
+      },
+    });
+    if (existing) {
+      throw new ConflictException(
+        `Season for ${dto.year} Q${dto.quarter} already exists`,
+      );
+    }
+
+    const defaultFee = { entryFeeCents: 0, currency: 'USD' };
+    const tierFees = dto.tierEntryFees ?? {};
+
+    const season = await this.prisma.season.create({
+      data: {
+        name: dto.name,
+        year: dto.year,
+        quarter: dto.quarter,
+        startDate,
+        endDate,
+        status: SeasonPeriodStatus.DRAFT,
+        tiers: {
+          create: SKILL_TIERS.map((tier) => {
+            const fee = tierFees[tier] ?? defaultFee;
+            return {
+              tier,
+              entryFeeCents: fee.entryFeeCents,
+              grandPrizeCents: fee.grandPrizeCents ?? 0,
+              currency: fee.currency,
+            };
+          }),
+        },
+      },
+      include: {
+        tiers: true,
+      },
+    });
+
+    const divisions = await this.prisma.division.findMany({
+      orderBy: { order: 'asc' },
+    });
+    if (divisions.length === 0) {
+      return season;
+    }
+
+    for (const seasonTier of season.tiers) {
+      for (const division of divisions) {
+        for (const gameVersion of GAME_VERSIONS) {
+          const name = `${division.name} – ${seasonTier.tier} – ${season.name} (${gameVersion})`;
+          const tierType = DIVISION_NAME_TO_TIER_TYPE[division.name] ?? null;
+          await this.prisma.league.create({
+            data: {
+              name,
+              divisionId: division.id,
+              seasonTierId: seasonTier.id,
+              seasonId: season.id,
+              tiers: [seasonTier.tier],
+              gameVersion,
+              ...(tierType != null && { tierType }),
+              seasonStartDate: startDate,
+              seasonEndDate: endDate,
+              status: LeagueStatus.DRAFT,
+              maxPlayers: 20,
+              entryFeeCentsAtCreation: seasonTier.entryFeeCents,
+              grandPrizeCentsAtCreation: seasonTier.grandPrizeCents,
+              leagueSeasons: {
+                create: {
+                  name: season.name,
+                  startDate,
+                  endDate,
+                  status: SeasonStatus.UPCOMING,
+                },
+              },
+            } as any,
+          });
+        }
+      }
+    }
+
+    return this.findById(season.id);
+  }
+
+  /**
+   * Effective season status from league statuses: ACTIVE if any league has registration
+   * open or is in progress; ENDED if all leagues completed/cancelled; otherwise DRAFT.
+   */
+  private effectiveStatusFromLeagues(
+    leagues: { status: LeagueStatus }[],
+    fallback: SeasonPeriodStatus,
+  ): SeasonPeriodStatus {
+    if (!leagues.length) return fallback;
+    const statuses = leagues.map((l) => l.status);
+    const hasRegistrationOpen = statuses.includes(LeagueStatus.REGISTRATION_OPEN);
+    const activeStatuses: LeagueStatus[] = [
+      LeagueStatus.REGISTRATION_CLOSED,
+      LeagueStatus.IN_PROGRESS,
+    ];
+    const hasActive = statuses.some((s) => activeStatuses.includes(s));
+    const endedStatuses: LeagueStatus[] = [LeagueStatus.COMPLETED, LeagueStatus.CANCELLED];
+    const allEnded = statuses.every((s) => endedStatuses.includes(s));
+    if (hasRegistrationOpen || hasActive) return SeasonPeriodStatus.ACTIVE;
+    if (allEnded) return SeasonPeriodStatus.ENDED;
+    return SeasonPeriodStatus.DRAFT;
+  }
+
+  async findAll(filters?: { status?: SeasonPeriodStatus; year?: number }) {
+    const where: any = {};
+    if (filters?.status) where.status = filters.status;
+    if (filters?.year != null) where.year = filters.year;
+
+    const seasons = await this.prisma.season.findMany({
+      where,
+      include: {
+        tiers: {
+          orderBy: { tier: 'asc' },
+        },
+        leagues: { select: { status: true } },
+        _count: {
+          select: { leagues: true },
+        },
+      },
+      orderBy: [{ year: 'desc' }, { quarter: 'desc' }],
+    });
+
+    return seasons.map((s) => {
+      const { leagues, _count, ...rest } = s;
+      const leagueCount = _count.leagues;
+      const effectiveStatus = this.effectiveStatusFromLeagues(leagues ?? [], s.status);
+      return {
+        ...rest,
+        leagueCount,
+        effectiveStatus,
+        _count: undefined,
+      };
+    });
+  }
+
+  async findById(id: string) {
+    const season = await this.prisma.season.findUnique({
+      where: { id },
+      include: {
+        tiers: {
+          orderBy: { tier: 'asc' },
+          include: {
+            _count: { select: { leagues: true } },
+          },
+        },
+        leagues: { select: { status: true } },
+        _count: { select: { leagues: true } },
+      },
+    });
+    if (!season) {
+      throw new NotFoundException('Season not found');
+    }
+    const { leagues, ...rest } = season;
+    const effectiveStatus = this.effectiveStatusFromLeagues(leagues ?? [], season.status);
+    return { ...rest, effectiveStatus };
+  }
+
+  async getTiers(seasonId: string) {
+    const season = await this.prisma.season.findUnique({
+      where: { id: seasonId },
+      include: {
+        tiers: {
+          orderBy: { tier: 'asc' },
+          include: { _count: { select: { leagues: true } } },
+        },
+      },
+    });
+    if (!season) {
+      throw new NotFoundException('Season not found');
+    }
+    return season.tiers;
+  }
+
+  async getDivisions() {
+    return this.prisma.division.findMany({
+      orderBy: { order: 'asc' },
+    });
+  }
+
+  /**
+   * Update a season tier's pricing (entry fee, grand prize, currency). Admin only.
+   * Verifies the tier belongs to the given season.
+   */
+  async updateTier(
+    seasonId: string,
+    tierId: string,
+    data: { entryFeeCents?: number; grandPrizeCents?: number; currency?: string },
+  ) {
+    const tier = await this.prisma.seasonTier.findFirst({
+      where: { id: tierId, seasonId },
+    });
+    if (!tier) {
+      throw new NotFoundException('Season tier not found');
+    }
+    const updateData: { entryFeeCents?: number; grandPrizeCents?: number; currency?: string } = {};
+    if (data.entryFeeCents !== undefined) updateData.entryFeeCents = data.entryFeeCents;
+    if (data.grandPrizeCents !== undefined) updateData.grandPrizeCents = data.grandPrizeCents;
+    if (data.currency !== undefined) updateData.currency = data.currency;
+    return this.prisma.seasonTier.update({
+      where: { id: tierId },
+      data: updateData,
+    });
+  }
+
+  /**
+   * Update season (e.g. status). Admin can set stored status to DRAFT, ACTIVE, or ENDED.
+   */
+  async update(
+    id: string,
+    data: { status: SeasonPeriodStatus },
+  ): Promise<{ id: string; name: string; status: SeasonPeriodStatus }> {
+    const season = await this.prisma.season.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    });
+    if (!season) {
+      throw new NotFoundException('Season not found');
+    }
+    const updated = await this.prisma.season.update({
+      where: { id },
+      data: { status: data.status },
+      select: { id: true, name: true, status: true },
+    });
+    return updated;
+  }
+
+  /**
+   * Delete a season and all associated data: leagues (registrations, matches, fixtures,
+   * standings/player statistics, promotion history), then season tiers, then the season.
+   */
+  async delete(id: string) {
+    const season = await this.prisma.season.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    });
+    if (!season) {
+      throw new NotFoundException('Season not found');
+    }
+
+    const seasonTierIds = await this.prisma.seasonTier.findMany({
+      where: { seasonId: id },
+      select: { id: true },
+    }).then((rows) => rows.map((r) => r.id));
+
+    const leagueIds = await this.prisma.league.findMany({
+      where: {
+        OR: [
+          { seasonId: id },
+          ...(seasonTierIds.length > 0
+            ? [{ seasonTierId: { in: seasonTierIds } }]
+            : []),
+        ],
+      },
+      select: { id: true },
+    }).then((rows) => rows.map((r) => r.id));
+
+    await this.prisma.$transaction(async (tx) => {
+      if (leagueIds.length > 0) {
+        await tx.promotionHistory.deleteMany({
+          where: {
+            OR: [
+              { fromLeagueId: { in: leagueIds } },
+              { toLeagueId: { in: leagueIds } },
+            ],
+          },
+        });
+        await tx.league.deleteMany({
+          where: { id: { in: leagueIds } },
+        });
+      }
+      await tx.season.delete({
+        where: { id },
+      });
+    });
+
+    return { id: season.id, name: season.name };
+  }
+}

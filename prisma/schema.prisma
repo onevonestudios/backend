@@ -35,6 +35,13 @@ enum SkillTier {
   BEGINNER // Div 9-10
 }
 
+enum TierType {
+  PREMIER
+  CONFERENCE
+  REGIONAL
+  ACADEMY
+}
+
 enum VerificationStatus {
   PENDING
   APPROVED
@@ -55,6 +62,12 @@ enum SeasonStatus {
   IN_PROGRESS
   COMPLETED
   CANCELLED
+}
+
+enum SeasonPeriodStatus {
+  DRAFT
+  ACTIVE
+  ENDED
 }
 
 enum RegistrationStatus {
@@ -144,6 +157,7 @@ model User {
   playerStatistics      PlayerStatistics[]
   matchHistory          MatchHistory[]
   promotionHistory      PromotionHistory[]
+  seasonEligibilities   SeasonEligibility[]
   reviewedVerifications SkillVerification[]  @relation("ReviewedBy")
 
   @@index([email])
@@ -266,26 +280,72 @@ model Division {
   @@map("divisions")
 }
 
+// Top-level Season (e.g. "2026 Q1") - parent of tiers and division leagues
+model Season {
+  id        String             @id @default(cuid())
+  name      String             // e.g. "2026 Q1"
+  year      Int
+  quarter   Int                // 1-4
+  startDate DateTime
+  endDate   DateTime
+  status    SeasonPeriodStatus @default(DRAFT)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  tiers  SeasonTier[]
+  leagues League[]
+  seasonEligibilities SeasonEligibility[]
+
+  @@unique([year, quarter])
+  @@index([status])
+  @@map("seasons")
+}
+
+model SeasonTier {
+  id               String     @id @default(cuid())
+  seasonId         String
+  tier             SkillTier
+  entryFeeCents    Int        @default(0)
+  grandPrizeCents  Int        @default(0)
+  currency         String     @default("USD")
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  leagues League[]
+
+  @@unique([seasonId, tier])
+  @@index([seasonId])
+  @@map("season_tiers")
+}
+
 // League Models
 model League {
   id                    String       @id @default(cuid())
   name                  String
   divisionId            String
-  tiers                 SkillTier[]  // Array of tiers (max 2) - league can be open to multiple tiers
+  seasonTierId          String?      // When set, league belongs to a season tier (new flow)
+  seasonId              String?      // Denormalized top-level season (when seasonTierId set)
+  tiers                 SkillTier[]  // Legacy: when seasonTierId null; when set, single tier from seasonTier
   gameVersion           GameVersion
   platform              Platform?    // Optional - if null, league is available to all platforms
   seasonStartDate       DateTime
   seasonEndDate         DateTime
   registrationStartDate DateTime?    // Optional - before this, registration is not open
   registrationEndDate   DateTime?    // Optional - after this or season start, registration is closed
-  status                LeagueStatus @default(DRAFT)
-  maxPlayers            Int          @default(20)
-  description           String?
-  createdAt             DateTime     @default(now())
-  updatedAt             DateTime     @updatedAt
+  status                     LeagueStatus @default(DRAFT)
+  maxPlayers                 Int          @default(20)
+  description                String?
+  entryFeeCentsAtCreation    Int?         // Snapshot when league created (for earnings/history)
+  grandPrizeCentsAtCreation  Int?         // Snapshot when league created (for earnings/history)
+  tierType                   TierType?   // PREMIER > CONFERENCE > REGIONAL > ACADEMY; required when seasonTierId set
+  createdAt                  DateTime     @default(now())
+  updatedAt                  DateTime     @updatedAt
 
   division              Division              @relation(fields: [divisionId], references: [id], onDelete: Cascade)
-  seasons               Season[]
+  seasonTier            SeasonTier?           @relation(fields: [seasonTierId], references: [id], onDelete: SetNull)
+  season                Season?               @relation(fields: [seasonId], references: [id], onDelete: SetNull)
+  leagueSeasons         LeagueSeason[]
   registrations         LeagueRegistration[]
   matches               Match[]
   playerStatistics      PlayerStatistics[]
@@ -293,15 +353,19 @@ model League {
   promotionHistoryTo    PromotionHistory[]   @relation("ToLeague")
 
   @@index([divisionId])
+  @@index([seasonTierId])
+  @@index([seasonId])
   @@index([status])
   @@index([gameVersion])
+  @@index([tierType])
   @@map("leagues")
 }
 
-model Season {
+// Per-league season (legacy): used by Match, PlayerStatistics, PromotionHistory until full migration
+model LeagueSeason {
   id        String       @id @default(cuid())
   leagueId  String
-  name      String       // Season name (e.g., "Season 1", "Spring 2025")
+  name      String
   startDate DateTime
   endDate   DateTime
   status    SeasonStatus @default(UPCOMING)
@@ -315,7 +379,7 @@ model Season {
 
   @@index([leagueId])
   @@index([status])
-  @@map("seasons")
+  @@map("league_seasons")
 }
 
 model LeagueRegistration {
@@ -352,7 +416,7 @@ model Match {
   updatedAt     DateTime    @updatedAt
 
   league       League         @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  season       Season         @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  season       LeagueSeason   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
   player1      User           @relation("Player1Matches", fields: [player1Id], references: [id])
   player2      User           @relation("Player2Matches", fields: [player2Id], references: [id])
   result       MatchResult?
@@ -433,9 +497,9 @@ model PlayerStatistics {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  league League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  league League       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  season LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
 
   @@unique([userId, leagueId, seasonId])
   @@index([userId])
@@ -474,13 +538,32 @@ model PromotionHistory {
   type         PromotionType
   createdAt    DateTime      @default(now())
 
-  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  fromLeague League @relation("FromLeague", fields: [fromLeagueId], references: [id])
-  toLeague   League @relation("ToLeague", fields: [toLeagueId], references: [id])
-  season     Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromLeague League       @relation("FromLeague", fields: [fromLeagueId], references: [id])
+  toLeague   League       @relation("ToLeague", fields: [toLeagueId], references: [id])
+  season     LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([seasonId])
   @@index([type])
   @@map("promotion_history")
+}
+
+// Which tier type(s) a user can register for in a given top-level season (from promotion/relegation)
+model SeasonEligibility {
+  id                String      @id @default(cuid())
+  userId             String
+  forSeasonId        String
+  skillTier          SkillTier
+  allowedTierTypes   TierType[]
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  season  Season  @relation(fields: [forSeasonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, forSeasonId])
+  @@index([userId])
+  @@index([forSeasonId])
+  @@map("season_eligibilities")
 }

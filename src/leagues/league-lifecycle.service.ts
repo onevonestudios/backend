@@ -54,7 +54,7 @@ export class LeagueLifecycleService {
         seasonStartDate: { lte: now },
       },
       include: {
-        seasons: {
+        leagueSeasons: {
           orderBy: { startDate: 'desc' },
           take: 1,
         },
@@ -62,7 +62,7 @@ export class LeagueLifecycleService {
     });
 
     for (const league of leagues) {
-      const season = league.seasons[0];
+      const season = league.leagueSeasons[0];
       if (!season) {
         continue;
       }
@@ -82,6 +82,30 @@ export class LeagueLifecycleService {
         this.logger.log(`League ${league.id} (${league.name}): fixtures generated and season started`);
       } catch (error) {
         this.logger.warn(`Failed to start season for league ${league.id}: ${error?.message}`);
+      }
+    }
+  }
+
+  /**
+   * Set leagues to COMPLETED when seasonEndDate has passed (status is IN_PROGRESS).
+   */
+  @Cron('*/20 * * * *')
+  async completeLeaguesAfterSeasonEnd() {
+    const now = new Date();
+
+    const leagues = await this.prisma.league.findMany({
+      where: {
+        status: LeagueStatus.IN_PROGRESS,
+        seasonEndDate: { lt: now },
+      },
+    });
+
+    for (const league of leagues) {
+      try {
+        await this.leaguesService.updateLeagueStatus(league.id, LeagueStatus.COMPLETED);
+        this.logger.log(`League ${league.id} (${league.name}): set to COMPLETED (season end date passed)`);
+      } catch (error) {
+        this.logger.warn(`Failed to complete league ${league.id}: ${error?.message}`);
       }
     }
   }

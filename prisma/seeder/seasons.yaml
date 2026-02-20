@@ -1,0 +1,38 @@
+# Top-level seasons. Each season gets 4 tiers and leagues per division x tier x game version.
+seasons:
+  - name: "2026 Q1"
+    year: 2026
+    quarter: 1
+    startDate: "2026-01-01T00:00:00Z"
+    endDate: "2026-03-31T23:59:59Z"
+    tierEntryFees:
+      ELITE:
+        entryFeeCents: 1000
+        currency: "USD"
+      ADVANCED:
+        entryFeeCents: 500
+        currency: "USD"
+      INTERMEDIATE:
+        entryFeeCents: 250
+        currency: "USD"
+      BEGINNER:
+        entryFeeCents: 0
+        currency: "USD"
+  - name: "2026 Q2"
+    year: 2026
+    quarter: 2
+    startDate: "2026-04-01T00:00:00Z"
+    endDate: "2026-06-30T23:59:59Z"
+    tierEntryFees:
+      ELITE:
+        entryFeeCents: 1000
+        currency: "USD"
+      ADVANCED:
+        entryFeeCents: 500
+        currency: "USD"
+      INTERMEDIATE:
+        entryFeeCents: 250
+        currency: "USD"
+      BEGINNER:
+        entryFeeCents: 0
+        currency: "USD"

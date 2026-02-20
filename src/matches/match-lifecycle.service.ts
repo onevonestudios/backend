@@ -17,7 +17,7 @@ export class MatchLifecycleService {
    * - SCHEDULED → IN_PROGRESS when scheduledDate <= now
    * - IN_PROGRESS → COMPLETED when scheduledDate + 20 min <= now
    */
-  @Cron('*/5 * * * *')
+  @Cron('* * * * *')
   async updateMatchStatusByTime() {
     const now = new Date();
     const windowEnd = new Date(now.getTime() - FIXTURE_DURATION_MINUTES * 60 * 1000);

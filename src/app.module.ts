@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { SkillVerificationModule } from './skill-verification/skill-verification.module';
 import { LeaguesModule } from './leagues/leagues.module';
+import { SeasonsModule } from './seasons/seasons.module';
 import { MatchesModule } from './matches/matches.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { PromotionRelegationModule } from './promotion-relegation/promotion-relegation.module';
@@ -27,6 +28,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     UsersModule,
     SkillVerificationModule,
     LeaguesModule,
+    SeasonsModule,
     MatchesModule,
     StatisticsModule,
     PromotionRelegationModule,

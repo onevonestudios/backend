@@ -9,7 +9,7 @@ export class StatisticsService {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
       include: {
-        seasons: {
+        leagueSeasons: {
           orderBy: {
             startDate: 'desc',
           },
@@ -21,7 +21,7 @@ export class StatisticsService {
       throw new NotFoundException('League not found');
     }
 
-    const targetSeasonId = seasonId || league.seasons[0]?.id;
+    const targetSeasonId = seasonId || league.leagueSeasons[0]?.id;
 
     if (!targetSeasonId) {
       throw new NotFoundException('No season found for this league');
@@ -161,7 +161,7 @@ export class StatisticsService {
   }
 
   async getSeasonStatistics(seasonId: string) {
-    const season = await this.prisma.season.findUnique({
+    const season = await this.prisma.leagueSeason.findUnique({
       where: { id: seasonId },
       include: {
         league: true,
