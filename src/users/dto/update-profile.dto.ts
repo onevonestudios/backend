@@ -10,6 +10,7 @@ export const updateProfileSchema = z.object({
   bio: z.string().max(500).optional(),
   displayName: z.string().min(2).max(50).optional(),
   avatarUrl: z.string().url().optional(),
+  preferredGameVersion: z.enum(['FC25', 'FC26']).nullable().optional(),
 }).strict();
 
 export class UpdateProfileDto extends createZodDto(updateProfileSchema) {}

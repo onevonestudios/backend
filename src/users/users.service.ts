@@ -96,6 +96,7 @@ export class UsersService {
     if (updateProfileDto.displayName !== undefined) profileFields.displayName = updateProfileDto.displayName;
     if (updateProfileDto.bio !== undefined) profileFields.bio = updateProfileDto.bio;
     if (updateProfileDto.avatarUrl !== undefined) profileFields.avatarUrl = updateProfileDto.avatarUrl;
+    if (updateProfileDto.preferredGameVersion !== undefined) profileFields.preferredGameVersion = updateProfileDto.preferredGameVersion;
 
     // Update User fields if any
     let updatedUser = user;
