@@ -268,19 +268,21 @@ model Division {
 
 // League Models
 model League {
-  id              String       @id @default(cuid())
-  name            String
-  divisionId      String
-  tiers           SkillTier[]  // Array of tiers (max 2) - league can be open to multiple tiers
-  gameVersion     GameVersion
-  platform        Platform?    // Optional - if null, league is available to all platforms
-  seasonStartDate DateTime
-  seasonEndDate   DateTime
-  status          LeagueStatus @default(DRAFT)
-  maxPlayers      Int          @default(20)
-  description     String?
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  id                    String       @id @default(cuid())
+  name                  String
+  divisionId            String
+  tiers                 SkillTier[]  // Array of tiers (max 2) - league can be open to multiple tiers
+  gameVersion           GameVersion
+  platform              Platform?    // Optional - if null, league is available to all platforms
+  seasonStartDate       DateTime
+  seasonEndDate         DateTime
+  registrationStartDate DateTime?    // Optional - before this, registration is not open
+  registrationEndDate   DateTime?    // Optional - after this or season start, registration is closed
+  status                LeagueStatus @default(DRAFT)
+  maxPlayers            Int          @default(20)
+  description           String?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
 
   division              Division              @relation(fields: [divisionId], references: [id], onDelete: Cascade)
   seasons               Season[]

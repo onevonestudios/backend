@@ -1,27 +1,34 @@
 leagues:
+  # FC25 - mix of states
   - name: "Premier Division One"
     tiers: ["ELITE"]
     gameVersion: "FC25"
     seasonStartDate: "2025-02-01T00:00:00Z"
     seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    registrationStartDate: "2024-12-01T00:00:00Z"
+    registrationEndDate: "2025-01-10T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
     maxPlayers: 20
     description: "The top tier of Premier Division. Reserved for the most elite players."
 
   - name: "Premier Division Two"
     tiers: ["ELITE"]
     gameVersion: "FC25"
-    seasonStartDate: "2025-02-01T00:00:00Z"
-    seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    seasonStartDate: "2024-09-01T00:00:00Z"
+    seasonEndDate: "2024-12-31T23:59:59Z"
+    registrationStartDate: "2024-07-01T00:00:00Z"
+    registrationEndDate: "2024-08-25T23:59:59Z"
+    status: "IN_PROGRESS"
     maxPlayers: 20
     description: "Second tier of Premier Division. Competitive league for elite players."
 
   - name: "Premier Division Three"
     tiers: ["ELITE"]
     gameVersion: "FC25"
-    seasonStartDate: "2025-02-01T00:00:00Z"
-    seasonEndDate: "2025-05-31T23:59:59Z"
+    seasonStartDate: "2025-06-01T00:00:00Z"
+    seasonEndDate: "2025-09-30T23:59:59Z"
+    registrationStartDate: "2025-04-15T00:00:00Z"
+    registrationEndDate: "2025-05-25T23:59:59Z"
     status: "DRAFT"
     maxPlayers: 20
     description: "Third tier of Premier Division. High-level competitive play."
@@ -31,15 +38,75 @@ leagues:
     gameVersion: "FC25"
     seasonStartDate: "2025-02-01T00:00:00Z"
     seasonEndDate: "2025-05-31T23:59:59Z"
-    status: "DRAFT"
+    registrationStartDate: "2024-11-01T00:00:00Z"
+    registrationEndDate: "2024-12-20T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
     maxPlayers: 20
     description: "Fourth tier of Premier Division. Competitive league for skilled players."
 
   - name: "Premier Division Five"
     tiers: ["ELITE"]
     gameVersion: "FC25"
-    seasonStartDate: "2025-02-01T00:00:00Z"
-    seasonEndDate: "2025-05-31T23:59:59Z"
+    seasonStartDate: "2025-04-01T00:00:00Z"
+    seasonEndDate: "2025-07-31T23:59:59Z"
+    registrationStartDate: "2025-02-01T00:00:00Z"
+    registrationEndDate: "2025-03-25T23:59:59Z"
+    status: "REGISTRATION_OPEN"
+    maxPlayers: 20
+    description: "Fifth tier of Premier Division. Entry-level elite competition."
+
+  # FC26 - mix of states
+  - name: "Premier Division One (FC26)"
+    tiers: ["ELITE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-02-01T00:00:00Z"
+    seasonEndDate: "2026-05-31T23:59:59Z"
+    registrationStartDate: "2025-12-01T00:00:00Z"
+    registrationEndDate: "2026-01-10T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
+    maxPlayers: 20
+    description: "The top tier of Premier Division. Reserved for the most elite players."
+
+  - name: "Premier Division Two (FC26)"
+    tiers: ["ELITE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2025-09-01T00:00:00Z"
+    seasonEndDate: "2025-12-31T23:59:59Z"
+    registrationStartDate: "2025-07-01T00:00:00Z"
+    registrationEndDate: "2025-08-25T23:59:59Z"
+    status: "IN_PROGRESS"
+    maxPlayers: 20
+    description: "Second tier of Premier Division. Competitive league for elite players."
+
+  - name: "Premier Division Three (FC26)"
+    tiers: ["ELITE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-06-01T00:00:00Z"
+    seasonEndDate: "2026-09-30T23:59:59Z"
+    registrationStartDate: "2026-04-15T00:00:00Z"
+    registrationEndDate: "2026-05-25T23:59:59Z"
     status: "DRAFT"
+    maxPlayers: 20
+    description: "Third tier of Premier Division. High-level competitive play."
+
+  - name: "Premier Division Four (FC26)"
+    tiers: ["ELITE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-02-01T00:00:00Z"
+    seasonEndDate: "2026-05-31T23:59:59Z"
+    registrationStartDate: "2025-11-01T00:00:00Z"
+    registrationEndDate: "2025-12-20T23:59:59Z"
+    status: "REGISTRATION_CLOSED"
+    maxPlayers: 20
+    description: "Fourth tier of Premier Division. Competitive league for skilled players."
+
+  - name: "Premier Division Five (FC26)"
+    tiers: ["ELITE"]
+    gameVersion: "FC26"
+    seasonStartDate: "2026-04-01T00:00:00Z"
+    seasonEndDate: "2026-07-31T23:59:59Z"
+    registrationStartDate: "2026-02-01T00:00:00Z"
+    registrationEndDate: "2026-03-25T23:59:59Z"
+    status: "REGISTRATION_OPEN"
     maxPlayers: 20
     description: "Fifth tier of Premier Division. Entry-level elite competition."

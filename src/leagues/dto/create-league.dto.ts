@@ -10,6 +10,8 @@ export const createLeagueSchema = z.object({
   platform: z.nativeEnum(Platform).optional(),
   seasonStartDate: z.string().datetime(),
   seasonEndDate: z.string().datetime(),
+  registrationStartDate: z.string().datetime().optional(),
+  registrationEndDate: z.string().datetime().optional(),
   maxPlayers: z.number().int().min(10).max(30).default(20),
   description: z.string().max(1000).optional(),
 });

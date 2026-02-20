@@ -10,6 +10,8 @@ interface LeagueData {
   platform?: Platform; // Optional - if not provided, league is available to all platforms
   seasonStartDate: string;
   seasonEndDate: string;
+  registrationStartDate?: string; // Optional - before this, registration is not open
+  registrationEndDate?: string; // Optional - after this, registration is closed
   status: LeagueStatus;
   maxPlayers: number;
   description?: string;
@@ -143,6 +145,8 @@ export async function seedDivisions(prisma: PrismaClient) {
           gameVersion: leagueData.gameVersion,
           seasonStartDate: new Date(leagueData.seasonStartDate),
           seasonEndDate: new Date(leagueData.seasonEndDate),
+          registrationStartDate: leagueData.registrationStartDate ? new Date(leagueData.registrationStartDate) : undefined,
+          registrationEndDate: leagueData.registrationEndDate ? new Date(leagueData.registrationEndDate) : undefined,
           status: leagueData.status,
           maxPlayers: leagueData.maxPlayers,
           description: leagueData.description,

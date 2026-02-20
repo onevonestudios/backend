@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Param,
   Body,
   Query,
@@ -11,6 +12,7 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { LeaguesService } from './leagues.service';
 import { CreateLeagueDto } from './dto/create-league.dto';
+import { UpdateLeagueDto } from './dto/update-league.dto';
 import { RegisterLeagueDto } from './dto/register-league.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -57,6 +59,16 @@ export class LeaguesController {
     return response(result, 'Leagues retrieved successfully');
   }
 
+  @Get('me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Get my leagues with upcoming matches' })
+  @ApiResponse({ status: 200, description: 'My leagues and schedule retrieved successfully' })
+  async getMyLeagues(@CurrentUser() user: any): Promise<ApiResponseInterface<any>> {
+    const result = await this.leaguesService.getMyLeaguesWithUpcomingMatches(user.id);
+    return response(result, 'My leagues retrieved successfully');
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get league by ID' })
   @ApiResponse({ status: 200, description: 'League retrieved successfully' })
@@ -97,6 +109,17 @@ export class LeaguesController {
     return this.leaguesService.rejectRegistration(id);
   }
 
+  @Post(':id/generate-fixtures')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Generate round-robin fixtures for a league (Admin only)' })
+  @ApiResponse({ status: 201, description: 'Fixtures generated successfully' })
+  async generateFixtures(@Param('id') id: string): Promise<ApiResponseInterface<{ matchCount: number; playerCount: number }>> {
+    const result = await this.leaguesService.generateFixtures(id);
+    return response(result, 'Fixtures generated successfully');
+  }
+
   @Put(':id/status')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
@@ -108,6 +131,20 @@ export class LeaguesController {
     @Body('status') status: LeagueStatus,
   ) {
     return this.leaguesService.updateLeagueStatus(id, status);
+  }
+
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Update league (Admin only)' })
+  @ApiResponse({ status: 200, description: 'League updated' })
+  async updateLeague(
+    @Param('id') id: string,
+    @Body() updateLeagueDto: UpdateLeagueDto,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.leaguesService.updateLeague(id, updateLeagueDto);
+    return response(result, 'League updated successfully');
   }
 }
 

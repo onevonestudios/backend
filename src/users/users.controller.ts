@@ -13,6 +13,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { UsersService } from './users.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
+import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -69,6 +70,20 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'User retrieved successfully' })
   async getUserById(@Param('id') id: string) {
     return this.usersService.getUserById(id);
+  }
+
+  @Put(':id/skill-tier')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Set user skill tier (Admin only)' })
+  @ApiResponse({ status: 200, description: 'User skill tier set successfully' })
+  async setUserSkillTier(
+    @Param('id') id: string,
+    @CurrentUser() admin: any,
+    @Body() dto: SetUserSkillTierDto,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.setUserSkillTier(id, admin.id, dto);
+    return response(result, 'User skill tier set successfully');
   }
 
   @Get()

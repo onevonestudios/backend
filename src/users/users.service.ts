@@ -2,7 +2,10 @@ import { Injectable, NotFoundException, ConflictException } from '@nestjs/common
 import { PrismaService } from '../database/prisma.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
+import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
 import { User } from '@prisma/client';
+import { GameVersion } from '@prisma/client';
+import { VerificationStatus } from '@prisma/client';
 
 @Injectable()
 export class UsersService {
@@ -219,6 +222,11 @@ export class UsersService {
         take: limit,
         include: {
           profile: true,
+          skillVerifications: {
+            where: { status: VerificationStatus.APPROVED },
+            orderBy: { reviewedAt: 'desc' },
+            take: 1,
+          },
         },
         orderBy: {
           createdAt: 'desc',
@@ -227,8 +235,14 @@ export class UsersService {
       this.prisma.user.count(),
     ]);
 
+    const data = users.map((u) => {
+      const { skillVerifications, ...rest } = u;
+      const skillTier = skillVerifications[0]?.skillTier ?? null;
+      return { ...rest, skillTier };
+    });
+
     return {
-      data: users,
+      data,
       meta: {
         total,
         page,
@@ -236,6 +250,36 @@ export class UsersService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  async setUserSkillTier(
+    userId: string,
+    adminId: string,
+    dto: SetUserSkillTierDto,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const gameVersion = (dto.gameVersion as GameVersion) || GameVersion.FC25;
+
+    await this.prisma.skillVerification.create({
+      data: {
+        userId,
+        gameVersion,
+        screenshotUrl: 'admin-override',
+        status: VerificationStatus.APPROVED,
+        skillTier: dto.skillTier,
+        reviewedBy: adminId,
+        reviewedAt: new Date(),
+      },
+    });
+
+    return this.getProfile(userId);
   }
 }
 
