@@ -98,6 +98,14 @@ export class ConfigService {
     };
   }
 
+  get stripe() {
+    return {
+      secretKey: this.get('STRIPE_SECRET_KEY'),
+      webhookSecret: this.get('STRIPE_WEBHOOK_SECRET'),
+      publishableKey: this.get('STRIPE_PUBLISHABLE_KEY'),
+    };
+  }
+
   get oauth() {
     return {
       twitch: {

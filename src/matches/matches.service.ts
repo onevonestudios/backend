@@ -10,7 +10,8 @@ import { FileUploadService } from '../common/file-upload/file-upload.service';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
 import { ResultStatus, MatchStatus, DisputeStatus } from '@prisma/client';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
+import { CronSchedule } from '../common/constants/cron-schedule';
 import {
   MatchResultSubmittedEvent,
   MatchResultConfirmedEvent,
@@ -625,7 +626,7 @@ export class MatchesService {
     });
   }
 
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronSchedule.EVERY_HOUR)
   async autoConfirmPendingResults() {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 

@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { JwtService } from '@nestjs/jwt';
@@ -156,6 +156,10 @@ export class EAOAuthService {
         },
         include: { profile: true },
       });
+    }
+
+    if (user.disabledAt) {
+      throw new UnauthorizedException('Account is disabled');
     }
 
     // Generate JWT tokens

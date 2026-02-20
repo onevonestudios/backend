@@ -77,6 +77,11 @@ export const configSchema = z.object({
   PSN_REDIRECT_URI: z.string().url().optional(),
   STEAM_API_KEY: z.string().optional(),
   STEAM_REDIRECT_URI: z.string().url().optional(),
+
+  // Stripe
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_PUBLISHABLE_KEY: z.string().optional(),
 });
 
 export type ConfigSchema = z.infer<typeof configSchema>;

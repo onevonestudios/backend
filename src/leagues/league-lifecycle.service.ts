@@ -1,8 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../database/prisma.service';
 import { LeaguesService } from './leagues.service';
 import { LeagueStatus } from '@prisma/client';
+import { CronSchedule } from '../common/constants/cron-schedule';
 
 @Injectable()
 export class LeagueLifecycleService {
@@ -16,7 +17,7 @@ export class LeagueLifecycleService {
   /**
    * Close registration for leagues whose registrationEndDate has passed.
    */
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronSchedule.EVERY_30_MINUTES)
   async closeRegistrationByDate() {
     const now = new Date();
 
@@ -41,18 +42,16 @@ export class LeagueLifecycleService {
   }
 
   /**
-   * For leagues whose seasonStartDate has passed and status is REGISTRATION_CLOSED,
-   * generate fixtures (if none exist) and set league + season to IN_PROGRESS.
+   * For REGISTRATION_CLOSED leagues: generate fixtures and initial standings when missing
+   * (so users can see them ahead of season start). Set league to IN_PROGRESS only when
+   * seasonStartDate has passed.
    */
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronSchedule.EVERY_15_MINUTES)
   async startSeasonAndGenerateFixtures() {
     const now = new Date();
 
     const leagues = await this.prisma.league.findMany({
-      where: {
-        status: LeagueStatus.REGISTRATION_CLOSED,
-        seasonStartDate: { lte: now },
-      },
+      where: { status: LeagueStatus.REGISTRATION_CLOSED },
       include: {
         leagueSeasons: {
           orderBy: { startDate: 'desc' },
@@ -70,18 +69,28 @@ export class LeagueLifecycleService {
       const matchCount = await this.prisma.match.count({
         where: { leagueId: league.id, seasonId: season.id },
       });
-      if (matchCount > 0) {
-        await this.leaguesService.updateLeagueStatus(league.id, LeagueStatus.IN_PROGRESS);
-        this.logger.log(`League ${league.id} (${league.name}): set to IN_PROGRESS (fixtures already existed)`);
-        continue;
+
+      const needsFixtures = matchCount === 0;
+      if (needsFixtures) {
+        try {
+          await this.leaguesService.generateFixtures(league.id);
+          this.logger.log(
+            `League ${league.id} (${league.name}): fixtures and standings generated (visible ahead of season)`,
+          );
+        } catch (error) {
+          this.logger.warn(`Failed to generate fixtures for league ${league.id}: ${error?.message}`);
+          continue;
+        }
       }
 
-      try {
-        await this.leaguesService.generateFixtures(league.id);
-        await this.leaguesService.updateLeagueStatus(league.id, LeagueStatus.IN_PROGRESS);
-        this.logger.log(`League ${league.id} (${league.name}): fixtures generated and season started`);
-      } catch (error) {
-        this.logger.warn(`Failed to start season for league ${league.id}: ${error?.message}`);
+      const seasonStarted = league.seasonStartDate <= now;
+      if (seasonStarted) {
+        try {
+          await this.leaguesService.updateLeagueStatus(league.id, LeagueStatus.IN_PROGRESS);
+          this.logger.log(`League ${league.id} (${league.name}): set to IN_PROGRESS (season start date passed)`);
+        } catch (error) {
+          this.logger.warn(`Failed to start season for league ${league.id}: ${error?.message}`);
+        }
       }
     }
   }
@@ -89,7 +98,7 @@ export class LeagueLifecycleService {
   /**
    * Set leagues to COMPLETED when seasonEndDate has passed (status is IN_PROGRESS).
    */
-  @Cron('*/20 * * * *')
+  @Cron(CronSchedule.EVERY_20_MINUTES)
   async completeLeaguesAfterSeasonEnd() {
     const now = new Date();
 

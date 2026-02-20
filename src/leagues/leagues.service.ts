@@ -16,6 +16,8 @@ import {
   SeasonStatus,
   TierType,
 } from '@prisma/client';
+import { WalletService } from '../payment/wallet.service';
+import { PaymentService } from '../payment/payment.service';
 
 function tierTypeFromDivisionName(divisionName: string | undefined): TierType | null {
   if (!divisionName) return null;
@@ -33,6 +35,8 @@ export class LeaguesService {
   constructor(
     private prisma: PrismaService,
     private skillVerificationService: SkillVerificationService,
+    private walletService: WalletService,
+    private paymentService: PaymentService,
   ) {}
 
   private static startOfDay(d: Date): Date {
@@ -48,23 +52,14 @@ export class LeaguesService {
   }
 
   /**
-   * Get season name based on date (format: Q1 - 2026)
+   * Get season name based on date (format: Q1 - 2026). Months map to quarters 1-6 (e.g. Jan-Feb=Q1, Nov-Dec=Q6).
    */
   private getSeasonName(date: Date): string {
     const month = date.getMonth() + 1; // getMonth() returns 0-11
     const year = date.getFullYear();
 
-    // Determine quarter based on month
-    let quarter: number;
-    if (month >= 1 && month <= 3) {
-      quarter = 1;
-    } else if (month >= 4 && month <= 6) {
-      quarter = 2;
-    } else if (month >= 7 && month <= 9) {
-      quarter = 3;
-    } else {
-      quarter = 4;
-    }
+    const quarter =
+      month <= 2 ? 1 : month <= 4 ? 2 : month <= 6 ? 3 : month <= 8 ? 4 : month <= 10 ? 5 : 6;
 
     return `Q${quarter} - ${year}`;
   }
@@ -113,6 +108,7 @@ export class LeaguesService {
     gameVersion?: string,
     status?: string,
     seasonId?: string,
+    allSeasons: boolean = false,
     page: number = 1,
     limit: number = 6,
   ) {
@@ -123,12 +119,12 @@ export class LeaguesService {
     if (gameVersion) where.gameVersion = gameVersion;
     if (status) {
       where.status = status;
-    } else if (!seasonId) {
+    } else if (!seasonId && !allSeasons) {
       where.status = { not: LeagueStatus.DRAFT };
     }
     if (seasonId) {
       where.seasonId = seasonId;
-    } else {
+    } else if (!allSeasons) {
       // Only show leagues from the single latest ACTIVE season
       const latestActiveSeason = await this.prisma.season.findFirst({
         where: { status: 'ACTIVE' },
@@ -150,6 +146,9 @@ export class LeaguesService {
           },
         };
       }
+    } else {
+      // allSeasons: exclude DRAFT only so admin sees all leagues
+      where.status = { not: LeagueStatus.DRAFT };
     }
 
     const skip = (page - 1) * limit;
@@ -221,6 +220,7 @@ export class LeaguesService {
             season: true,
           },
         },
+        payment: true,
       },
       orderBy: { registeredAt: 'desc' },
     });
@@ -277,6 +277,7 @@ export class LeaguesService {
               : null,
           },
           registrationStatus: reg.status,
+          payment: reg.payment ?? undefined,
           liveMatches: matchesWithOpponent(liveMatches),
           upcomingMatches: matchesWithOpponent(upcomingMatches),
         };
@@ -328,6 +329,7 @@ export class LeaguesService {
                 },
               },
             },
+            payment: true,
           },
         },
         leagueSeasons: {
@@ -417,7 +419,7 @@ export class LeaguesService {
       }
     }
 
-    // Check if already registered
+    // Check if already registered (or has pending payment to resume)
     const existingRegistration = await this.prisma.leagueRegistration.findUnique({
       where: {
         leagueId_userId: {
@@ -428,6 +430,55 @@ export class LeaguesService {
     });
 
     if (existingRegistration) {
+      const entryFeeCentsForCheck =
+        league.entryFeeCentsAtCreation ?? league.seasonTier?.entryFeeCents ?? 0;
+      if (entryFeeCentsForCheck > 0) {
+        const paid = await (this.prisma as any).payment.findFirst({
+          where: {
+            leagueRegistrationId: existingRegistration.id,
+            status: 'SUCCEEDED',
+          },
+        });
+        if (!paid) {
+          // Ensure a PENDING Payment record exists for webhook to update (e.g. if first attempt failed after creating reg)
+          const existingPayment = await (this.prisma as any).payment.findFirst({
+            where: { leagueRegistrationId: existingRegistration.id },
+          });
+          if (!existingPayment) {
+            await (this.prisma as any).payment.create({
+              data: {
+                leagueRegistrationId: existingRegistration.id,
+                amountCents: entryFeeCentsForCheck,
+                currency: 'usd',
+                status: 'PENDING',
+              },
+            });
+          }
+          const regWithInclude = await this.prisma.leagueRegistration.findUnique({
+            where: { id: existingRegistration.id },
+            include: {
+              user: { include: { profile: true } },
+              league: true,
+              payment: true,
+            },
+          });
+          if (!regWithInclude) {
+            throw new ConflictException('You are already registered for this league');
+          }
+          const { clientSecret } =
+            await this.paymentService.createPaymentIntentForLeagueRegistration(
+              existingRegistration.id,
+              entryFeeCentsForCheck,
+              'usd',
+              userId,
+            );
+          return {
+            registration: regWithInclude,
+            clientSecret,
+            amountCents: entryFeeCentsForCheck,
+          };
+        }
+      }
       throw new ConflictException('You are already registered for this league');
     }
 
@@ -508,33 +559,107 @@ export class LeaguesService {
       }
     }
 
+    const entryFeeCents =
+      league.entryFeeCentsAtCreation ??
+      league.seasonTier?.entryFeeCents ??
+      0;
+
+    const regInclude = {
+      user: { include: { profile: true } },
+      league: true,
+      payment: true,
+    };
+
+    if (entryFeeCents === 0) {
+      const registration = await this.prisma.leagueRegistration.create({
+        data: {
+          leagueId,
+          userId,
+          status: RegistrationStatus.PENDING,
+        },
+        include: regInclude,
+      });
+      return registration;
+    }
+
+    if (registerLeagueDto.payWithWallet) {
+      const balance = await this.walletService.getBalance(userId);
+      if (balance >= entryFeeCents) {
+        const reg = await this.prisma.leagueRegistration.create({
+          data: {
+            leagueId,
+            userId,
+            status: RegistrationStatus.PENDING,
+          },
+        });
+        await this.walletService.deductForLeagueEntry(
+          userId,
+          entryFeeCents,
+          reg.id,
+        );
+        await this.prisma.payment.create({
+          data: {
+            leagueRegistrationId: reg.id,
+            amountCents: entryFeeCents,
+            currency: 'usd',
+            status: 'SUCCEEDED' as const,
+            paidAt: new Date(),
+          },
+        });
+        const registration = await this.prisma.leagueRegistration.update({
+          where: { id: reg.id },
+          data: {
+            status: RegistrationStatus.APPROVED,
+            approvedAt: new Date(),
+          },
+          include: regInclude,
+        });
+        return registration;
+      }
+    }
+
     const registration = await this.prisma.leagueRegistration.create({
       data: {
         leagueId,
         userId,
         status: RegistrationStatus.PENDING,
       },
-      include: {
-        user: {
-          include: {
-            profile: true,
-          },
-        },
-        league: true,
+      include: regInclude,
+    });
+
+    await this.prisma.payment.create({
+      data: {
+        leagueRegistrationId: registration.id,
+        amountCents: entryFeeCents,
+        currency: 'usd',
+        status: 'PENDING' as const,
       },
     });
 
-    // Auto-approve if league allows (for now, all registrations are pending admin approval)
-    // TODO: Add auto-approval logic based on league settings
+    const { clientSecret, paymentIntentId } =
+      await this.paymentService.createPaymentIntentForLeagueRegistration(
+        registration.id,
+        entryFeeCents,
+        'usd',
+        userId,
+      );
 
-    return registration;
+    return {
+      registration,
+      clientSecret,
+      amountCents: entryFeeCents,
+    };
   }
 
   async approveRegistration(registrationId: string) {
     const registration = await this.prisma.leagueRegistration.findUnique({
       where: { id: registrationId },
       include: {
-        league: true,
+        league: {
+          include: {
+            seasonTier: { select: { entryFeeCents: true } },
+          },
+        },
       },
     });
 
@@ -547,6 +672,22 @@ export class LeaguesService {
       registration.status !== RegistrationStatus.REJECTED
     ) {
       throw new BadRequestException('Registration has already been approved');
+    }
+
+    const entryFeeCents =
+      (registration.league as any).entryFeeCentsAtCreation ??
+      (registration.league as any).seasonTier?.entryFeeCents ??
+      0;
+    if (entryFeeCents > 0) {
+      const paid = await (this.prisma as any).payment.findFirst({
+        where: {
+          leagueRegistrationId: registrationId,
+          status: 'SUCCEEDED',
+        },
+      });
+      if (!paid) {
+        throw new BadRequestException('Registration has not been paid');
+      }
     }
 
     // Check if league is full
@@ -582,16 +723,26 @@ export class LeaguesService {
 
   /**
    * Approve all pending registrations for a league (Admin only). Respects maxPlayers.
+   * For paid leagues (entry fee > 0), only approves registrations that have paid (payment status SUCCEEDED).
    */
   async approveAllRegistrations(leagueId: string): Promise<{ approvedCount: number }> {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
-      select: { id: true, maxPlayers: true },
+      select: {
+        id: true,
+        maxPlayers: true,
+        entryFeeCentsAtCreation: true,
+        seasonTier: { select: { entryFeeCents: true } },
+      },
     });
 
     if (!league) {
       throw new NotFoundException('League not found');
     }
+
+    const entryFeeCents =
+      league.entryFeeCentsAtCreation ?? league.seasonTier?.entryFeeCents ?? 0;
+    const isPaidLeague = entryFeeCents > 0;
 
     const approvedCount = await this.prisma.leagueRegistration.count({
       where: {
@@ -605,22 +756,43 @@ export class LeaguesService {
       return { approvedCount: 0 };
     }
 
-    const pending = await this.prisma.leagueRegistration.findMany({
+    const allPending = await this.prisma.leagueRegistration.findMany({
       where: {
         leagueId,
         status: RegistrationStatus.PENDING,
       },
-      take: slotsLeft,
+      take: slotsLeft + 100,
       select: { id: true },
     });
 
-    if (pending.length === 0) {
+    let idsToApprove: string[];
+    if (isPaidLeague) {
+      const pendingIds = allPending.map((r) => r.id);
+      const paidRegIds = await (
+        this.prisma as any
+      ).payment.findMany({
+        where: {
+          leagueRegistrationId: { in: pendingIds },
+          status: 'SUCCEEDED',
+        },
+        select: { leagueRegistrationId: true },
+      });
+      const paidSet = new Set(paidRegIds.map((p: { leagueRegistrationId: string }) => p.leagueRegistrationId));
+      idsToApprove = allPending
+        .filter((r) => paidSet.has(r.id))
+        .slice(0, slotsLeft)
+        .map((r) => r.id);
+    } else {
+      idsToApprove = allPending.slice(0, slotsLeft).map((r) => r.id);
+    }
+
+    if (idsToApprove.length === 0) {
       return { approvedCount: 0 };
     }
 
     await this.prisma.leagueRegistration.updateMany({
       where: {
-        id: { in: pending.map((r) => r.id) },
+        id: { in: idsToApprove },
       },
       data: {
         status: RegistrationStatus.APPROVED,
@@ -628,7 +800,7 @@ export class LeaguesService {
       },
     });
 
-    return { approvedCount: pending.length };
+    return { approvedCount: idsToApprove.length };
   }
 
   async rejectRegistration(registrationId: string) {
@@ -986,6 +1158,40 @@ export class LeaguesService {
       }
       return { updatedCount: results.length, leagueIds: results.map((r) => r.id) };
     });
+  }
+
+  /**
+   * Apply the same update (dates, status) to multiple leagues. Skips completed/cancelled leagues.
+   */
+  async bulkUpdateLeagues(
+    leagueIds: string[],
+    dto: {
+      status?: string;
+      seasonStartDate?: string;
+      seasonEndDate?: string;
+      registrationStartDate?: string | null;
+      registrationEndDate?: string | null;
+    },
+  ): Promise<{ updatedCount: number; leagueIds: string[] }> {
+    const updateDto: UpdateLeagueDto = {};
+    if (dto.status !== undefined) {
+      updateDto.status = dto.status as LeagueStatus;
+    }
+    if (dto.seasonStartDate !== undefined) updateDto.seasonStartDate = dto.seasonStartDate;
+    if (dto.seasonEndDate !== undefined) updateDto.seasonEndDate = dto.seasonEndDate;
+    if (dto.registrationStartDate !== undefined) updateDto.registrationStartDate = dto.registrationStartDate;
+    if (dto.registrationEndDate !== undefined) updateDto.registrationEndDate = dto.registrationEndDate;
+
+    const updated: string[] = [];
+    for (const id of leagueIds) {
+      try {
+        await this.updateLeague(id, updateDto);
+        updated.push(id);
+      } catch {
+        // Skip leagues that can't be updated (e.g. completed/cancelled or not found)
+      }
+    }
+    return { updatedCount: updated.length, leagueIds: updated };
   }
 
   async updateLeague(leagueId: string, updateLeagueDto: UpdateLeagueDto) {

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ConfigModule } from './config/config.module';
@@ -12,6 +13,7 @@ import { SeasonsModule } from './seasons/seasons.module';
 import { MatchesModule } from './matches/matches.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { PromotionRelegationModule } from './promotion-relegation/promotion-relegation.module';
+import { PaymentModule } from './payment/payment.module';
 import { FileUploadModule } from './common/file-upload/file-upload.module';
 import { EmailModule } from './common/email/email.module';
 import { ListenersModule } from './common/listeners/listeners.module';
@@ -22,6 +24,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
   imports: [
     ConfigModule,
     DatabaseModule,
+    ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
     ListenersModule,
     AuthModule,
@@ -32,6 +35,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     MatchesModule,
     StatisticsModule,
     PromotionRelegationModule,
+    PaymentModule,
     FileUploadModule,
     EmailModule,
   ],
