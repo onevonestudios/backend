@@ -35,6 +35,13 @@ enum SkillTier {
   BEGINNER // Div 9-10
 }
 
+enum TierType {
+  PREMIER
+  CONFERENCE
+  REGIONAL
+  ACADEMY
+}
+
 enum VerificationStatus {
   PENDING
   APPROVED
@@ -150,6 +157,7 @@ model User {
   playerStatistics      PlayerStatistics[]
   matchHistory          MatchHistory[]
   promotionHistory      PromotionHistory[]
+  seasonEligibilities   SeasonEligibility[]
   reviewedVerifications SkillVerification[]  @relation("ReviewedBy")
 
   @@index([email])
@@ -286,6 +294,7 @@ model Season {
 
   tiers  SeasonTier[]
   leagues League[]
+  seasonEligibilities SeasonEligibility[]
 
   @@unique([year, quarter])
   @@index([status])
@@ -293,13 +302,14 @@ model Season {
 }
 
 model SeasonTier {
-  id             String     @id @default(cuid())
-  seasonId       String
-  tier           SkillTier
-  entryFeeCents  Int        @default(0)
-  currency       String     @default("USD")
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  id               String     @id @default(cuid())
+  seasonId         String
+  tier             SkillTier
+  entryFeeCents    Int        @default(0)
+  grandPrizeCents  Int        @default(0)
+  currency         String     @default("USD")
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
   season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
   leagues League[]
@@ -323,11 +333,14 @@ model League {
   seasonEndDate         DateTime
   registrationStartDate DateTime?    // Optional - before this, registration is not open
   registrationEndDate   DateTime?    // Optional - after this or season start, registration is closed
-  status                LeagueStatus @default(DRAFT)
-  maxPlayers            Int          @default(20)
-  description           String?
-  createdAt             DateTime     @default(now())
-  updatedAt             DateTime     @updatedAt
+  status                     LeagueStatus @default(DRAFT)
+  maxPlayers                 Int          @default(20)
+  description                String?
+  entryFeeCentsAtCreation    Int?         // Snapshot when league created (for earnings/history)
+  grandPrizeCentsAtCreation  Int?         // Snapshot when league created (for earnings/history)
+  tierType                   TierType?   // PREMIER > CONFERENCE > REGIONAL > ACADEMY; required when seasonTierId set
+  createdAt                  DateTime     @default(now())
+  updatedAt                  DateTime     @updatedAt
 
   division              Division              @relation(fields: [divisionId], references: [id], onDelete: Cascade)
   seasonTier            SeasonTier?           @relation(fields: [seasonTierId], references: [id], onDelete: SetNull)
@@ -344,6 +357,7 @@ model League {
   @@index([seasonId])
   @@index([status])
   @@index([gameVersion])
+  @@index([tierType])
   @@map("leagues")
 }
 
@@ -533,4 +547,23 @@ model PromotionHistory {
   @@index([seasonId])
   @@index([type])
   @@map("promotion_history")
+}
+
+// Which tier type(s) a user can register for in a given top-level season (from promotion/relegation)
+model SeasonEligibility {
+  id                String      @id @default(cuid())
+  userId             String
+  forSeasonId        String
+  skillTier          SkillTier
+  allowedTierTypes   TierType[]
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  season  Season  @relation(fields: [forSeasonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, forSeasonId])
+  @@index([userId])
+  @@index([forSeasonId])
+  @@map("season_eligibilities")
 }

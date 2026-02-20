@@ -85,4 +85,28 @@ export class LeagueLifecycleService {
       }
     }
   }
+
+  /**
+   * Set leagues to COMPLETED when seasonEndDate has passed (status is IN_PROGRESS).
+   */
+  @Cron('*/20 * * * *')
+  async completeLeaguesAfterSeasonEnd() {
+    const now = new Date();
+
+    const leagues = await this.prisma.league.findMany({
+      where: {
+        status: LeagueStatus.IN_PROGRESS,
+        seasonEndDate: { lt: now },
+      },
+    });
+
+    for (const league of leagues) {
+      try {
+        await this.leaguesService.updateLeagueStatus(league.id, LeagueStatus.COMPLETED);
+        this.logger.log(`League ${league.id} (${league.name}): set to COMPLETED (season end date passed)`);
+      } catch (error) {
+        this.logger.warn(`Failed to complete league ${league.id}: ${error?.message}`);
+      }
+    }
+  }
 }

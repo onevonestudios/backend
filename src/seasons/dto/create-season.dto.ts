@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 const tierFeeSchema = z.object({
   entryFeeCents: z.number().int().min(0),
+  grandPrizeCents: z.number().int().min(0).optional(),
   currency: z.string().min(1).max(10),
 });
 
@@ -12,7 +13,7 @@ export const createSeasonSchema = z.object({
   startDate: z.string().datetime(),
   endDate: z.string().datetime(),
   tierEntryFees: z
-    .record(z.enum(['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER']), tierFeeSchema)
+    .record(z.enum(['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER']), tierFeeSchema.optional())
     .optional(),
 });
 
