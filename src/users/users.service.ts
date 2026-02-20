@@ -2,11 +2,14 @@ import { Injectable, NotFoundException, ConflictException } from '@nestjs/common
 import { PrismaService } from '../database/prisma.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
+import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
 import { User } from '@prisma/client';
+import { GameVersion } from '@prisma/client';
+import { VerificationStatus } from '@prisma/client';
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService) { }
 
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -14,6 +17,17 @@ export class UsersService {
       include: {
         profile: true,
         gamingPlatformLinks: true,
+        oauthAccounts: {
+          select: {
+            id: true,
+            provider: true,
+            username: true,
+            displayName: true,
+            avatarUrl: true,
+            email: true,
+            createdAt: true,
+          },
+        },
         skillVerifications: {
           where: {
             status: 'APPROVED',
@@ -42,6 +56,7 @@ export class UsersService {
       emailVerified: user.emailVerified,
       profile: user.profile,
       gamingPlatformLinks: user.gamingPlatformLinks,
+      oauthAccounts: user.oauthAccounts,
       skillTier: user.skillVerifications[0]?.skillTier || null,
     };
   }
@@ -75,8 +90,8 @@ export class UsersService {
     if (updateProfileDto.phone !== undefined) userFields.phone = updateProfileDto.phone;
     if (updateProfileDto.dob !== undefined) {
       // Convert string to Date if needed
-      userFields.dob = typeof updateProfileDto.dob === 'string' 
-        ? new Date(updateProfileDto.dob) 
+      userFields.dob = typeof updateProfileDto.dob === 'string'
+        ? new Date(updateProfileDto.dob)
         : updateProfileDto.dob;
     }
     if (updateProfileDto.gender !== undefined) userFields.gender = updateProfileDto.gender;
@@ -84,6 +99,7 @@ export class UsersService {
     if (updateProfileDto.displayName !== undefined) profileFields.displayName = updateProfileDto.displayName;
     if (updateProfileDto.bio !== undefined) profileFields.bio = updateProfileDto.bio;
     if (updateProfileDto.avatarUrl !== undefined) profileFields.avatarUrl = updateProfileDto.avatarUrl;
+    if (updateProfileDto.preferredGameVersion !== undefined) profileFields.preferredGameVersion = updateProfileDto.preferredGameVersion;
 
     // Update User fields if any
     let updatedUser = user;
@@ -206,6 +222,11 @@ export class UsersService {
         take: limit,
         include: {
           profile: true,
+          skillVerifications: {
+            where: { status: VerificationStatus.APPROVED },
+            orderBy: { reviewedAt: 'desc' },
+            take: 1,
+          },
         },
         orderBy: {
           createdAt: 'desc',
@@ -214,8 +235,14 @@ export class UsersService {
       this.prisma.user.count(),
     ]);
 
+    const data = users.map((u) => {
+      const { skillVerifications, ...rest } = u;
+      const skillTier = skillVerifications[0]?.skillTier ?? null;
+      return { ...rest, skillTier };
+    });
+
     return {
-      data: users,
+      data,
       meta: {
         total,
         page,
@@ -223,6 +250,36 @@ export class UsersService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  async setUserSkillTier(
+    userId: string,
+    adminId: string,
+    dto: SetUserSkillTierDto,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const gameVersion = (dto.gameVersion as GameVersion) || GameVersion.FC25;
+
+    await this.prisma.skillVerification.create({
+      data: {
+        userId,
+        gameVersion,
+        screenshotUrl: 'admin-override',
+        status: VerificationStatus.APPROVED,
+        skillTier: dto.skillTier,
+        reviewedBy: adminId,
+        reviewedAt: new Date(),
+      },
+    });
+
+    return this.getProfile(userId);
   }
 }
 

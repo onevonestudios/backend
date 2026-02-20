@@ -7,6 +7,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 // Enums
@@ -56,6 +57,12 @@ enum SeasonStatus {
   CANCELLED
 }
 
+enum SeasonPeriodStatus {
+  DRAFT
+  ACTIVE
+  ENDED
+}
+
 enum RegistrationStatus {
   PENDING
   APPROVED
@@ -93,6 +100,8 @@ enum OAuthProvider {
   TWITCH
   DISCORD
   EA
+  PSN
+  STEAM
 }
 
 enum Gender {
@@ -173,13 +182,14 @@ model OAuthAccount {
 }
 
 model Profile {
-  id          String   @id @default(cuid())
-  userId      String   @unique
-  displayName String
-  avatarUrl   String?
-  bio         String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                    String       @id @default(cuid())
+  userId                String       @unique
+  displayName           String
+  avatarUrl             String?
+  bio                   String?
+  preferredGameVersion  GameVersion?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -247,37 +257,101 @@ model SkillVerification {
   @@map("skill_verifications")
 }
 
+// Division Models
+model Division {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  order       Int      // Order for display (1 = Premier, 2 = Conference, etc.)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  leagues League[]
+
+  @@index([order])
+  @@map("divisions")
+}
+
+// Top-level Season (e.g. "2026 Q1") - parent of tiers and division leagues
+model Season {
+  id        String             @id @default(cuid())
+  name      String             // e.g. "2026 Q1"
+  year      Int
+  quarter   Int                // 1-4
+  startDate DateTime
+  endDate   DateTime
+  status    SeasonPeriodStatus @default(DRAFT)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  tiers  SeasonTier[]
+  leagues League[]
+
+  @@unique([year, quarter])
+  @@index([status])
+  @@map("seasons")
+}
+
+model SeasonTier {
+  id             String     @id @default(cuid())
+  seasonId       String
+  tier           SkillTier
+  entryFeeCents  Int        @default(0)
+  currency       String     @default("USD")
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  leagues League[]
+
+  @@unique([seasonId, tier])
+  @@index([seasonId])
+  @@map("season_tiers")
+}
+
 // League Models
 model League {
-  id              String       @id @default(cuid())
-  name            String
-  tier            SkillTier
-  gameVersion     GameVersion
-  platform        Platform
-  seasonStartDate DateTime
-  seasonEndDate   DateTime
-  status          LeagueStatus @default(DRAFT)
-  maxPlayers      Int          @default(20)
-  description     String?
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  id                    String       @id @default(cuid())
+  name                  String
+  divisionId            String
+  seasonTierId          String?      // When set, league belongs to a season tier (new flow)
+  seasonId              String?      // Denormalized top-level season (when seasonTierId set)
+  tiers                 SkillTier[]  // Legacy: when seasonTierId null; when set, single tier from seasonTier
+  gameVersion           GameVersion
+  platform              Platform?    // Optional - if null, league is available to all platforms
+  seasonStartDate       DateTime
+  seasonEndDate         DateTime
+  registrationStartDate DateTime?    // Optional - before this, registration is not open
+  registrationEndDate   DateTime?    // Optional - after this or season start, registration is closed
+  status                LeagueStatus @default(DRAFT)
+  maxPlayers            Int          @default(20)
+  description           String?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
 
-  seasons              Season[]
-  registrations        LeagueRegistration[]
-  matches              Match[]
-  playerStatistics     PlayerStatistics[]
-  promotionHistoryFrom PromotionHistory[]   @relation("FromLeague")
-  promotionHistoryTo   PromotionHistory[]   @relation("ToLeague")
+  division              Division              @relation(fields: [divisionId], references: [id], onDelete: Cascade)
+  seasonTier            SeasonTier?           @relation(fields: [seasonTierId], references: [id], onDelete: SetNull)
+  season                Season?               @relation(fields: [seasonId], references: [id], onDelete: SetNull)
+  leagueSeasons         LeagueSeason[]
+  registrations         LeagueRegistration[]
+  matches               Match[]
+  playerStatistics      PlayerStatistics[]
+  promotionHistoryFrom  PromotionHistory[]   @relation("FromLeague")
+  promotionHistoryTo    PromotionHistory[]   @relation("ToLeague")
 
-  @@index([tier, platform, gameVersion])
+  @@index([divisionId])
+  @@index([seasonTierId])
+  @@index([seasonId])
   @@index([status])
-  @@index([gameVersion, platform])
+  @@index([gameVersion])
   @@map("leagues")
 }
 
-model Season {
+// Per-league season (legacy): used by Match, PlayerStatistics, PromotionHistory until full migration
+model LeagueSeason {
   id        String       @id @default(cuid())
   leagueId  String
+  name      String
   startDate DateTime
   endDate   DateTime
   status    SeasonStatus @default(UPCOMING)
@@ -291,7 +365,7 @@ model Season {
 
   @@index([leagueId])
   @@index([status])
-  @@map("seasons")
+  @@map("league_seasons")
 }
 
 model LeagueRegistration {
@@ -328,7 +402,7 @@ model Match {
   updatedAt     DateTime    @updatedAt
 
   league       League         @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  season       Season         @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  season       LeagueSeason   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
   player1      User           @relation("Player1Matches", fields: [player1Id], references: [id])
   player2      User           @relation("Player2Matches", fields: [player2Id], references: [id])
   result       MatchResult?
@@ -344,18 +418,19 @@ model Match {
 }
 
 model MatchResult {
-  id            String       @id @default(cuid())
-  matchId       String       @unique
-  player1Score  Int
-  player2Score  Int
-  submittedBy   String
-  confirmedBy   String?
-  status        ResultStatus @default(PENDING)
-  screenshotUrl String?
-  submittedAt   DateTime     @default(now())
-  confirmedAt   DateTime?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  id                   String       @id @default(cuid())
+  matchId              String       @unique
+  player1Score         Int
+  player2Score         Int
+  submittedBy          String
+  confirmedBy          String?
+  status               ResultStatus @default(PENDING)
+  screenshotUrl        String?
+  submittedAt          DateTime     @default(now())
+  confirmedAt          DateTime?
+  statisticsProcessedAt DateTime?  // Track when statistics were last updated for this result
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
 
   match     Match         @relation(fields: [matchId], references: [id], onDelete: Cascade)
   submitter User          @relation("SubmittedBy", fields: [submittedBy], references: [id])
@@ -365,6 +440,7 @@ model MatchResult {
   @@index([matchId])
   @@index([status])
   @@index([submittedAt])
+  @@index([statisticsProcessedAt])
   @@map("match_results")
 }
 
@@ -407,9 +483,9 @@ model PlayerStatistics {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  league League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  league League       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  season LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
 
   @@unique([userId, leagueId, seasonId])
   @@index([userId])
@@ -448,10 +524,10 @@ model PromotionHistory {
   type         PromotionType
   createdAt    DateTime      @default(now())
 
-  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  fromLeague League @relation("FromLeague", fields: [fromLeagueId], references: [id])
-  toLeague   League @relation("ToLeague", fields: [toLeagueId], references: [id])
-  season     Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromLeague League       @relation("FromLeague", fields: [fromLeagueId], references: [id])
+  toLeague   League       @relation("ToLeague", fields: [toLeagueId], references: [id])
+  season     LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([seasonId])

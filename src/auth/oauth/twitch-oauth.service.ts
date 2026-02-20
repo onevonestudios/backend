@@ -86,7 +86,7 @@ export class TwitchOAuthService {
     }
 
     // Find or create user
-    let oauthAccount = await (this.prisma as any).oAuthAccount.findUnique({
+    let oauthAccount = await this.prisma.oAuthAccount.findUnique({
       where: {
         provider_providerId: {
           provider: 'TWITCH',
@@ -99,7 +99,7 @@ export class TwitchOAuthService {
     let user;
     if (oauthAccount) {
       // Update existing account
-      oauthAccount = await (this.prisma as any).oAuthAccount.update({
+      oauthAccount = await this.prisma.oAuthAccount.update({
         where: { id: oauthAccount.id },
         data: {
           email: twitchUser.email,
@@ -117,7 +117,7 @@ export class TwitchOAuthService {
       user = oauthAccount.user;
     } else {
       // Create new user and OAuth account
-      user = await (this.prisma as any).user.create({
+      user = await this.prisma.user.create({
         data: {
           email: twitchUser.email,
           emailVerified: !!twitchUser.email,

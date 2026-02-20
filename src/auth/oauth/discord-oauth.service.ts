@@ -32,27 +32,24 @@ export class DiscordOAuthService {
     private configService: ConfigService,
     private prisma: PrismaService,
     private jwtService: JwtService,
-  ) {}
+  ) { }
 
   getAuthorizationUrl(state: string): string {
-    const { clientId } = this.configService.oauth.discord;
+    const { clientId, redirectUri } = this.configService.oauth.discord;
     if (!clientId) {
       throw new BadRequestException('Discord OAuth is not configured');
     }
 
-    const redirectUri = `${this.configService.app.frontendUrl}/auth/discord/callback`;
     const scopes = ['identify', 'email'];
 
     return `${this.authUrl}?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopes.join('+')}&state=${state}`;
   }
 
-  async handleCallback(code: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
-    const { clientId, clientSecret } = this.configService.oauth.discord;
+  async handleCallback(code: string, linkUserId?: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
+    const { clientId, clientSecret, redirectUri } = this.configService.oauth.discord;
     if (!clientId || !clientSecret) {
       throw new BadRequestException('Discord OAuth is not configured');
     }
-
-    const redirectUri = `${this.configService.app.frontendUrl}/auth/discord/callback`;
 
     // Exchange code for access token
     const tokenResponse = await axios.post<DiscordTokenResponse>(
@@ -71,11 +68,7 @@ export class DiscordOAuthService {
       },
     );
 
-    console.log('tokenResponse', tokenResponse.data);
-
     const { access_token, refresh_token, expires_in } = tokenResponse.data;
-
-    console.log('access_token', access_token);
 
     // Get user information
     const userResponse = await axios.get<DiscordUserResponse>(
@@ -93,8 +86,8 @@ export class DiscordOAuthService {
       ? `https://cdn.discordapp.com/avatars/${discordUser.id}/${discordUser.avatar}.png`
       : null;
 
-    // Find or create user
-    let oauthAccount = await (this.prisma as any).oAuthAccount.findUnique({
+    // Check if this Discord account is already linked
+    let oauthAccount = await this.prisma.oAuthAccount.findUnique({
       where: {
         provider_providerId: {
           provider: 'DISCORD',
@@ -105,54 +98,103 @@ export class DiscordOAuthService {
     });
 
     let user;
-    if (oauthAccount) {
-      // Update existing account
-      oauthAccount = await (this.prisma as any).oAuthAccount.update({
-        where: { id: oauthAccount.id },
-        data: {
-          email: discordUser.email,
-          username: discordUser.username,
-          displayName,
-          avatarUrl,
-          accessToken: access_token,
-          refreshToken: refresh_token,
-          tokenExpiresAt: expires_in
-            ? new Date(Date.now() + expires_in * 1000)
-            : null,
-        },
-        include: { user: { include: { profile: true } } },
-      });
-      user = oauthAccount.user;
+
+    // If linkUserId is provided, we're linking to an existing user
+    if (linkUserId) {
+      if (oauthAccount) {
+        // Discord account already linked to another user
+        if (oauthAccount.userId !== linkUserId) {
+          throw new BadRequestException('This Discord account is already linked to another user');
+        }
+        // Already linked to this user, just update tokens
+        oauthAccount = await this.prisma.oAuthAccount.update({
+          where: { id: oauthAccount.id },
+          data: {
+            email: discordUser.email,
+            username: discordUser.username,
+            displayName,
+            avatarUrl,
+            accessToken: access_token,
+            refreshToken: refresh_token,
+            tokenExpiresAt: expires_in
+              ? new Date(Date.now() + expires_in * 1000)
+              : null,
+          },
+          include: { user: { include: { profile: true } } },
+        });
+        user = oauthAccount.user;
+      } else {
+        // Link new Discord account to existing user
+        oauthAccount = await this.prisma.oAuthAccount.create({
+          data: {
+            provider: 'DISCORD',
+            providerId: discordUser.id,
+            email: discordUser.email,
+            username: discordUser.username,
+            displayName,
+            avatarUrl,
+            accessToken: access_token,
+            refreshToken: refresh_token,
+            tokenExpiresAt: expires_in
+              ? new Date(Date.now() + expires_in * 1000)
+              : null,
+            userId: linkUserId,
+          },
+          include: { user: { include: { profile: true } } },
+        });
+        user = oauthAccount.user;
+      }
     } else {
-      // Create new user and OAuth account
-      user = await (this.prisma as any).user.create({
-        data: {
-          email: discordUser.email,
-          emailVerified: discordUser.verified || false,
-          oauthAccounts: {
-            create: {
-              provider: 'DISCORD',
-              providerId: discordUser.id,
-              email: discordUser.email,
-              username: discordUser.username,
-              displayName,
-              avatarUrl,
-              accessToken: access_token,
-              refreshToken: refresh_token,
-              tokenExpiresAt: expires_in
-                ? new Date(Date.now() + expires_in * 1000)
-                : null,
+      // Normal OAuth login flow (no linking)
+      if (oauthAccount) {
+        // Update existing account
+        oauthAccount = await this.prisma.oAuthAccount.update({
+          where: { id: oauthAccount.id },
+          data: {
+            email: discordUser.email,
+            username: discordUser.username,
+            displayName,
+            avatarUrl,
+            accessToken: access_token,
+            refreshToken: refresh_token,
+            tokenExpiresAt: expires_in
+              ? new Date(Date.now() + expires_in * 1000)
+              : null,
+          },
+          include: { user: { include: { profile: true } } },
+        });
+        user = oauthAccount.user;
+      } else {
+        // Create new user and OAuth account
+        user = await this.prisma.user.create({
+          data: {
+            email: discordUser.email,
+            emailVerified: discordUser.verified || false,
+            oauthAccounts: {
+              create: {
+                provider: 'DISCORD',
+                providerId: discordUser.id,
+                email: discordUser.email,
+                username: discordUser.username,
+                displayName,
+                avatarUrl,
+                accessToken: access_token,
+                refreshToken: refresh_token,
+                tokenExpiresAt: expires_in
+                  ? new Date(Date.now() + expires_in * 1000)
+                  : null,
+              },
+            },
+            profile: {
+              create: {
+                displayName,
+                avatarUrl,
+              },
             },
           },
-          profile: {
-            create: {
-              displayName,
-              avatarUrl,
-            },
-          },
-        },
-        include: { profile: true },
-      });
+          include: { profile: true },
+        });
+      }
     }
 
     // Generate JWT tokens

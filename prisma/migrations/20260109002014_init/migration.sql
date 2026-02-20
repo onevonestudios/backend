@@ -35,10 +35,13 @@ CREATE TYPE "DisputeStatus" AS ENUM ('PENDING', 'RESOLVED', 'DISMISSED');
 CREATE TYPE "PromotionType" AS ENUM ('PROMOTION', 'RELEGATION');
 
 -- CreateEnum
-CREATE TYPE "OAuthProvider" AS ENUM ('TWITCH', 'DISCORD', 'EA');
+CREATE TYPE "OAuthProvider" AS ENUM ('TWITCH', 'DISCORD', 'EA', 'PSN');
 
 -- CreateEnum
 CREATE TYPE "Gender" AS ENUM ('MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY');
+
+-- CreateEnum
+CREATE TYPE "OtpType" AS ENUM ('EMAIL_VERIFICATION', 'PASSWORD_RESET', 'PHONE_VERIFICATION');
 
 -- CreateTable
 CREATE TABLE "users" (
@@ -94,6 +97,21 @@ CREATE TABLE "profiles" (
 );
 
 -- CreateTable
+CREATE TABLE "otps" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT,
+    "email" TEXT,
+    "code" TEXT NOT NULL,
+    "type" "OtpType" NOT NULL,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "used" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "otps_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "gaming_platform_links" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -125,12 +143,25 @@ CREATE TABLE "skill_verifications" (
 );
 
 -- CreateTable
+CREATE TABLE "divisions" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "order" INTEGER NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "divisions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "leagues" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
-    "tier" "SkillTier" NOT NULL,
+    "divisionId" TEXT NOT NULL,
+    "tiers" "SkillTier"[],
     "gameVersion" "GameVersion" NOT NULL,
-    "platform" "Platform" NOT NULL,
+    "platform" "Platform",
     "seasonStartDate" TIMESTAMP(3) NOT NULL,
     "seasonEndDate" TIMESTAMP(3) NOT NULL,
     "status" "LeagueStatus" NOT NULL DEFAULT 'DRAFT',
@@ -146,6 +177,7 @@ CREATE TABLE "leagues" (
 CREATE TABLE "seasons" (
     "id" TEXT NOT NULL,
     "leagueId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
     "startDate" TIMESTAMP(3) NOT NULL,
     "endDate" TIMESTAMP(3) NOT NULL,
     "status" "SeasonStatus" NOT NULL DEFAULT 'UPCOMING',
@@ -197,6 +229,7 @@ CREATE TABLE "match_results" (
     "screenshotUrl" TEXT,
     "submittedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "confirmedAt" TIMESTAMP(3),
+    "statisticsProcessedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -294,6 +327,18 @@ CREATE UNIQUE INDEX "oauth_accounts_userId_provider_key" ON "oauth_accounts"("us
 CREATE UNIQUE INDEX "profiles_userId_key" ON "profiles"("userId");
 
 -- CreateIndex
+CREATE INDEX "otps_userId_idx" ON "otps"("userId");
+
+-- CreateIndex
+CREATE INDEX "otps_email_idx" ON "otps"("email");
+
+-- CreateIndex
+CREATE INDEX "otps_code_type_used_idx" ON "otps"("code", "type", "used");
+
+-- CreateIndex
+CREATE INDEX "otps_expiresAt_idx" ON "otps"("expiresAt");
+
+-- CreateIndex
 CREATE INDEX "gaming_platform_links_userId_idx" ON "gaming_platform_links"("userId");
 
 -- CreateIndex
@@ -312,13 +357,19 @@ CREATE INDEX "skill_verifications_status_idx" ON "skill_verifications"("status")
 CREATE INDEX "skill_verifications_gameVersion_idx" ON "skill_verifications"("gameVersion");
 
 -- CreateIndex
-CREATE INDEX "leagues_tier_platform_gameVersion_idx" ON "leagues"("tier", "platform", "gameVersion");
+CREATE UNIQUE INDEX "divisions_name_key" ON "divisions"("name");
+
+-- CreateIndex
+CREATE INDEX "divisions_order_idx" ON "divisions"("order");
+
+-- CreateIndex
+CREATE INDEX "leagues_divisionId_idx" ON "leagues"("divisionId");
 
 -- CreateIndex
 CREATE INDEX "leagues_status_idx" ON "leagues"("status");
 
 -- CreateIndex
-CREATE INDEX "leagues_gameVersion_platform_idx" ON "leagues"("gameVersion", "platform");
+CREATE INDEX "leagues_gameVersion_idx" ON "leagues"("gameVersion");
 
 -- CreateIndex
 CREATE INDEX "seasons_leagueId_idx" ON "seasons"("leagueId");
@@ -367,6 +418,9 @@ CREATE INDEX "match_results_status_idx" ON "match_results"("status");
 
 -- CreateIndex
 CREATE INDEX "match_results_submittedAt_idx" ON "match_results"("submittedAt");
+
+-- CreateIndex
+CREATE INDEX "match_results_statisticsProcessedAt_idx" ON "match_results"("statisticsProcessedAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "match_disputes_matchResultId_key" ON "match_disputes"("matchResultId");
@@ -420,6 +474,9 @@ ALTER TABLE "oauth_accounts" ADD CONSTRAINT "oauth_accounts_userId_fkey" FOREIGN
 ALTER TABLE "profiles" ADD CONSTRAINT "profiles_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "otps" ADD CONSTRAINT "otps_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "gaming_platform_links" ADD CONSTRAINT "gaming_platform_links_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -427,6 +484,9 @@ ALTER TABLE "skill_verifications" ADD CONSTRAINT "skill_verifications_userId_fke
 
 -- AddForeignKey
 ALTER TABLE "skill_verifications" ADD CONSTRAINT "skill_verifications_reviewedBy_fkey" FOREIGN KEY ("reviewedBy") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "leagues" ADD CONSTRAINT "leagues_divisionId_fkey" FOREIGN KEY ("divisionId") REFERENCES "divisions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "seasons" ADD CONSTRAINT "seasons_leagueId_fkey" FOREIGN KEY ("leagueId") REFERENCES "leagues"("id") ON DELETE CASCADE ON UPDATE CASCADE;

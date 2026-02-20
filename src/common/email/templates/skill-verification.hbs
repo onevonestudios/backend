@@ -1,9 +1,22 @@
-<h1>Skill Verification {{#if (eq status "approved")}}Approved{{else}}Rejected{{/if}}</h1>
-<p>Your skill verification has been <strong>{{status}}</strong>.</p>
-{{#if notes}}
-<p><strong>Notes:</strong> {{notes}}</p>
-{{/if}}
+<h1>IDENTITY <span class="gradient-text">VERIFICATION</span></h1>
+<p>Your skill verification request has been reviewed.</p>
+
+<div class="status-card" style="text-align: center;">
+  {{#if (eq status "approved")}}
+  <span style="font-size: 40px; color: #00D195;">✓</span>
+  <h2 style="color: #00D195; margin: 10px 0;">APPROVED</h2>
+  {{else}}
+  <span style="font-size: 40px; color: #ef4444;">✕</span>
+  <h2 style="color: #ef4444; margin: 10px 0;">REJECTED</h2>
+  {{/if}}
+
+  {{#if notes}}
+  <p style="margin: 10px 0 0; color: #64748b; font-size: 14px;">"{{notes}}"</p>
+  {{/if}}
+</div>
+
 <p>Visit your profile to see your updated status.</p>
-<p>
-  <a href="{{frontendUrl}}/profile" class="button">View Profile</a>
-</p>
+
+<div style="text-align: center;">
+  <a href="{{frontendUrl}}/profile" class="btn">VIEW PROFILE</a>
+</div>

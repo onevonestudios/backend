@@ -3,8 +3,10 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Param,
   Body,
+  Query,
   UseGuards,
   UseInterceptors,
   UploadedFile,
@@ -14,8 +16,15 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody
 import { MatchesService } from './matches.service';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
+import { resolveDisputeSchema } from './dto/resolve-dispute.dto';
+import type { ResolveDisputeDto } from './dto/resolve-dispute.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { UserRole } from '@prisma/client';
+import { SkipThrottle } from '@nestjs/throttler';
+import { response } from '../common/utils/response.util';
 
 @ApiTags('Matches')
 @Controller('matches')
@@ -25,6 +34,7 @@ export class MatchesController {
   constructor(private readonly matchesService: MatchesService) {}
 
   @Post('submit-result')
+  @SkipThrottle()
   @UseInterceptors(FileInterceptor('screenshot'))
   @ApiOperation({ summary: 'Submit match result' })
   @ApiConsumes('multipart/form-data')
@@ -52,6 +62,7 @@ export class MatchesController {
   }
 
   @Put('results/:id/confirm')
+  @SkipThrottle()
   @ApiOperation({ summary: 'Confirm match result' })
   @ApiResponse({ status: 200, description: 'Result confirmed successfully' })
   async confirmResult(@Param('id') id: string, @CurrentUser() user: any) {
@@ -69,6 +80,33 @@ export class MatchesController {
     @UploadedFile() file?: Express.Multer.File,
   ) {
     return this.matchesService.fileDispute(user.id, fileDisputeDto, file);
+  }
+
+  @Get('disputes')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'List disputes (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Disputes retrieved successfully' })
+  async getDisputes(@Query('status') status?: string) {
+    const data = await this.matchesService.getDisputes(
+      status as 'PENDING' | 'RESOLVED' | 'DISMISSED' | undefined,
+    );
+    return response(data, 'Disputes retrieved successfully');
+  }
+
+  @Patch('disputes/:id/resolve')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Resolve or dismiss a dispute (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Dispute resolved successfully' })
+  async resolveDispute(
+    @Param('id') id: string,
+    @CurrentUser() user: any,
+    @Body() body: unknown,
+  ) {
+    const dto = resolveDisputeSchema.parse(body) as ResolveDisputeDto;
+    const data = await this.matchesService.resolveDispute(id, user.id, dto);
+    return response(data, 'Dispute resolved successfully');
   }
 
   @Get('me')

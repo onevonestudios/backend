@@ -1,7 +1,16 @@
-<h1>Match Result Confirmation Required</h1>
-<p><strong>{{opponentName}}</strong> has submitted a match result: <strong>{{score}}</strong></p>
-<p>Please confirm or dispute this result in your dashboard.</p>
-<p>
-  <a href="{{frontendUrl}}/matches" class="button">View Match</a>
-</p>
-<p>Please review and confirm the result within 24 hours.</p>
+<h1>MATCH <span class="gradient-text">RESULT</span></h1>
+<p><strong>{{opponentName}}</strong> has submitted a result for your recent match.</p>
+
+<div class="status-card" style="text-align: center;">
+  <p style="font-size: 14px; color: #94a3b8; margin-bottom: 5px;">REPORTED SCORE</p>
+  <div
+    style="font-family: 'Teko', sans-serif; font-size: 56px; line-height: 1; font-weight: 700; background: linear-gradient(90deg, #0f172a 0%, #334155 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; color: #0f172a;">
+    {{score}}
+  </div>
+</div>
+
+<p>Please confirm or dispute this result in your dashboard within 24 hours.</p>
+
+<div style="text-align: center;">
+  <a href="{{frontendUrl}}/matches" class="btn">VIEW MATCH</a>
+</div>

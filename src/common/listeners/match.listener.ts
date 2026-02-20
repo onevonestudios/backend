@@ -18,7 +18,7 @@ export class MatchListener {
     this.logger.log(`Handling match.result.submitted event for match ${event.matchId}`);
 
     try {
-      const match = await (this.prisma as any).match.findUnique({
+      const match = await this.prisma.match.findUnique({
         where: { id: event.matchId },
         include: {
           player1: { include: { profile: true } },
@@ -53,7 +53,71 @@ export class MatchListener {
     this.logger.log(`Handling match.result.confirmed event for match ${event.matchId}`);
 
     try {
-      // Update statistics
+      // Check if statistics have already been processed for this result
+      const matchResult = await this.prisma.matchResult.findUnique({
+        where: { matchId: event.matchId },
+      });
+
+      if (!matchResult) {
+        this.logger.error(`Match result not found for match ${event.matchId}`);
+        return;
+      }
+
+      // Check if this match was previously processed by checking match history
+      // This handles cases where statisticsProcessedAt was reset during resubmission
+      const existingHistory = await this.prisma.matchHistory.findFirst({
+        where: { matchId: event.matchId },
+      });
+
+      // If statistics were already processed, check if result changed
+      if (matchResult.statisticsProcessedAt || existingHistory) {
+        const resultUnchanged =
+          matchResult.player1Score === event.player1Score &&
+          matchResult.player2Score === event.player2Score &&
+          matchResult.status === 'CONFIRMED';
+
+        if (resultUnchanged && matchResult.statisticsProcessedAt) {
+          this.logger.log(`Statistics already processed for match ${event.matchId}, skipping...`);
+          return;
+        }
+
+        // Result changed or was resubmitted - need to reverse old stats
+        // If match history exists, parse old scores from it; otherwise use current result scores
+        let oldPlayer1Score = matchResult.player1Score;
+        let oldPlayer2Score = matchResult.player2Score;
+
+        if (existingHistory) {
+          // Parse old scores from match history (format: "3-1")
+          const scoreParts = existingHistory.score.split('-');
+          if (scoreParts.length === 2) {
+            // Determine which player this history entry belongs to
+            const isPlayer1History = existingHistory.userId === event.player1Id;
+            if (isPlayer1History) {
+              oldPlayer1Score = parseInt(scoreParts[0], 10);
+              oldPlayer2Score = parseInt(scoreParts[1], 10);
+            } else {
+              // History entry is for player2, so scores are reversed
+              oldPlayer2Score = parseInt(scoreParts[0], 10);
+              oldPlayer1Score = parseInt(scoreParts[1], 10);
+            }
+          }
+        }
+
+        this.logger.log(
+          `Result changed or resubmitted for match ${event.matchId}, reversing old stats (${oldPlayer1Score}-${oldPlayer2Score})...`,
+        );
+        await this.reverseStatistics(
+          event.matchId,
+          event.leagueId,
+          event.seasonId,
+          event.player1Id,
+          event.player2Id,
+          oldPlayer1Score,
+          oldPlayer2Score,
+        );
+      }
+
+      // Update statistics with new result
       await this.updateStatistics(
         event.matchId,
         event.leagueId,
@@ -63,10 +127,55 @@ export class MatchListener {
         event.player1Score,
         event.player2Score,
       );
+
+      // Mark statistics as processed
+      await this.prisma.matchResult.update({
+        where: { matchId: event.matchId },
+        data: { statisticsProcessedAt: new Date() },
+      });
+
       this.logger.log(`Statistics updated for match ${event.matchId}`);
     } catch (error) {
       this.logger.error(`Failed to handle match.result.confirmed: ${error.message}`);
     }
+  }
+
+  /**
+   * Reverse statistics for a match result (used when result changes)
+   */
+  private async reverseStatistics(
+    matchId: string,
+    leagueId: string,
+    seasonId: string,
+    player1Id: string,
+    player2Id: string,
+    player1Score: number,
+    player2Score: number,
+  ) {
+    // Reverse statistics for player1 (subtract instead of add)
+    await this.updatePlayerStatistics(
+      player1Id,
+      leagueId,
+      seasonId,
+      player1Score,
+      player2Score,
+      true, // reverse = true
+    );
+
+    // Reverse statistics for player2
+    await this.updatePlayerStatistics(
+      player2Id,
+      leagueId,
+      seasonId,
+      player2Score,
+      player1Score,
+      true, // reverse = true
+    );
+
+    // Delete match history entries for this match
+    await this.prisma.matchHistory.deleteMany({
+      where: { matchId },
+    });
   }
 
   private async updateStatistics(
@@ -85,6 +194,7 @@ export class MatchListener {
       seasonId,
       player1Score,
       player2Score,
+      false, // reverse = false
     );
 
     // Update or create statistics for player2
@@ -94,11 +204,12 @@ export class MatchListener {
       seasonId,
       player2Score,
       player1Score,
+      false, // reverse = false
     );
 
-    // Create match history entries
-    await this.createMatchHistory(matchId, player1Id, player2Id, player1Score, player2Score);
-    await this.createMatchHistory(matchId, player2Id, player1Id, player2Score, player1Score);
+    // Create match history entries (check for duplicates first)
+    await this.createMatchHistoryIfNotExists(matchId, player1Id, player2Id, player1Score, player2Score);
+    await this.createMatchHistoryIfNotExists(matchId, player2Id, player1Id, player2Score, player1Score);
   }
 
   private async updatePlayerStatistics(
@@ -107,8 +218,9 @@ export class MatchListener {
     seasonId: string,
     goalsFor: number,
     goalsAgainst: number,
+    reverse: boolean = false,
   ) {
-    const existing = await (this.prisma as any).playerStatistics.findUnique({
+    const existing = await this.prisma.playerStatistics.findUnique({
       where: {
         userId_leagueId_seasonId: {
           userId,
@@ -123,21 +235,33 @@ export class MatchListener {
     const isLoss = goalsFor < goalsAgainst;
     const points = isWin ? 3 : isDraw ? 1 : 0;
 
+    const multiplier = reverse ? -1 : 1;
+
     if (existing) {
-      await (this.prisma as any).playerStatistics.update({
+      // Ensure we don't go below zero when reversing
+      const newMatchesPlayed = Math.max(0, existing.matchesPlayed + multiplier * 1);
+      const newWins = Math.max(0, existing.wins + multiplier * (isWin ? 1 : 0));
+      const newDraws = Math.max(0, existing.draws + multiplier * (isDraw ? 1 : 0));
+      const newLosses = Math.max(0, existing.losses + multiplier * (isLoss ? 1 : 0));
+      const newGoalsFor = Math.max(0, existing.goalsFor + multiplier * goalsFor);
+      const newGoalsAgainst = Math.max(0, existing.goalsAgainst + multiplier * goalsAgainst);
+      const newPoints = Math.max(0, existing.points + multiplier * points);
+
+      await this.prisma.playerStatistics.update({
         where: { id: existing.id },
         data: {
-          matchesPlayed: existing.matchesPlayed + 1,
-          wins: existing.wins + (isWin ? 1 : 0),
-          draws: existing.draws + (isDraw ? 1 : 0),
-          losses: existing.losses + (isLoss ? 1 : 0),
-          goalsFor: existing.goalsFor + goalsFor,
-          goalsAgainst: existing.goalsAgainst + goalsAgainst,
-          points: existing.points + points,
+          matchesPlayed: newMatchesPlayed,
+          wins: newWins,
+          draws: newDraws,
+          losses: newLosses,
+          goalsFor: newGoalsFor,
+          goalsAgainst: newGoalsAgainst,
+          points: newPoints,
         },
       });
-    } else {
-      await (this.prisma as any).playerStatistics.create({
+    } else if (!reverse) {
+      // Only create if not reversing (can't reverse stats that don't exist)
+      await this.prisma.playerStatistics.create({
         data: {
           userId,
           leagueId,
@@ -154,26 +278,51 @@ export class MatchListener {
     }
   }
 
-  private async createMatchHistory(
+  private async createMatchHistoryIfNotExists(
     matchId: string,
     userId: string,
     opponentId: string,
     userScore: number,
     opponentScore: number,
   ) {
-    const result = userScore > opponentScore ? 'win' : userScore < opponentScore ? 'loss' : 'draw';
-    const score = `${userScore}-${opponentScore}`;
-
-    await (this.prisma as any).matchHistory.create({
-      data: {
+    // Check if match history already exists
+    const existing = await this.prisma.matchHistory.findFirst({
+      where: {
         userId,
         matchId,
-        opponentId,
-        result,
-        score,
-        date: new Date(),
       },
     });
+
+    if (existing) {
+      // Update existing entry
+      const result = userScore > opponentScore ? 'win' : userScore < opponentScore ? 'loss' : 'draw';
+      const score = `${userScore}-${opponentScore}`;
+
+      await this.prisma.matchHistory.update({
+        where: { id: existing.id },
+        data: {
+          opponentId,
+          result,
+          score,
+          date: new Date(),
+        },
+      });
+    } else {
+      // Create new entry
+      const result = userScore > opponentScore ? 'win' : userScore < opponentScore ? 'loss' : 'draw';
+      const score = `${userScore}-${opponentScore}`;
+
+      await this.prisma.matchHistory.create({
+        data: {
+          userId,
+          matchId,
+          opponentId,
+          result,
+          score,
+          date: new Date(),
+        },
+      });
+    }
   }
 }
 

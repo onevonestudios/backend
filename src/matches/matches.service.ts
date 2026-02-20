@@ -26,7 +26,9 @@ export class MatchesService {
   ) {}
 
   async submitResult(userId: string, submitResultDto: SubmitResultDto, file?: Express.Multer.File) {
-    const { matchId, player1Score, player2Score } = submitResultDto;
+    const { matchId, player1Score: p1Raw, player2Score: p2Raw } = submitResultDto;
+    const player1Score = Number(p1Raw);
+    const player2Score = Number(p2Raw);
 
     const match = await this.prisma.match.findUnique({
       where: { id: matchId },
@@ -71,6 +73,7 @@ export class MatchesService {
           screenshotUrl: screenshotUrl || match.result.screenshotUrl,
           submittedBy: userId,
           status: ResultStatus.PENDING,
+          statisticsProcessedAt: null, // Reset processing flag when result is resubmitted
         },
       });
     } else {
@@ -122,7 +125,7 @@ export class MatchesService {
       throw new BadRequestException('Result has already been confirmed');
     }
 
-    const updatedResult = await (this.prisma as any).matchResult.update({
+    const updatedResult = await this.prisma.matchResult.update({
       where: { id: matchResultId },
       data: {
         status: ResultStatus.CONFIRMED,
@@ -181,15 +184,28 @@ export class MatchesService {
       evidenceUrl = await this.fileUploadService.uploadImage(file);
     }
 
-    const dispute = await this.prisma.matchDispute.create({
-      data: {
-        matchResultId,
-        filedBy: userId,
-        reason,
-        evidenceUrl,
-        status: DisputeStatus.PENDING,
-      },
-    });
+    const dispute = result.dispute?.status === DisputeStatus.DISMISSED
+      ? await this.prisma.matchDispute.update({
+          where: { id: result.dispute.id },
+          data: {
+            filedBy: userId,
+            reason,
+            evidenceUrl: evidenceUrl ?? result.dispute.evidenceUrl,
+            status: DisputeStatus.PENDING,
+            resolvedBy: null,
+            resolvedAt: null,
+            resolutionNotes: null,
+          },
+        })
+      : await this.prisma.matchDispute.create({
+          data: {
+            matchResultId,
+            filedBy: userId,
+            reason,
+            evidenceUrl,
+            status: DisputeStatus.PENDING,
+          },
+        });
 
     await this.prisma.matchResult.update({
       where: { id: matchResultId },
@@ -197,6 +213,10 @@ export class MatchesService {
         status: ResultStatus.DISPUTED,
       },
     });
+
+    if (result.statisticsProcessedAt) {
+      await this.revertStatisticsForMatch(result.match.id);
+    }
 
     // TODO: Notify admins of dispute
 
@@ -262,6 +282,101 @@ export class MatchesService {
     });
 
     return matches;
+  }
+
+  /**
+   * List disputes for admin. Optional filter by status (default: PENDING).
+   */
+  async getDisputes(status?: DisputeStatus) {
+    const where: { status?: DisputeStatus } = {};
+    if (status) {
+      where.status = status;
+    } else {
+      where.status = DisputeStatus.PENDING;
+    }
+
+    const disputes = await this.prisma.matchDispute.findMany({
+      where,
+      include: {
+        matchResult: {
+          include: {
+            match: {
+              include: {
+                player1: { include: { profile: true } },
+                player2: { include: { profile: true } },
+                league: { select: { id: true, name: true } },
+              },
+            },
+          },
+        },
+        filer: { include: { profile: true } },
+        resolver: { include: { profile: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return disputes;
+  }
+
+  /**
+   * Resolve a dispute (admin only). Sets status to RESOLVED or DISMISSED and optionally updates match result.
+   */
+  async resolveDispute(
+    disputeId: string,
+    resolvedBy: string,
+    data: { status: 'RESOLVED' | 'DISMISSED'; resolutionNotes?: string },
+  ) {
+    const dispute = await this.prisma.matchDispute.findUnique({
+      where: { id: disputeId },
+      include: { matchResult: { include: { match: true } } },
+    });
+
+    if (!dispute) {
+      throw new NotFoundException('Dispute not found');
+    }
+
+    if (dispute.status !== DisputeStatus.PENDING) {
+      throw new BadRequestException('Dispute is already resolved or dismissed');
+    }
+
+    const status = data.status as DisputeStatus;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.matchDispute.update({
+        where: { id: disputeId },
+        data: {
+          status,
+          resolvedBy,
+          resolvedAt: new Date(),
+          resolutionNotes: data.resolutionNotes ?? null,
+        },
+      });
+      if (status === DisputeStatus.RESOLVED) {
+        await tx.matchResult.update({
+          where: { id: dispute.matchResultId },
+          data: { status: ResultStatus.DISPUTED },
+        });
+      }
+      if (status === DisputeStatus.DISMISSED) {
+        await tx.matchResult.update({
+          where: { id: dispute.matchResultId },
+          data: { status: ResultStatus.PENDING },
+        });
+      }
+    });
+
+    if (status === DisputeStatus.RESOLVED && dispute.matchResult?.match) {
+      await this.revertStatisticsForMatch(dispute.matchResult.match.id);
+    }
+
+    return this.prisma.matchDispute.findUnique({
+      where: { id: disputeId },
+      include: {
+        matchResult: { include: { match: { include: { league: true } } } },
+        filer: { include: { profile: true } },
+        resolver: { include: { profile: true } },
+      },
+    });
   }
 
   async getLeagueMatches(leagueId: string) {
@@ -402,11 +517,119 @@ export class MatchesService {
     });
   }
 
+  /**
+   * If the match result had statistics applied, revert them (subtract from both players,
+   * delete match history) and clear statisticsProcessedAt so the match is no longer in standings.
+   */
+  private async revertStatisticsForMatch(matchId: string) {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      include: { result: true },
+    });
+    if (!match?.result?.statisticsProcessedAt) {
+      return;
+    }
+    const { result } = match;
+    await this.reverseStatistics(
+      matchId,
+      match.leagueId,
+      match.seasonId,
+      match.player1Id,
+      match.player2Id,
+      result.player1Score,
+      result.player2Score,
+    );
+    await this.prisma.matchResult.update({
+      where: { id: result.id },
+      data: { statisticsProcessedAt: null },
+    });
+  }
+
+  /**
+   * Reverse statistics for a match (subtract from both players, delete match history).
+   * Used when a dispute is filed or upheld so the match no longer counts in standings.
+   */
+  private async reverseStatistics(
+    matchId: string,
+    leagueId: string,
+    seasonId: string,
+    player1Id: string,
+    player2Id: string,
+    player1Score: number,
+    player2Score: number,
+  ) {
+    await this.revertPlayerStatistics(
+      player1Id,
+      leagueId,
+      seasonId,
+      player1Score,
+      player2Score,
+    );
+    await this.revertPlayerStatistics(
+      player2Id,
+      leagueId,
+      seasonId,
+      player2Score,
+      player1Score,
+    );
+    await this.prisma.matchHistory.deleteMany({
+      where: { matchId },
+    });
+  }
+
+  private async revertPlayerStatistics(
+    userId: string,
+    leagueId: string,
+    seasonId: string,
+    goalsFor: number,
+    goalsAgainst: number,
+  ) {
+    const existing = await this.prisma.playerStatistics.findUnique({
+      where: {
+        userId_leagueId_seasonId: {
+          userId,
+          leagueId,
+          seasonId,
+        },
+      },
+    });
+
+    if (!existing) {
+      return;
+    }
+
+    const isWin = goalsFor > goalsAgainst;
+    const isDraw = goalsFor === goalsAgainst;
+    const isLoss = goalsFor < goalsAgainst;
+    const points = isWin ? 3 : isDraw ? 1 : 0;
+
+    const newMatchesPlayed = Math.max(0, existing.matchesPlayed - 1);
+    const newWins = Math.max(0, existing.wins - (isWin ? 1 : 0));
+    const newDraws = Math.max(0, existing.draws - (isDraw ? 1 : 0));
+    const newLosses = Math.max(0, existing.losses - (isLoss ? 1 : 0));
+    const newGoalsFor = Math.max(0, existing.goalsFor - goalsFor);
+    const newGoalsAgainst = Math.max(0, existing.goalsAgainst - goalsAgainst);
+    const newPoints = Math.max(0, existing.points - points);
+
+    await this.prisma.playerStatistics.update({
+      where: { id: existing.id },
+      data: {
+        matchesPlayed: newMatchesPlayed,
+        wins: newWins,
+        draws: newDraws,
+        losses: newLosses,
+        goalsFor: newGoalsFor,
+        goalsAgainst: newGoalsAgainst,
+        points: newPoints,
+      },
+    });
+  }
+
   @Cron(CronExpression.EVERY_HOUR)
   async autoConfirmPendingResults() {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    const pendingResults = await (this.prisma as any).matchResult.findMany({
+    const pendingResults = await this.prisma.matchResult.findMany({
       where: {
         status: ResultStatus.PENDING,
         submittedAt: {
@@ -419,7 +642,7 @@ export class MatchesService {
     });
 
     for (const result of pendingResults) {
-      await (this.prisma as any).matchResult.update({
+      await this.prisma.matchResult.update({
         where: { id: result.id },
         data: {
           status: ResultStatus.CONFIRMED,

@@ -12,7 +12,7 @@ export class PromotionRelegationService {
   ) {}
 
   async processSeasonEnd(seasonId: string) {
-    const season = await this.prisma.season.findUnique({
+    const season = await this.prisma.leagueSeason.findUnique({
       where: { id: seasonId },
       include: {
         league: true,
@@ -38,7 +38,7 @@ export class PromotionRelegationService {
     }
 
     // Update season status
-    await (this.prisma as any).season.update({
+    await this.prisma.leagueSeason.update({
       where: { id: seasonId },
       data: {
         status: SeasonStatus.COMPLETED,
@@ -76,8 +76,15 @@ export class PromotionRelegationService {
     }
 
     // Find higher tier league
+    // Use the highest tier from the league's tiers array for promotion logic
     const tierOrder = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ELITE'];
-    const currentTierIndex = tierOrder.indexOf(currentLeague.tier);
+    const currentHighestTier = currentLeague.tiers.reduce((highest, tier) => {
+      const currentIndex = tierOrder.indexOf(tier);
+      const highestIndex = tierOrder.indexOf(highest);
+      return currentIndex > highestIndex ? tier : highest;
+    }, currentLeague.tiers[0]);
+    
+    const currentTierIndex = tierOrder.indexOf(currentHighestTier);
 
     if (currentTierIndex === tierOrder.length - 1) {
       // Already at highest tier
@@ -86,10 +93,10 @@ export class PromotionRelegationService {
 
     const nextTier = tierOrder[currentTierIndex + 1] as any;
 
-    // Find a league in the next tier with same platform and game version
+    // Find a league that includes the next tier with same platform and game version
     const targetLeague = await this.prisma.league.findFirst({
       where: {
-        tier: nextTier,
+        tiers: { has: nextTier },
         platform: currentLeague.platform,
         gameVersion: currentLeague.gameVersion,
         status: LeagueStatus.REGISTRATION_OPEN,
@@ -119,7 +126,7 @@ export class PromotionRelegationService {
       });
 
       // Emit promotion processed event
-      const user = await (this.prisma as any).user.findUnique({
+      const user = await this.prisma.user.findUnique({
         where: { id: userId },
         include: { profile: true },
       });
@@ -148,8 +155,15 @@ export class PromotionRelegationService {
     }
 
     // Find lower tier league
+    // Use the lowest tier from the league's tiers array for relegation logic
     const tierOrder = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ELITE'];
-    const currentTierIndex = tierOrder.indexOf(currentLeague.tier);
+    const currentLowestTier = currentLeague.tiers.reduce((lowest, tier) => {
+      const currentIndex = tierOrder.indexOf(tier);
+      const lowestIndex = tierOrder.indexOf(lowest);
+      return currentIndex < lowestIndex ? tier : lowest;
+    }, currentLeague.tiers[0]);
+    
+    const currentTierIndex = tierOrder.indexOf(currentLowestTier);
 
     if (currentTierIndex === 0) {
       // Already at lowest tier
@@ -158,10 +172,10 @@ export class PromotionRelegationService {
 
     const previousTier = tierOrder[currentTierIndex - 1] as any;
 
-    // Find a league in the previous tier with same platform and game version
-    const targetLeague = await (this.prisma as any).league.findFirst({
+    // Find a league that includes the previous tier with same platform and game version
+    const targetLeague = await this.prisma.league.findFirst({
       where: {
-        tier: previousTier,
+        tiers: { has: previousTier },
         platform: currentLeague.platform,
         gameVersion: currentLeague.gameVersion,
         status: LeagueStatus.REGISTRATION_OPEN,
@@ -170,7 +184,7 @@ export class PromotionRelegationService {
 
     if (targetLeague) {
       // Create relegation history
-      await (this.prisma as any).promotionHistory.create({
+      await this.prisma.promotionHistory.create({
         data: {
           userId,
           fromLeagueId: currentLeagueId,
@@ -181,7 +195,7 @@ export class PromotionRelegationService {
       });
 
       // Register user in new league
-      await (this.prisma as any).leagueRegistration.create({
+      await this.prisma.leagueRegistration.create({
         data: {
           userId,
           leagueId: targetLeague.id,
@@ -191,7 +205,7 @@ export class PromotionRelegationService {
       });
 
       // Emit relegation processed event
-      const user = await (this.prisma as any).user.findUnique({
+      const user = await this.prisma.user.findUnique({
         where: { id: userId },
         include: { profile: true },
       });
