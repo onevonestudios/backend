@@ -7,6 +7,7 @@ import { PaymentService } from './payment.service';
 import { WalletController } from './wallet.controller';
 import { PaymentWebhookController } from './payment-webhook.controller';
 import { AdminAnalyticsController } from './admin-analytics.controller';
+import { AdminReportingController } from './admin-reporting.controller';
 
 @Module({
   imports: [ConfigModule, DatabaseModule],
@@ -14,6 +15,7 @@ import { AdminAnalyticsController } from './admin-analytics.controller';
     WalletController,
     PaymentWebhookController,
     AdminAnalyticsController,
+    AdminReportingController,
   ],
   providers: [StripeService, WalletService, PaymentService],
   exports: [StripeService, WalletService, PaymentService],
