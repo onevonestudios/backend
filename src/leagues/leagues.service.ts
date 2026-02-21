@@ -13,6 +13,7 @@ import {
   LeagueStatus,
   MatchStatus,
   RegistrationStatus,
+  ResultStatus,
   SeasonStatus,
   TierType,
 } from '@prisma/client';
@@ -204,16 +205,43 @@ export class LeaguesService {
       }
     }
 
+    let totalByLeague: Record<string, number> = {};
+    let confirmedByLeague: Record<string, number> = {};
+    if (leagueIds.length > 0) {
+      const totalRows = await this.prisma.match.groupBy({
+        by: ['leagueId'],
+        where: { leagueId: { in: leagueIds } },
+        _count: { id: true },
+      });
+      totalByLeague = totalRows.reduce<Record<string, number>>((acc, r) => {
+        acc[r.leagueId] = r._count.id;
+        return acc;
+      }, {});
+      const confirmedRows = await this.prisma.matchResult.findMany({
+        where: { status: ResultStatus.CONFIRMED, match: { leagueId: { in: leagueIds } } },
+        select: { match: { select: { leagueId: true } } },
+      });
+      confirmedByLeague = confirmedRows.reduce<Record<string, number>>((acc, r) => {
+        const lid = r.match.leagueId;
+        acc[lid] = (acc[lid] ?? 0) + 1;
+        return acc;
+      }, {});
+    }
+
     const data = leagues.map((league) => {
       const approvedCount = league.registrations.filter((r) => r.status === RegistrationStatus.APPROVED).length;
       const pendingApprovalCount = league.registrations.filter((r) => r.status === RegistrationStatus.PENDING).length;
       const matchCounts = matchCountMap[league.id] ?? { completed: 0, scheduled: 0, live: 0 };
+      const totalMatches = totalByLeague[league.id] ?? 0;
+      const confirmedCount = confirmedByLeague[league.id] ?? 0;
+      const matchProgress = { total: totalMatches, confirmed: confirmedCount };
       return {
         ...league,
         currentPlayerCount: approvedCount,
         pendingApprovalCount,
         spotsAvailable: league.maxPlayers - approvedCount,
         matchCounts,
+        matchProgress,
       };
     });
 

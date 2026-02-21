@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -280,14 +280,4 @@ export class AdminAnalyticsController {
     );
   }
 
-  @Post('wallets/reset')
-  @ApiOperation({ summary: 'Reset all wallet balances to 0 (Admin only)' })
-  @ApiResponse({ status: 200, description: 'Reset result' })
-  async resetWallets() {
-    const result = await this.walletService.resetAllWallets();
-    return response(
-      { updatedCount: result.updatedCount },
-      `Wallets reset: ${result.updatedCount} updated`,
-    );
-  }
 }

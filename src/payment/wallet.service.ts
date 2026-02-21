@@ -108,11 +108,4 @@ export class WalletService {
     ]);
     return { items, total };
   }
-
-  async resetAllWallets(): Promise<{ updatedCount: number }> {
-    const result = await this.prisma.userWallet.updateMany({
-      data: { balanceCents: 0 },
-    });
-    return { updatedCount: result.count };
-  }
 }
