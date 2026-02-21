@@ -22,24 +22,15 @@ interface YamlData {
 }
 
 /**
- * Get season name based on date (format: Q1 - 2026)
+ * Get season name based on date (format: Q1 - 2026). Months map to quarters 1-6.
  */
 function getSeasonName(date: Date): string {
   const month = date.getMonth() + 1; // getMonth() returns 0-11
   const year = date.getFullYear();
-  
-  // Determine quarter based on month
-  let quarter: number;
-  if (month >= 1 && month <= 3) {
-    quarter = 1;
-  } else if (month >= 4 && month <= 6) {
-    quarter = 2;
-  } else if (month >= 7 && month <= 9) {
-    quarter = 3;
-  } else {
-    quarter = 4;
-  }
-  
+
+  const quarter =
+    month <= 2 ? 1 : month <= 4 ? 2 : month <= 6 ? 3 : month <= 8 ? 4 : month <= 10 ? 5 : 6;
+
   return `Q${quarter} - ${year}`;
 }
 

@@ -1,11 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../database/prisma.service';
 import { LeaguesService } from './leagues.service';
-import { LeagueStatus } from '@prisma/client';
+import { LeagueStatus, RegistrationStatus } from '@prisma/client';
+import { CronSchedule } from '../common/constants/cron-schedule';
 
 @Injectable()
-export class LeagueLifecycleService {
+export class LeagueLifecycleService implements OnModuleInit {
   private readonly logger = new Logger(LeagueLifecycleService.name);
 
   constructor(
@@ -13,10 +14,16 @@ export class LeagueLifecycleService {
     private readonly leaguesService: LeaguesService,
   ) {}
 
+  onModuleInit() {
+    this.logger.log(
+      'LeagueLifecycleService initialized; crons: closeRegistration every 30m, startSeasonAndGenerateFixtures every 5m, completeLeagues every 20m',
+    );
+  }
+
   /**
    * Close registration for leagues whose registrationEndDate has passed.
    */
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronSchedule.EVERY_30_MINUTES)
   async closeRegistrationByDate() {
     const now = new Date();
 
@@ -32,64 +39,122 @@ export class LeagueLifecycleService {
 
     for (const league of leagues) {
       try {
-        await this.leaguesService.updateLeagueStatus(league.id, LeagueStatus.REGISTRATION_CLOSED);
-        this.logger.log(`League ${league.id} (${league.name}): registration closed by date`);
+        await this.leaguesService.updateLeagueStatus(
+          league.id,
+          LeagueStatus.REGISTRATION_CLOSED,
+        );
+        this.logger.log(
+          `League ${league.id} (${league.name}): registration closed by date`,
+        );
       } catch (error) {
-        this.logger.warn(`Failed to close registration for league ${league.id}: ${error?.message}`);
+        this.logger.warn(
+          `Failed to close registration for league ${league.id}: ${error?.message}`,
+        );
       }
     }
   }
 
   /**
-   * For leagues whose seasonStartDate has passed and status is REGISTRATION_CLOSED,
-   * generate fixtures (if none exist) and set league + season to IN_PROGRESS.
+   * For REGISTRATION_CLOSED leagues: generate fixtures and initial standings when missing
+   * (so users can see them ahead of season start). Set league to IN_PROGRESS only when
+   * seasonStartDate has passed.
    */
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronSchedule.EVERY_5_MINUTES)
   async startSeasonAndGenerateFixtures() {
-    const now = new Date();
+    try {
+      this.logger.log('Starting season and generating fixtures');
+      const now = new Date();
 
-    const leagues = await this.prisma.league.findMany({
-      where: {
-        status: LeagueStatus.REGISTRATION_CLOSED,
-        seasonStartDate: { lte: now },
-      },
-      include: {
-        leagueSeasons: {
-          orderBy: { startDate: 'desc' },
-          take: 1,
+      const leagues = await this.prisma.league.findMany({
+        where: { status: LeagueStatus.REGISTRATION_CLOSED },
+        include: {
+          leagueSeasons: {
+            orderBy: { startDate: 'desc' },
+            take: 1,
+          },
         },
-      },
-    });
-
-    for (const league of leagues) {
-      const season = league.leagueSeasons[0];
-      if (!season) {
-        continue;
-      }
-
-      const matchCount = await this.prisma.match.count({
-        where: { leagueId: league.id, seasonId: season.id },
       });
-      if (matchCount > 0) {
-        await this.leaguesService.updateLeagueStatus(league.id, LeagueStatus.IN_PROGRESS);
-        this.logger.log(`League ${league.id} (${league.name}): set to IN_PROGRESS (fixtures already existed)`);
-        continue;
-      }
 
-      try {
-        await this.leaguesService.generateFixtures(league.id);
-        await this.leaguesService.updateLeagueStatus(league.id, LeagueStatus.IN_PROGRESS);
-        this.logger.log(`League ${league.id} (${league.name}): fixtures generated and season started`);
-      } catch (error) {
-        this.logger.warn(`Failed to start season for league ${league.id}: ${error?.message}`);
+      this.logger.log(
+        `Found ${leagues.length} leagues to start season and generate fixtures`,
+      );
+
+      for (const league of leagues) {
+        const season = league.leagueSeasons[0];
+        if (!season) {
+          continue;
+        }
+
+        const approvedCount = await this.prisma.leagueRegistration.count({
+          where: {
+            leagueId: league.id,
+            status: RegistrationStatus.APPROVED,
+          },
+        });
+        if (approvedCount < 2) {
+          try {
+            await this.leaguesService.updateLeagueStatus(
+              league.id,
+              LeagueStatus.CANCELLED,
+            );
+            this.logger.log(
+              `League ${league.id} (${league.name}): set to CANCELLED (fewer than 2 approved players: ${approvedCount})`,
+            );
+          } catch (error) {
+            this.logger.warn(
+              `Failed to cancel league ${league.id}: ${error?.message}`,
+            );
+          }
+          continue;
+        }
+
+        const matchCount = await this.prisma.match.count({
+          where: { leagueId: league.id, seasonId: season.id },
+        });
+
+        const needsFixtures = matchCount === 0;
+        if (needsFixtures) {
+          try {
+            await this.leaguesService.generateFixtures(league.id);
+            this.logger.log(
+              `League ${league.id} (${league.name}): fixtures and standings generated (visible ahead of season)`,
+            );
+          } catch (error) {
+            this.logger.warn(
+              `Failed to generate fixtures for league ${league.id}: ${error?.message}`,
+            );
+            continue;
+          }
+        }
+
+        const seasonStarted = league.seasonStartDate <= now;
+        if (seasonStarted) {
+          try {
+            await this.leaguesService.updateLeagueStatus(
+              league.id,
+              LeagueStatus.IN_PROGRESS,
+            );
+            this.logger.log(
+              `League ${league.id} (${league.name}): set to IN_PROGRESS (season start date passed)`,
+            );
+          } catch (error) {
+            this.logger.warn(
+              `Failed to start season for league ${league.id}: ${error?.message}`,
+            );
+          }
+        }
       }
+    } catch (error) {
+      this.logger.warn(
+        `startSeasonAndGenerateFixtures failed: ${error?.message}`,
+      );
     }
   }
 
   /**
    * Set leagues to COMPLETED when seasonEndDate has passed (status is IN_PROGRESS).
    */
-  @Cron('*/20 * * * *')
+  @Cron(CronSchedule.EVERY_20_MINUTES)
   async completeLeaguesAfterSeasonEnd() {
     const now = new Date();
 
@@ -102,10 +167,17 @@ export class LeagueLifecycleService {
 
     for (const league of leagues) {
       try {
-        await this.leaguesService.updateLeagueStatus(league.id, LeagueStatus.COMPLETED);
-        this.logger.log(`League ${league.id} (${league.name}): set to COMPLETED (season end date passed)`);
+        await this.leaguesService.updateLeagueStatus(
+          league.id,
+          LeagueStatus.COMPLETED,
+        );
+        this.logger.log(
+          `League ${league.id} (${league.name}): set to COMPLETED (season end date passed)`,
+        );
       } catch (error) {
-        this.logger.warn(`Failed to complete league ${league.id}: ${error?.message}`);
+        this.logger.warn(
+          `Failed to complete league ${league.id}: ${error?.message}`,
+        );
       }
     }
   }

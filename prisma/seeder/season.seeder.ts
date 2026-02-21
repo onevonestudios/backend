@@ -92,7 +92,7 @@ export async function seedSeasons(prisma: PrismaClient) {
     for (const seasonTier of season.tiers) {
       for (const division of divisions) {
         for (const gameVersion of GAME_VERSIONS) {
-          const name = `${division.name} – ${seasonTier.tier} – ${season.name} (${gameVersion})`;
+          const name = `${season.name} - ${division.name} (${gameVersion})`;
           await prisma.league.create({
             data: {
               name,

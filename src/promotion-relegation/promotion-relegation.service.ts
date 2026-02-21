@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
-import { LeagueStatus, PromotionType, SeasonStatus, SkillTier, TierType } from '@prisma/client';
+import { LeagueStatus, MatchStatus, PromotionType, ResultStatus, SeasonStatus, SkillTier, TierType } from '@prisma/client';
 import { PromotionRelegationProcessedEvent } from '../common/events';
 
 const TIER_TYPE_ORDER: TierType[] = ['ACADEMY', 'REGIONAL', 'CONFERENCE', 'PREMIER'];
@@ -108,6 +108,21 @@ export class PromotionRelegationService {
       }
     }
 
+    const totalMatches = await this.prisma.match.count({ where: { seasonId } });
+    const matchesReady = await this.prisma.match.count({
+      where: {
+        seasonId,
+        status: MatchStatus.COMPLETED,
+        result: { status: ResultStatus.CONFIRMED },
+      },
+    });
+    if (totalMatches !== matchesReady) {
+      const pending = totalMatches - matchesReady;
+      throw new BadRequestException(
+        `Cannot process season end: ${pending} match(es) are not completed with a confirmed result. All matches must be completed and have results confirmed before processing.`,
+      );
+    }
+
     await this.prisma.leagueSeason.update({
       where: { id: seasonId },
       data: { status: SeasonStatus.COMPLETED },
@@ -123,12 +138,15 @@ export class PromotionRelegationService {
     const bottom3 = statistics.slice(-3);
     const middle = statistics.slice(3, -3);
 
+    // Need more than 5 players so top 3 and bottom 3 are distinct; otherwise no promotion/relegation
+    const applyPromotionRelegation = statistics.length > 5;
+
     const forSeasonId = await this.getNextSeasonId(league.seasonId ?? null);
     const leagueTierType =
       league.tierType ?? tierTypeFromDivisionName(league.division?.name);
     const leagueSkillTier = league.seasonTier?.tier ?? (league.tiers?.[0] as SkillTier | undefined);
 
-    if (leagueTierType != null && leagueSkillTier != null && forSeasonId != null) {
+    if (applyPromotionRelegation && leagueTierType != null && leagueSkillTier != null && forSeasonId != null) {
       const mergeEligibility = async (
         userId: string,
         skillTier: SkillTier,
@@ -176,7 +194,7 @@ export class PromotionRelegationService {
         const allowedTierTypes = sameOrLowerTierTypes(leagueTierType);
         await mergeEligibility(stat.userId, leagueSkillTier, allowedTierTypes);
       }
-    } else {
+    } else if (applyPromotionRelegation) {
       for (const stat of top3) {
         await this.processPromotion(stat.userId, season.leagueId, seasonId);
       }
@@ -187,8 +205,8 @@ export class PromotionRelegationService {
 
     return {
       message: 'Season end processed successfully',
-      promotions: top3.length,
-      relegations: bottom3.length,
+      promotions: applyPromotionRelegation ? top3.length : 0,
+      relegations: applyPromotionRelegation ? bottom3.length : 0,
     };
   }
 

@@ -85,7 +85,7 @@ export class SeasonsService {
     for (const seasonTier of season.tiers) {
       for (const division of divisions) {
         for (const gameVersion of GAME_VERSIONS) {
-          const name = `${division.name} – ${seasonTier.tier} – ${season.name} (${gameVersion})`;
+          const name = `${season.name} - ${division.name} (${gameVersion})`;
           const tierType = DIVISION_NAME_TO_TIER_TYPE[division.name] ?? null;
           await this.prisma.league.create({
             data: {
