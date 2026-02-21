@@ -183,14 +183,37 @@ export class LeaguesService {
       this.prisma.league.count({ where }),
     ]);
 
+    const leagueIds = leagues.map((l) => l.id);
+    const matchCountByLeagueAndStatus =
+      leagueIds.length > 0
+        ? await this.prisma.match.groupBy({
+            by: ['leagueId', 'status'],
+            where: { leagueId: { in: leagueIds } },
+            _count: { id: true },
+          })
+        : [];
+    const matchCountMap: Record<string, { completed: number; scheduled: number; live: number }> = {};
+    for (const id of leagueIds) {
+      matchCountMap[id] = { completed: 0, scheduled: 0, live: 0 };
+    }
+    for (const row of matchCountByLeagueAndStatus) {
+      if (!matchCountMap[row.leagueId]) continue;
+      const key = row.status === MatchStatus.COMPLETED ? 'completed' : row.status === MatchStatus.SCHEDULED ? 'scheduled' : row.status === MatchStatus.IN_PROGRESS ? 'live' : null;
+      if (key) {
+        matchCountMap[row.leagueId][key] = row._count.id;
+      }
+    }
+
     const data = leagues.map((league) => {
       const approvedCount = league.registrations.filter((r) => r.status === RegistrationStatus.APPROVED).length;
       const pendingApprovalCount = league.registrations.filter((r) => r.status === RegistrationStatus.PENDING).length;
+      const matchCounts = matchCountMap[league.id] ?? { completed: 0, scheduled: 0, live: 0 };
       return {
         ...league,
         currentPlayerCount: approvedCount,
         pendingApprovalCount,
         spotsAvailable: league.maxPlayers - approvedCount,
+        matchCounts,
       };
     });
 

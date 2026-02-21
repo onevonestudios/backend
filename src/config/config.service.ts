@@ -66,6 +66,7 @@ export class ConfigService {
       secretAccessKey: this.get('AWS_SECRET_ACCESS_KEY'),
       region: this.get('AWS_REGION'),
       s3Bucket: this.get('AWS_S3_BUCKET'),
+      s3PublicBaseUrl: this.get('AWS_S3_PUBLIC_BASE_URL'),
     };
   }
 
@@ -75,6 +76,7 @@ export class ConfigService {
       accessKeyId: this.get('CLOUDFLARE_R2_ACCESS_KEY_ID'),
       secretAccessKey: this.get('CLOUDFLARE_R2_SECRET_ACCESS_KEY'),
       bucket: this.get('CLOUDFLARE_R2_BUCKET'),
+      publicBaseUrl: this.get('CLOUDFLARE_R2_PUBLIC_BASE_URL'),
     };
   }
 

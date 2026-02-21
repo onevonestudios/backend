@@ -1,8 +1,10 @@
 import 'dotenv/config';
+import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import * as express from 'express';
 import { AppModule } from './app.module';
 import { ConfigService } from './config/config.service';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
@@ -13,6 +15,11 @@ async function bootstrap() {
   });
 
   const configService = app.get(ConfigService);
+
+  // Serve uploaded files (match result screenshots, dispute evidence, etc.) at /uploads
+  const uploadDest = configService.fileUpload.uploadDest;
+  const uploadsPath = path.join(process.cwd(), uploadDest);
+  app.use('/uploads', express.static(uploadsPath));
 
   // Enable CORS
   const allowedOrigins = [

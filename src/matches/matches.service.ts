@@ -219,7 +219,10 @@ export class MatchesService {
       await this.revertStatisticsForMatch(result.match.id);
     }
 
-    // TODO: Notify admins of dispute
+    this.eventEmitter.emit(
+      'match.dispute.filed',
+      new MatchDisputeFiledEvent(dispute.id, result.match.id, userId, reason ?? ''),
+    );
 
     return dispute;
   }
@@ -283,6 +286,55 @@ export class MatchesService {
     });
 
     return matches;
+  }
+
+  /**
+   * Get current user's COMPLETED matches that need action (dashboard quick access).
+   * Three lists: (1) toSubmit = no result yet, user must submit; (2) pendingApproval = user submitted, awaiting opponent confirm; (3) toConfirm = opponent submitted, user must confirm.
+   */
+  async getMyPendingMatchActions(userId: string) {
+    const matches = await this.prisma.match.findMany({
+      where: {
+        OR: [{ player1Id: userId }, { player2Id: userId }],
+        status: MatchStatus.COMPLETED,
+        league: { status: MatchStatus.IN_PROGRESS },
+      },
+      include: {
+        player1: { include: { profile: { select: { displayName: true } } } },
+        player2: { include: { profile: { select: { displayName: true } } } },
+        result: true,
+        league: { select: { id: true, name: true } },
+      },
+      orderBy: { scheduledDate: 'asc' },
+    });
+
+    const toSubmit: { matchId: string; leagueId: string; leagueName: string; opponentName: string; scheduledDate: Date }[] = [];
+    const pendingApproval: { matchId: string; leagueId: string; leagueName: string; opponentName: string; scheduledDate: Date }[] = [];
+    const toConfirm: { matchId: string; resultId: string; leagueId: string; leagueName: string; opponentName: string; scheduledDate: Date; score: string }[] = [];
+
+    for (const m of matches) {
+      const opponent = m.player1Id === userId ? m.player2 : m.player1;
+      const opponentName = opponent.profile?.displayName ?? 'Opponent';
+      const leagueId = m.league.id;
+      const leagueName = m.league.name;
+      const scheduledDate = m.scheduledDate;
+
+      if (!m.result) {
+        toSubmit.push({ matchId: m.id, leagueId, leagueName, opponentName, scheduledDate });
+        continue;
+      }
+      if (m.result.status !== ResultStatus.PENDING) {
+        continue;
+      }
+      if (m.result.submittedBy === userId) {
+        pendingApproval.push({ matchId: m.id, leagueId, leagueName, opponentName, scheduledDate });
+      } else {
+        const score = `${m.result.player1Score}–${m.result.player2Score}`;
+        toConfirm.push({ matchId: m.id, resultId: m.result.id, leagueId, leagueName, opponentName, scheduledDate, score });
+      }
+    }
+
+    return { toSubmit, pendingApproval, toConfirm };
   }
 
   /**
@@ -402,6 +454,36 @@ export class MatchesService {
     });
 
     return matches;
+  }
+
+  /**
+   * Get all matches currently in progress (live). Admin only.
+   */
+  async getLiveMatches() {
+    const matches = await this.prisma.match.findMany({
+      where: { status: MatchStatus.IN_PROGRESS },
+      include: {
+        league: {
+          select: { id: true, name: true },
+        },
+        player1: {
+          include: { profile: { select: { displayName: true } } },
+        },
+        player2: {
+          include: { profile: { select: { displayName: true } } },
+        },
+      },
+      orderBy: { scheduledDate: 'asc' },
+    });
+
+    return matches.map((m) => ({
+      id: m.id,
+      leagueId: m.league.id,
+      leagueName: m.league.name,
+      player1Name: m.player1.profile?.displayName ?? 'Unknown',
+      player2Name: m.player2.profile?.displayName ?? 'Unknown',
+      scheduledDate: m.scheduledDate,
+    }));
   }
 
   private async updateStatistics(matchId: string, leagueId: string, seasonId: string) {

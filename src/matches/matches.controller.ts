@@ -109,11 +109,29 @@ export class MatchesController {
     return response(data, 'Dispute resolved successfully');
   }
 
+  @Get('me/pending-actions')
+  @ApiOperation({ summary: 'Get my pending match actions (submit result / confirm result)' })
+  @ApiResponse({ status: 200, description: 'Pending actions retrieved successfully' })
+  async getMyPendingMatchActions(@CurrentUser() user: any) {
+    const data = await this.matchesService.getMyPendingMatchActions(user.id);
+    return response(data, 'Pending match actions retrieved successfully');
+  }
+
   @Get('me')
   @ApiOperation({ summary: 'Get my matches' })
   @ApiResponse({ status: 200, description: 'Matches retrieved successfully' })
   async getMyMatches(@CurrentUser() user: any) {
     return this.matchesService.getMyMatches(user.id);
+  }
+
+  @Get('admin/live')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Get live matches (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Live matches retrieved successfully' })
+  async getLiveMatches() {
+    const data = await this.matchesService.getLiveMatches();
+    return response(data, 'Live matches retrieved successfully');
   }
 
   @Get('leagues/:leagueId')
