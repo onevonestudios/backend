@@ -276,6 +276,7 @@ export class LeaguesService {
               ? { id: reg.league.season.id, name: reg.league.season.name, startDate: reg.league.season.startDate }
               : null,
           },
+          registrationId: reg.id,
           registrationStatus: reg.status,
           payment: reg.payment ?? undefined,
           liveMatches: matchesWithOpponent(liveMatches),
@@ -821,6 +822,47 @@ export class LeaguesService {
       where: { id: registrationId },
       data: {
         status: RegistrationStatus.REJECTED,
+      },
+    });
+
+    return updated;
+  }
+
+  /**
+   * Withdraw (leave) a league registration. Caller must be the registrant.
+   * Allowed only when league status is REGISTRATION_OPEN so the user can leave before being locked in.
+   */
+  async withdrawRegistration(registrationId: string, userId: string) {
+    const registration = await this.prisma.leagueRegistration.findUnique({
+      where: { id: registrationId },
+      include: {
+        league: { select: { id: true, status: true } },
+      },
+    });
+
+    if (!registration) {
+      throw new NotFoundException('Registration not found');
+    }
+
+    if (registration.userId !== userId) {
+      throw new BadRequestException('You can only withdraw your own registration');
+    }
+
+    if (registration.status === RegistrationStatus.WITHDRAWN) {
+      return registration;
+    }
+
+    const league = registration.league as { id: string; status: LeagueStatus };
+    if (league.status !== LeagueStatus.REGISTRATION_OPEN) {
+      throw new BadRequestException(
+        'You can only leave a league while registration is still open. Once the league has closed registration or started, contact support.',
+      );
+    }
+
+    const updated = await this.prisma.leagueRegistration.update({
+      where: { id: registrationId },
+      data: {
+        status: RegistrationStatus.WITHDRAWN,
       },
     });
 

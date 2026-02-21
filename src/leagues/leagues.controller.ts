@@ -108,6 +108,16 @@ export class LeaguesController {
     });
   }
 
+  @Put('registrations/:id/withdraw')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Leave league (withdraw own registration). Allowed only while league registration is open.' })
+  @ApiResponse({ status: 200, description: 'Registration withdrawn' })
+  async withdrawRegistration(@Param('id') id: string, @CurrentUser() user: any) {
+    const result = await this.leaguesService.withdrawRegistration(id, user.id);
+    return response(result, 'Registration withdrawn');
+  }
+
   @Put('registrations/:id/approve')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)

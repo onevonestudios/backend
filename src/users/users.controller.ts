@@ -55,15 +55,20 @@ export class UsersController {
   async linkPlatform(
     @CurrentUser() user: any,
     @Body() linkPlatformDto: LinkPlatformDto,
-  ) {
-    return this.usersService.linkGamingPlatform(user.id, linkPlatformDto);
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.linkGamingPlatform(user.id, linkPlatformDto);
+    return response(result, 'Platform linked successfully');
   }
 
   @Delete('me/platforms/:linkId')
   @ApiOperation({ summary: 'Unlink gaming platform from user account' })
   @ApiResponse({ status: 200, description: 'Platform unlinked successfully' })
-  async unlinkPlatform(@CurrentUser() user: any, @Param('linkId') linkId: string) {
-    return this.usersService.unlinkGamingPlatform(user.id, linkId);
+  async unlinkPlatform(
+    @CurrentUser() user: any,
+    @Param('linkId') linkId: string,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.unlinkGamingPlatform(user.id, linkId);
+    return response(result, 'Platform unlinked successfully');
   }
 
   @Get(':id')
