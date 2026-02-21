@@ -19,6 +19,8 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
+import { response } from '../common/utils/response.util';
+import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
 
 @ApiTags('Skill Verification')
 @Controller('skill-verification')
@@ -51,19 +53,21 @@ export class SkillVerificationController {
     @CurrentUser() user: any,
     @Body() submitVerificationDto: SubmitVerificationDto,
     @UploadedFile() file: Express.Multer.File,
-  ) {
-    return this.skillVerificationService.submitVerification(
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.skillVerificationService.submitVerification(
       user.id,
       submitVerificationDto,
       file,
     );
+    return response(result, 'Verification submitted successfully');
   }
 
   @Get('me')
   @ApiOperation({ summary: 'Get my skill verifications' })
   @ApiResponse({ status: 200, description: 'Verifications retrieved successfully' })
-  async getMyVerifications(@CurrentUser() user: any) {
-    return this.skillVerificationService.getMyVerifications(user.id);
+  async getMyVerifications(@CurrentUser() user: any): Promise<ApiResponseInterface<any>> {
+    const result = await this.skillVerificationService.getMyVerifications(user.id);
+    return response(result, 'Verifications retrieved successfully');
   }
 
   @Get('pending')
@@ -71,15 +75,17 @@ export class SkillVerificationController {
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Get pending verifications (Admin only)' })
   @ApiResponse({ status: 200, description: 'Pending verifications retrieved successfully' })
-  async getPendingVerifications() {
-    return this.skillVerificationService.getPendingVerifications();
+  async getPendingVerifications(): Promise<ApiResponseInterface<any>> {
+    const result = await this.skillVerificationService.getPendingVerifications();
+    return response(result, 'Pending verifications retrieved successfully');
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get verification by ID' })
   @ApiResponse({ status: 200, description: 'Verification retrieved successfully' })
-  async getVerificationById(@Param('id') id: string) {
-    return this.skillVerificationService.getVerificationById(id);
+  async getVerificationById(@Param('id') id: string): Promise<ApiResponseInterface<any>> {
+    const result = await this.skillVerificationService.getVerificationById(id);
+    return response(result, 'Verification retrieved successfully');
   }
 
   @Put(':id/review')
@@ -91,12 +97,13 @@ export class SkillVerificationController {
     @Param('id') id: string,
     @CurrentUser() reviewer: any,
     @Body() reviewVerificationDto: ReviewVerificationDto,
-  ) {
-    return this.skillVerificationService.reviewVerification(
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.skillVerificationService.reviewVerification(
       id,
       reviewer.id,
       reviewVerificationDto,
     );
+    return response(result, 'Verification reviewed successfully');
   }
 }
 

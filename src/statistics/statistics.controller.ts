@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Param, Query, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { StatisticsService } from './statistics.service';
 import { StatisticsRecalculationService } from './statistics-recalculation.service';
@@ -7,6 +7,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
+import { response } from '../common/utils/response.util';
 
 @ApiTags('Statistics')
 @Controller('statistics')
@@ -15,6 +16,42 @@ export class StatisticsController {
     private readonly statisticsService: StatisticsService,
     private readonly recalculationService: StatisticsRecalculationService,
   ) {}
+
+  @Post('admin/seasons/:seasonId/recalculate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Recalculate statistics for a season (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Statistics recalculated successfully' })
+  async recalculateSeasonStatistics(@Param('seasonId') seasonId: string) {
+    await this.recalculationService.recalculateSeasonStatistics(seasonId);
+    return response({ seasonId }, 'Season statistics recalculated successfully');
+  }
+
+  @Post('admin/leagues/:leagueId/recalculate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Recalculate statistics for a league (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Statistics recalculated successfully' })
+  async recalculateLeagueStatistics(@Param('leagueId') leagueId: string) {
+    await this.recalculationService.recalculateLeagueStatistics(leagueId);
+    return response({ leagueId }, 'League statistics recalculated successfully');
+  }
+
+  @Post('admin/matches/:matchId/recalculate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Recalculate statistics for a match (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Statistics recalculated successfully' })
+  async recalculateMatchStatistics(@Param('matchId') matchId: string) {
+    await this.recalculationService.recalculateMatchStatistics(matchId);
+    return response({ matchId }, 'Match statistics recalculated successfully');
+  }
 
   @Get('leagues/:leagueId/standings')
   @ApiOperation({ summary: 'Get league standings' })
@@ -86,39 +123,6 @@ export class StatisticsController {
   @ApiResponse({ status: 200, description: 'Season statistics retrieved successfully' })
   async getSeasonStatistics(@Param('seasonId') seasonId: string) {
     return this.statisticsService.getSeasonStatistics(seasonId);
-  }
-
-  @Post('admin/seasons/:seasonId/recalculate')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
-  @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'Recalculate statistics for a season (Admin only)' })
-  @ApiResponse({ status: 200, description: 'Statistics recalculated successfully' })
-  async recalculateSeasonStatistics(@Param('seasonId') seasonId: string) {
-    await this.recalculationService.recalculateSeasonStatistics(seasonId);
-    return { message: 'Season statistics recalculated successfully', seasonId };
-  }
-
-  @Post('admin/leagues/:leagueId/recalculate')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
-  @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'Recalculate statistics for a league (Admin only)' })
-  @ApiResponse({ status: 200, description: 'Statistics recalculated successfully' })
-  async recalculateLeagueStatistics(@Param('leagueId') leagueId: string) {
-    await this.recalculationService.recalculateLeagueStatistics(leagueId);
-    return { message: 'League statistics recalculated successfully', leagueId };
-  }
-
-  @Post('admin/matches/:matchId/recalculate')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
-  @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'Recalculate statistics for a match (Admin only)' })
-  @ApiResponse({ status: 200, description: 'Statistics recalculated successfully' })
-  async recalculateMatchStatistics(@Param('matchId') matchId: string) {
-    await this.recalculationService.recalculateMatchStatistics(matchId);
-    return { message: 'Match statistics recalculated successfully', matchId };
   }
 }
 

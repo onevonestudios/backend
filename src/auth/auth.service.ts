@@ -131,6 +131,10 @@ export class AuthService {
       throw new UnauthorizedException('Please verify your email before logging in');
     }
 
+    if (user.disabledAt) {
+      throw new UnauthorizedException('Account is disabled');
+    }
+
     const tokens = await this.generateTokens(user.id, user.email || '');
 
     return {
@@ -262,6 +266,10 @@ export class AuthService {
 
       if (!user) {
         throw new UnauthorizedException('User not found');
+      }
+
+      if (user.disabledAt) {
+        throw new UnauthorizedException('Account is disabled');
       }
 
       const tokens = await this.generateTokens(user.id, user.email || '');

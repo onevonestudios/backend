@@ -32,6 +32,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('User not found');
     }
 
+    if (user.disabledAt) {
+      throw new UnauthorizedException('Account is disabled');
+    }
+
     this.logger.debug(`User validated successfully: ${user.email}`);
     return user;
   }

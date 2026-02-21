@@ -9,7 +9,7 @@ const tierFeeSchema = z.object({
 export const createSeasonSchema = z.object({
   name: z.string().min(1).max(100),
   year: z.number().int().min(2020).max(2100),
-  quarter: z.number().int().min(1).max(4),
+  quarter: z.number().int().min(1).max(6),
   startDate: z.string().datetime(),
   endDate: z.string().datetime(),
   tierEntryFees: z

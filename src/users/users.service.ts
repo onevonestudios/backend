@@ -1,11 +1,12 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
 import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
-import { User } from '@prisma/client';
+import { Prisma, User } from '@prisma/client';
 import { GameVersion } from '@prisma/client';
 import { VerificationStatus } from '@prisma/client';
+import { SeasonPeriodStatus, UserRole } from '@prisma/client';
 
 @Injectable()
 export class UsersService {
@@ -213,11 +214,44 @@ export class UsersService {
     return user;
   }
 
-  async getAllUsers(page: number = 1, limit: number = 20) {
+  async getAllUsers(
+    page: number = 1,
+    limit: number = 20,
+    filters?: { role?: string; skillTier?: string; search?: string },
+  ) {
     const skip = (page - 1) * limit;
+
+    const where: Prisma.UserWhereInput = {};
+    if (filters?.role) {
+      where.role = filters.role as 'USER' | 'ADMIN' | 'SUPER_ADMIN';
+    }
+    if (filters?.skillTier) {
+      where.skillVerifications = {
+        some: {
+          status: VerificationStatus.APPROVED,
+          skillTier: filters.skillTier as 'ELITE' | 'ADVANCED' | 'INTERMEDIATE' | 'BEGINNER',
+        },
+      };
+    }
+    if (filters?.search?.trim()) {
+      const term = filters.search.trim();
+      where.OR = [
+        { email: { contains: term, mode: 'insensitive' } },
+        { firstName: { contains: term, mode: 'insensitive' } },
+        { lastName: { contains: term, mode: 'insensitive' } },
+        { profile: { is: { displayName: { contains: term, mode: 'insensitive' } } } },
+      ];
+    }
+
+    const nextSeason = await this.prisma.season.findFirst({
+      where: { status: { in: [SeasonPeriodStatus.DRAFT, SeasonPeriodStatus.ACTIVE] } },
+      orderBy: { startDate: 'asc' },
+      select: { id: true, name: true },
+    });
 
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
+        where,
         skip,
         take: limit,
         include: {
@@ -227,18 +261,44 @@ export class UsersService {
             orderBy: { reviewedAt: 'desc' },
             take: 1,
           },
+          seasonEligibilities: nextSeason
+            ? { where: { forSeasonId: nextSeason.id } }
+            : false,
+          promotionHistory: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { type: true },
+          },
         },
         orderBy: {
           createdAt: 'desc',
         },
       }),
-      this.prisma.user.count(),
+      this.prisma.user.count({ where }),
     ]);
 
     const data = users.map((u) => {
-      const { skillVerifications, ...rest } = u;
+      const { skillVerifications, promotionHistory, ...rest } = u;
+      const seasonEligibilities = (u as { seasonEligibilities?: { skillTier: string; allowedTierTypes: string[] }[] })
+        .seasonEligibilities;
       const skillTier = skillVerifications[0]?.skillTier ?? null;
-      return { ...rest, skillTier };
+      const nextSeasonEligibility =
+        nextSeason && seasonEligibilities?.length
+          ? {
+              forSeasonId: nextSeason.id,
+              forSeasonName: nextSeason.name,
+              skillTier: seasonEligibilities[0].skillTier,
+              allowedTierTypes: seasonEligibilities[0].allowedTierTypes,
+            }
+          : null;
+      const lastPromotionRelegation =
+        promotionHistory?.length ? (promotionHistory[0] as { type: string }).type : null;
+      return {
+        ...rest,
+        skillTier,
+        nextSeasonEligibility,
+        lastPromotionRelegation,
+      };
     });
 
     return {
@@ -280,6 +340,49 @@ export class UsersService {
     });
 
     return this.getProfile(userId);
+  }
+
+  /**
+   * Set disabled state for one or more users. Admin cannot disable self or users with equal/higher role.
+   */
+  async setUsersDisabled(adminId: string, adminRole: UserRole, userIds: string[], disabled: boolean) {
+    const ROLE_ORDER: Record<UserRole, number> = {
+      [UserRole.USER]: 0,
+      [UserRole.ADMIN]: 1,
+      [UserRole.SUPER_ADMIN]: 2,
+    };
+
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, role: true, disabledAt: true },
+    });
+
+    const toUpdate: string[] = [];
+    for (const u of users) {
+      if (u.id === adminId) {
+        throw new ForbiddenException('You cannot disable your own account');
+      }
+      if (ROLE_ORDER[u.role] >= ROLE_ORDER[adminRole]) {
+        throw new ForbiddenException(`You cannot ${disabled ? 'disable' : 'enable'} a user with role ${u.role}`);
+      }
+      const isCurrentlyDisabled = !!u.disabledAt;
+      if (disabled && !isCurrentlyDisabled) {
+        toUpdate.push(u.id);
+      } else if (!disabled && isCurrentlyDisabled) {
+        toUpdate.push(u.id);
+      }
+    }
+
+    if (toUpdate.length === 0) {
+      return { updatedCount: 0 };
+    }
+
+    await this.prisma.user.updateMany({
+      where: { id: { in: toUpdate } },
+      data: { disabledAt: disabled ? new Date() : null },
+    });
+
+    return { updatedCount: toUpdate.length };
   }
 }
 

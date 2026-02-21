@@ -26,6 +26,10 @@ export class JwtRefreshStrategy extends PassportStrategy(Strategy, 'jwt-refresh'
       throw new UnauthorizedException('User not found');
     }
 
+    if (user.disabledAt) {
+      throw new UnauthorizedException('Account is disabled');
+    }
+
     return user;
   }
 }

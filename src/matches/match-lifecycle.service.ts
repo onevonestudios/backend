@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../database/prisma.service';
 import { MatchStatus } from '@prisma/client';
+import { CronSchedule } from '../common/constants/cron-schedule';
 
 /** Maximum fixture duration in minutes; after this, match is marked COMPLETED by cron. */
 const FIXTURE_DURATION_MINUTES = 8;
@@ -13,11 +14,11 @@ export class MatchLifecycleService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Every 5 minutes: move match status by time.
+   * Every minute: move match status by time.
    * - SCHEDULED → IN_PROGRESS when scheduledDate <= now
-   * - IN_PROGRESS → COMPLETED when scheduledDate + 20 min <= now
+   * - IN_PROGRESS → COMPLETED when scheduledDate + fixture duration <= now
    */
-  @Cron('* * * * *')
+  @Cron(CronSchedule.EVERY_MINUTE)
   async updateMatchStatusByTime() {
     const now = new Date();
     const windowEnd = new Date(now.getTime() - FIXTURE_DURATION_MINUTES * 60 * 1000);

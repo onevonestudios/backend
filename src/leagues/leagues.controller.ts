@@ -14,6 +14,7 @@ import { LeaguesService } from './leagues.service';
 import { CreateLeagueDto } from './dto/create-league.dto';
 import { UpdateLeagueDto } from './dto/update-league.dto';
 import { BulkUpdateStatusDto, bulkUpdateStatusSchema } from './dto/bulk-update-status.dto';
+import { bulkUpdateLeagueSchema } from './dto/bulk-update-league.dto';
 import { RegisterLeagueDto } from './dto/register-league.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -23,11 +24,15 @@ import { UserRole, LeagueStatus } from '@prisma/client';
 import { SkipThrottle } from '@nestjs/throttler';
 import { response } from '../common/utils/response.util';
 import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
+import { PaymentService } from '../payment/payment.service';
 
 @ApiTags('Leagues')
 @Controller('leagues')
 export class LeaguesController {
-  constructor(private readonly leaguesService: LeaguesService) {}
+  constructor(
+    private readonly leaguesService: LeaguesService,
+    private readonly paymentService: PaymentService,
+  ) {}
 
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -49,6 +54,7 @@ export class LeaguesController {
     @Query('gameVersion') gameVersion?: string,
     @Query('status') status?: string,
     @Query('seasonId') seasonId?: string,
+    @Query('allSeasons') allSeasons?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ): Promise<ApiResponseInterface<any>> {
@@ -58,6 +64,7 @@ export class LeaguesController {
       gameVersion,
       status,
       seasonId,
+      allSeasons === 'true' || allSeasons === '1',
       page ? parseInt(page, 10) : 1,
       limit ? parseInt(limit, 10) : 6,
     );
@@ -92,8 +99,23 @@ export class LeaguesController {
   async registerForLeague(
     @Param('id') leagueId: string,
     @CurrentUser() user: any,
+    @Body() body: RegisterLeagueDto | Record<string, unknown>,
   ) {
-    return this.leaguesService.registerForLeague(user.id, { leagueId });
+    const payWithWallet = (body as { payWithWallet?: boolean })?.payWithWallet;
+    return this.leaguesService.registerForLeague(user.id, {
+      leagueId,
+      payWithWallet,
+    });
+  }
+
+  @Put('registrations/:id/withdraw')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Leave league (withdraw own registration). Allowed only while league registration is open.' })
+  @ApiResponse({ status: 200, description: 'Registration withdrawn' })
+  async withdrawRegistration(@Param('id') id: string, @CurrentUser() user: any) {
+    const result = await this.leaguesService.withdrawRegistration(id, user.id);
+    return response(result, 'Registration withdrawn');
   }
 
   @Put('registrations/:id/approve')
@@ -114,6 +136,16 @@ export class LeaguesController {
   @ApiResponse({ status: 200, description: 'Registration rejected' })
   async rejectRegistration(@Param('id') id: string) {
     return this.leaguesService.rejectRegistration(id);
+  }
+
+  @Post('registrations/:id/confirm-payment')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Confirm payment from Stripe (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Payment confirmed from Stripe' })
+  async confirmRegistrationPayment(@Param('id') id: string) {
+    return this.paymentService.confirmPaymentForLeagueRegistration(id);
   }
 
   @Post(':id/registrations/approve-all')
@@ -157,6 +189,19 @@ export class LeaguesController {
   async bulkUpdateLeagueStatus(@Body() body: unknown): Promise<ApiResponseInterface<{ updatedCount: number; leagueIds: string[] }>> {
     const dto = bulkUpdateStatusSchema.parse(body) as BulkUpdateStatusDto;
     const result = await this.leaguesService.bulkUpdateLeagueStatus(dto.leagueIds, dto.status);
+    return response(result, `${result.updatedCount} league(s) updated`);
+  }
+
+  @Patch('bulk')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Bulk update league details – dates and/or status (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Leagues updated' })
+  async bulkUpdateLeagues(@Body() body: unknown): Promise<ApiResponseInterface<{ updatedCount: number; leagueIds: string[] }>> {
+    const dto = bulkUpdateLeagueSchema.parse(body);
+    const { leagueIds, ...updateFields } = dto;
+    const result = await this.leaguesService.bulkUpdateLeagues(leagueIds, updateFields);
     return response(result, `${result.updatedCount} league(s) updated`);
   }
 

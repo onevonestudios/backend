@@ -44,12 +44,16 @@ export const configSchema = z.object({
   AWS_SECRET_ACCESS_KEY: z.string().optional(),
   AWS_REGION: z.string().optional(),
   AWS_S3_BUCKET: z.string().optional(),
+  /** Public base URL for S3 objects (e.g. CloudFront or bucket URL). If set, returned URLs use this. */
+  AWS_S3_PUBLIC_BASE_URL: z.string().url().optional(),
 
-  // Cloudflare R2 Configuration
+  // Cloudflare R2 Configuration (S3-compatible API)
   CLOUDFLARE_R2_ACCOUNT_ID: z.string().optional(),
   CLOUDFLARE_R2_ACCESS_KEY_ID: z.string().optional(),
   CLOUDFLARE_R2_SECRET_ACCESS_KEY: z.string().optional(),
   CLOUDFLARE_R2_BUCKET: z.string().optional(),
+  /** Public base URL for R2 objects (e.g. R2 dev subdomain or custom domain). If set, returned URLs use this. */
+  CLOUDFLARE_R2_PUBLIC_BASE_URL: z.string().url().optional(),
 
   // File Upload
   MAX_FILE_SIZE: z.string().default('5242880'), // 5MB
@@ -77,6 +81,11 @@ export const configSchema = z.object({
   PSN_REDIRECT_URI: z.string().url().optional(),
   STEAM_API_KEY: z.string().optional(),
   STEAM_REDIRECT_URI: z.string().url().optional(),
+
+  // Stripe
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_PUBLISHABLE_KEY: z.string().optional(),
 });
 
 export type ConfigSchema = z.infer<typeof configSchema>;

@@ -14,6 +14,7 @@ import { UsersService } from './users.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
 import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
+import { BulkUserIdsDto } from './dto/bulk-user-ids.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -54,15 +55,20 @@ export class UsersController {
   async linkPlatform(
     @CurrentUser() user: any,
     @Body() linkPlatformDto: LinkPlatformDto,
-  ) {
-    return this.usersService.linkGamingPlatform(user.id, linkPlatformDto);
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.linkGamingPlatform(user.id, linkPlatformDto);
+    return response(result, 'Platform linked successfully');
   }
 
   @Delete('me/platforms/:linkId')
   @ApiOperation({ summary: 'Unlink gaming platform from user account' })
   @ApiResponse({ status: 200, description: 'Platform unlinked successfully' })
-  async unlinkPlatform(@CurrentUser() user: any, @Param('linkId') linkId: string) {
-    return this.usersService.unlinkGamingPlatform(user.id, linkId);
+  async unlinkPlatform(
+    @CurrentUser() user: any,
+    @Param('linkId') linkId: string,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.unlinkGamingPlatform(user.id, linkId);
+    return response(result, 'Platform unlinked successfully');
   }
 
   @Get(':id')
@@ -86,15 +92,48 @@ export class UsersController {
     return response(result, 'User skill tier set successfully');
   }
 
+  @Put('disable')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Disable user(s) (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Users disabled' })
+  async disableUsers(
+    @CurrentUser() admin: any,
+    @Body() dto: BulkUserIdsDto,
+  ): Promise<ApiResponseInterface<{ updatedCount: number }>> {
+    const result = await this.usersService.setUsersDisabled(admin.id, admin.role, dto.userIds, true);
+    return response(result, 'Users disabled');
+  }
+
+  @Put('enable')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Enable user(s) (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Users enabled' })
+  async enableUsers(
+    @CurrentUser() admin: any,
+    @Body() dto: BulkUserIdsDto,
+  ): Promise<ApiResponseInterface<{ updatedCount: number }>> {
+    const result = await this.usersService.setUsersDisabled(admin.id, admin.role, dto.userIds, false);
+    return response(result, 'Users enabled');
+  }
+
   @Get()
   @UseGuards(RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Get all users (Admin only)' })
   @ApiResponse({ status: 200, description: 'Users retrieved successfully' })
-  async getAllUsers(@Query('page') page?: string, @Query('limit') limit?: string) {
+  async getAllUsers(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('role') role?: string,
+    @Query('skillTier') skillTier?: string,
+    @Query('search') search?: string,
+  ) {
     return this.usersService.getAllUsers(
       page ? parseInt(page, 10) : 1,
       limit ? parseInt(limit, 10) : 20,
+      (role || skillTier || search) ? { role: role || undefined, skillTier: skillTier || undefined, search: search || undefined } : undefined,
     );
   }
 }

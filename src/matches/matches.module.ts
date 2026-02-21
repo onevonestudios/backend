@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { MatchesService } from './matches.service';
 import { MatchesController } from './matches.controller';
 import { MatchLifecycleService } from './match-lifecycle.service';
@@ -9,7 +8,6 @@ import { EmailModule } from '../common/email/email.module';
 
 @Module({
   imports: [
-    ScheduleModule.forRoot(),
     DatabaseModule,
     FileUploadModule,
     EmailModule,

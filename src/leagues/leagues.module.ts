@@ -4,9 +4,10 @@ import { LeaguesController } from './leagues.controller';
 import { LeagueLifecycleService } from './league-lifecycle.service';
 import { DatabaseModule } from '../database/database.module';
 import { SkillVerificationModule } from '../skill-verification/skill-verification.module';
+import { PaymentModule } from '../payment/payment.module';
 
 @Module({
-  imports: [DatabaseModule, SkillVerificationModule],
+  imports: [DatabaseModule, SkillVerificationModule, PaymentModule],
   controllers: [LeaguesController],
   providers: [LeaguesService, LeagueLifecycleService],
   exports: [LeaguesService],
