@@ -1,0 +1,91 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { ConfigService } from '../../config/config.service';
+import { NotificationsService } from '../../notifications/notifications.service';
+import {
+  MatchResultSubmittedEvent,
+  MatchResultConfirmedEvent,
+  MatchDisputeResolvedEvent,
+} from '../events';
+import { NotificationType } from '@prisma/client';
+
+@Injectable()
+export class NotificationListener {
+  private readonly logger = new Logger(NotificationListener.name);
+
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  @OnEvent('match.result.submitted')
+  async handleMatchResultSubmitted(event: MatchResultSubmittedEvent) {
+    try {
+      const { matchId, player1Id, player2Id, player1Score, player2Score } = event;
+      const opponentId = event.submittedBy === player1Id ? player2Id : player1Id;
+      const score = `${player1Score}-${player2Score}`;
+      const frontendUrl = this.configService.app?.frontendUrl ?? '';
+      const linkUrl = `${frontendUrl}/league/${event.leagueId}`;
+
+      await this.notificationsService.create({
+        userId: opponentId,
+        type: NotificationType.MATCH_RESULT_SUBMITTED,
+        title: 'Match result submitted',
+        body: `Your opponent reported the score ${score}. Please confirm or dispute.`,
+        linkUrl,
+        metadata: { matchId, score },
+      });
+    } catch (err: unknown) {
+      this.logger.error(
+        `Failed to create notification for match.result.submitted: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  @OnEvent('match.result.confirmed')
+  async handleMatchResultConfirmed(event: MatchResultConfirmedEvent) {
+    try {
+      const { matchId, player1Id, player2Id, confirmedBy } = event;
+      const recipientId = confirmedBy === player1Id ? player2Id : player1Id;
+      const frontendUrl = this.configService.app?.frontendUrl ?? '';
+      const linkUrl = `${frontendUrl}/league/${event.leagueId}`;
+
+      await this.notificationsService.create({
+        userId: recipientId,
+        type: NotificationType.MATCH_RESULT_CONFIRMED,
+        title: 'Match result confirmed',
+        body: 'Your opponent confirmed the match result. Standings have been updated.',
+        linkUrl,
+        metadata: { matchId },
+      });
+    } catch (err: unknown) {
+      this.logger.error(
+        `Failed to create notification for match.result.confirmed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  @OnEvent('match.dispute.resolved')
+  async handleMatchDisputeResolved(event: MatchDisputeResolvedEvent) {
+    try {
+      const frontendUrl = this.configService.app?.frontendUrl ?? '';
+      const linkUrl = `${frontendUrl}/league/${event.leagueId}`;
+
+      await this.notificationsService.create({
+        userId: event.filedBy,
+        type: NotificationType.DISPUTE_RESOLVED,
+        title: event.status === 'RESOLVED' ? 'Dispute resolved' : 'Dispute dismissed',
+        body:
+          event.status === 'RESOLVED'
+            ? 'An admin has resolved your match dispute. The result may have been updated.'
+            : 'An admin has dismissed your match dispute.',
+        linkUrl,
+        metadata: { disputeId: event.disputeId, matchId: event.matchId },
+      });
+    } catch (err: unknown) {
+      this.logger.error(
+        `Failed to create notification for match.dispute.resolved: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+}

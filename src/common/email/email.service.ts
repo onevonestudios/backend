@@ -127,7 +127,7 @@ export class EmailService {
   async sendPromotionRelegationNotification(email: string, type: 'promotion' | 'relegation', leagueName: string): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const subject = type === 'promotion' ? 'Promotion' : 'Relegation';
-    
+
     const html = this.templateService.renderTemplate('promotion-relegation', {
       title: `${subject} Notice`,
       type,
@@ -136,5 +136,27 @@ export class EmailService {
     });
 
     await this.sendEmail(email, `${subject} Notice`, html);
+  }
+
+  async sendMatchReminderEmail(
+    email: string,
+    options: {
+      leagueName: string;
+      opponentName: string;
+      scheduledAt: string;
+      leagueUrl: string;
+      isOneHour: boolean;
+    },
+  ): Promise<void> {
+    const subject = options.isOneHour
+      ? 'Match in 1 hour – oneVone Play'
+      : 'Match in 24 hours – oneVone Play';
+
+    const html = this.templateService.renderTemplate('match-reminder', {
+      title: subject,
+      ...options,
+    });
+
+    await this.sendEmail(email, subject, html);
   }
 }

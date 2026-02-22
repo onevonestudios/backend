@@ -1,0 +1,14 @@
+<h1>MATCH <span class="gradient-text">REMINDER</span></h1>
+<p>Your league match is coming up {{#if isOneHour}}<strong>in 1 hour</strong>{{else}}<strong>in 24 hours</strong>{{/if}}.</p>
+
+<div class="status-card" style="text-align: center;">
+  <p style="font-size: 14px; color: #94a3b8; margin-bottom: 5px;">{{leagueName}}</p>
+  <p style="font-size: 18px; font-weight: 600;">vs {{opponentName}}</p>
+  <p style="font-size: 14px; color: #94a3b8; margin-top: 8px;">{{scheduledAt}}</p>
+</div>
+
+<p>Be ready to play and submit your result after the match.</p>
+
+<div style="text-align: center;">
+  <a href="{{leagueUrl}}" class="btn">VIEW LEAGUE</a>
+</div>

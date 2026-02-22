@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
 import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
@@ -7,10 +8,14 @@ import { Prisma, User } from '@prisma/client';
 import { GameVersion } from '@prisma/client';
 import { VerificationStatus } from '@prisma/client';
 import { SeasonPeriodStatus, UserRole } from '@prisma/client';
+import { AuditAction } from '@prisma/client';
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) { }
+  constructor(
+    private prisma: PrismaService,
+    private audit: AuditService,
+  ) {}
 
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -339,6 +344,14 @@ export class UsersService {
       },
     });
 
+    await this.audit.log({
+      actorId: adminId,
+      action: AuditAction.USER_SKILL_TIER_SET,
+      entityType: 'User',
+      entityId: userId,
+      details: { skillTier: dto.skillTier, gameVersion },
+    });
+
     return this.getProfile(userId);
   }
 
@@ -381,6 +394,16 @@ export class UsersService {
       where: { id: { in: toUpdate } },
       data: { disabledAt: disabled ? new Date() : null },
     });
+
+    for (const userId of toUpdate) {
+      await this.audit.log({
+        actorId: adminId,
+        action: disabled ? AuditAction.USER_DISABLED : AuditAction.USER_ENABLED,
+        entityType: 'User',
+        entityId: userId,
+        details: { userId },
+      });
+    }
 
     return { updatedCount: toUpdate.length };
   }

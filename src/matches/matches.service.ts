@@ -16,7 +16,10 @@ import {
   MatchResultSubmittedEvent,
   MatchResultConfirmedEvent,
   MatchDisputeFiledEvent,
+  MatchDisputeResolvedEvent,
 } from '../common/events';
+import { AuditService } from '../audit/audit.service';
+import { AuditAction } from '@prisma/client';
 
 @Injectable()
 export class MatchesService {
@@ -24,6 +27,7 @@ export class MatchesService {
     private prisma: PrismaService,
     private fileUploadService: FileUploadService,
     private eventEmitter: EventEmitter2,
+    private audit: AuditService,
   ) {}
 
   async submitResult(userId: string, submitResultDto: SubmitResultDto, file?: Express.Multer.File) {
@@ -98,6 +102,20 @@ export class MatchesService {
       });
     }
 
+    this.eventEmitter.emit(
+      'match.result.submitted',
+      new MatchResultSubmittedEvent(
+        matchId,
+        result.id,
+        match.leagueId,
+        match.player1Id,
+        match.player2Id,
+        player1Score,
+        player2Score,
+        userId,
+      ),
+    );
+
     return result;
   }
 
@@ -146,6 +164,7 @@ export class MatchesService {
         result.match.player2Id,
         updatedResult.player1Score,
         updatedResult.player2Score,
+        userId,
       ),
     );
 
@@ -421,6 +440,28 @@ export class MatchesService {
     if (status === DisputeStatus.RESOLVED && dispute.matchResult?.match) {
       await this.revertStatisticsForMatch(dispute.matchResult.match.id);
     }
+
+    const leagueId = dispute.matchResult?.match?.leagueId;
+    if (leagueId) {
+      this.eventEmitter.emit(
+        'match.dispute.resolved',
+        new MatchDisputeResolvedEvent(
+          disputeId,
+          dispute.filedBy,
+          data.status,
+          dispute.matchResult!.matchId,
+          leagueId,
+        ),
+      );
+    }
+
+    await this.audit.log({
+      actorId: resolvedBy,
+      action: status === DisputeStatus.RESOLVED ? AuditAction.DISPUTE_RESOLVED : AuditAction.DISPUTE_DISMISSED,
+      entityType: 'MatchDispute',
+      entityId: disputeId,
+      details: { matchId: dispute.matchResult!.matchId, status: data.status, resolutionNotes: data.resolutionNotes },
+    });
 
     return this.prisma.matchDispute.findUnique({
       where: { id: disputeId },
@@ -745,6 +786,7 @@ export class MatchesService {
           result.match.player2Id,
           result.player1Score,
           result.player2Score,
+          result.submittedBy,
         ),
       );
     }

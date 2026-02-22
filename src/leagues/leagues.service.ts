@@ -358,6 +358,47 @@ export class LeaguesService {
     return result;
   }
 
+  /** Get my matches for calendar export (iCal). Returns list of { id, scheduledDate, leagueName, opponentName }. */
+  async getMyMatchesForCalendar(userId: string) {
+    const registrations = await this.prisma.leagueRegistration.findMany({
+      where: { userId, status: RegistrationStatus.APPROVED },
+      select: { leagueId: true },
+    });
+    const leagueIds = registrations.map((r) => r.leagueId);
+    if (leagueIds.length === 0) {
+      return [];
+    }
+
+    const now = new Date();
+    const pastCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+    const matches = await this.prisma.match.findMany({
+      where: {
+        leagueId: { in: leagueIds },
+        OR: [{ player1Id: userId }, { player2Id: userId }],
+        scheduledDate: { gte: pastCutoff },
+        status: { in: [MatchStatus.SCHEDULED, MatchStatus.IN_PROGRESS, MatchStatus.COMPLETED] },
+      },
+      include: {
+        league: { select: { name: true } },
+        player1: { include: { profile: true } },
+        player2: { include: { profile: true } },
+      },
+      orderBy: { scheduledDate: 'asc' },
+    });
+
+    return matches.map((m) => {
+      const opponent = m.player1Id === userId ? m.player2 : m.player1;
+      const opponentName = opponent?.profile?.displayName ?? opponent?.email ?? 'Opponent';
+      return {
+        id: m.id,
+        scheduledDate: m.scheduledDate,
+        leagueName: m.league.name,
+        opponentName,
+      };
+    });
+  }
+
   async getLeagueById(leagueId: string) {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
