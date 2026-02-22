@@ -24,43 +24,60 @@ export class AdminAnalyticsController {
   @ApiOperation({ summary: 'Payment overview for dashboard (Admin only)' })
   @ApiResponse({ status: 200, description: 'Overview stats' })
   async getOverview(@Query('seasonId') seasonId?: string) {
-    const [totalRevenueResult, paidCount] = await Promise.all([
-      this.prisma.payment.aggregate({
-        where: { status: PaymentStatus.SUCCEEDED },
-        _sum: { amountCents: true },
-      }),
-      this.prisma.payment.count({
-        where: { status: PaymentStatus.SUCCEEDED },
-      }),
-    ]);
+    const sid = seasonId?.trim();
+    const activeSeason = sid
+      ? null
+      : await this.prisma.season.findFirst({
+          where: { status: 'ACTIVE' },
+          orderBy: [{ year: 'desc' }, { quarter: 'desc' }],
+          select: { id: true },
+        });
+    const effectiveSeasonId = sid ?? activeSeason?.id;
+
+    const leagueWhereSeason =
+      effectiveSeasonId
+        ? {
+            OR: [
+              { seasonId: effectiveSeasonId },
+              { seasonTier: { seasonId: effectiveSeasonId } },
+            ],
+          }
+        : undefined;
+
+    const [totalRevenueResult, revenueThisSeasonResult, totalRegistrationCount] =
+      await Promise.all([
+        this.prisma.payment.aggregate({
+          where: { status: PaymentStatus.SUCCEEDED },
+          _sum: { amountCents: true },
+        }),
+        leagueWhereSeason
+          ? this.prisma.payment.aggregate({
+              where: {
+                status: PaymentStatus.SUCCEEDED,
+                leagueRegistration: { league: leagueWhereSeason },
+              },
+              _sum: { amountCents: true },
+            })
+          : Promise.resolve({ _sum: { amountCents: 0 } }),
+        leagueWhereSeason
+          ? this.prisma.leagueRegistration.count({
+              where: {
+                status: 'APPROVED',
+                league: leagueWhereSeason,
+              },
+            })
+          : Promise.resolve(0),
+      ]);
 
     const totalRevenueCents = totalRevenueResult._sum.amountCents ?? 0;
-
-    let revenueThisSeasonCents = 0;
-    if (seasonId?.trim()) {
-      const sid = seasonId.trim();
-      const seasonRevenue = await this.prisma.payment.aggregate({
-        where: {
-          status: PaymentStatus.SUCCEEDED,
-          leagueRegistration: {
-            league: {
-              OR: [
-                { seasonId: sid },
-                { seasonTier: { seasonId: sid } },
-              ],
-            },
-          },
-        },
-        _sum: { amountCents: true },
-      });
-      revenueThisSeasonCents = seasonRevenue._sum.amountCents ?? 0;
-    }
+    const revenueThisSeasonCents =
+      revenueThisSeasonResult._sum.amountCents ?? 0;
 
     return response(
       {
         totalRevenueCents,
         revenueThisSeasonCents,
-        paidRegistrationCount: paidCount,
+        totalRegistrationCount,
       },
       'Overview retrieved',
     );
