@@ -19,6 +19,8 @@ import {
 } from '@prisma/client';
 import { WalletService } from '../payment/wallet.service';
 import { PaymentService } from '../payment/payment.service';
+import { AuditService } from '../audit/audit.service';
+import { AuditAction } from '@prisma/client';
 
 function tierTypeFromDivisionName(divisionName: string | undefined): TierType | null {
   if (!divisionName) return null;
@@ -38,6 +40,7 @@ export class LeaguesService {
     private skillVerificationService: SkillVerificationService,
     private walletService: WalletService,
     private paymentService: PaymentService,
+    private audit: AuditService,
   ) {}
 
   private static startOfDay(d: Date): Date {
@@ -1152,7 +1155,7 @@ export class LeaguesService {
     return this.generateFixtures(leagueId);
   }
 
-  async updateLeagueStatus(leagueId: string, status: LeagueStatus) {
+  async updateLeagueStatus(leagueId: string, status: LeagueStatus, actorId?: string) {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
       include: {
@@ -1217,13 +1220,23 @@ export class LeaguesService {
       });
     }
 
+    if (actorId) {
+      await this.audit.log({
+        actorId,
+        action: AuditAction.LEAGUE_STATUS_CHANGED,
+        entityType: 'League',
+        entityId: leagueId,
+        details: { leagueName: league.name, previousStatus: league.status, newStatus: status },
+      });
+    }
+
     return updated;
   }
 
   /**
    * Update status for multiple leagues in a single transaction (bulk action for admin).
    */
-  async bulkUpdateLeagueStatus(leagueIds: string[], status: LeagueStatus) {
+  async bulkUpdateLeagueStatus(leagueIds: string[], status: LeagueStatus, actorId?: string) {
     return this.prisma.$transaction(async (tx) => {
       const results: { id: string; updated: boolean }[] = [];
       for (const leagueId of leagueIds) {
@@ -1290,6 +1303,15 @@ export class LeaguesService {
         }
         results.push({ id: leagueId, updated: true });
       }
+      if (actorId && results.length > 0) {
+        await this.audit.log({
+          actorId,
+          action: AuditAction.LEAGUE_BULK_STATUS,
+          entityType: 'League',
+          entityId: results[0].id,
+          details: { leagueIds: results.map((r) => r.id), count: results.length, status },
+        });
+      }
       return { updatedCount: results.length, leagueIds: results.map((r) => r.id) };
     });
   }
@@ -1306,6 +1328,7 @@ export class LeaguesService {
       registrationStartDate?: string | null;
       registrationEndDate?: string | null;
     },
+    actorId?: string,
   ): Promise<{ updatedCount: number; leagueIds: string[] }> {
     const updateDto: UpdateLeagueDto = {};
     if (dto.status !== undefined) {
@@ -1319,16 +1342,25 @@ export class LeaguesService {
     const updated: string[] = [];
     for (const id of leagueIds) {
       try {
-        await this.updateLeague(id, updateDto);
+        await this.updateLeague(id, updateDto, undefined);
         updated.push(id);
       } catch {
         // Skip leagues that can't be updated (e.g. completed/cancelled or not found)
       }
     }
+    if (actorId && updated.length > 0) {
+      await this.audit.log({
+        actorId,
+        action: AuditAction.LEAGUE_BULK_UPDATE,
+        entityType: 'League',
+        entityId: updated[0],
+        details: { leagueIds: updated, count: updated.length, updatedFields: Object.keys(dto) },
+      });
+    }
     return { updatedCount: updated.length, leagueIds: updated };
   }
 
-  async updateLeague(leagueId: string, updateLeagueDto: UpdateLeagueDto) {
+  async updateLeague(leagueId: string, updateLeagueDto: UpdateLeagueDto, actorId?: string) {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },
     });
@@ -1402,6 +1434,20 @@ export class LeaguesService {
       where: { id: leagueId },
       data: data as any,
     });
+
+    if (actorId && updateLeagueDto.status !== undefined) {
+      await this.audit.log({
+        actorId,
+        action: AuditAction.LEAGUE_STATUS_CHANGED,
+        entityType: 'League',
+        entityId: leagueId,
+        details: {
+          leagueName: league.name,
+          previousStatus: league.status,
+          newStatus: updateLeagueDto.status,
+        },
+      });
+    }
 
     if (data.status === LeagueStatus.CANCELLED) {
       await this.prisma.match.updateMany({

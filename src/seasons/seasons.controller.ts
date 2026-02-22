@@ -16,6 +16,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { UserRole } from '@prisma/client';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { response } from '../common/utils/response.util';
 import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
 import { createSeasonSchema } from './dto/create-season.dto';
@@ -36,9 +37,12 @@ export class SeasonsController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Create a new season with tiers and division leagues (Admin only)' })
   @ApiResponse({ status: 201, description: 'Season created with all leagues in DRAFT' })
-  async create(@Body() body: unknown): Promise<ApiResponseInterface<any>> {
+  async create(
+    @Body() body: unknown,
+    @CurrentUser() user: { id: string },
+  ): Promise<ApiResponseInterface<any>> {
     const dto = createSeasonSchema.parse(body) as CreateSeasonDto;
-    const season = await this.seasonsService.create(dto);
+    const season = await this.seasonsService.create(dto, user.id);
     return response(season, 'Season created successfully');
   }
 
@@ -105,9 +109,10 @@ export class SeasonsController {
   async update(
     @Param('id') id: string,
     @Body() body: unknown,
+    @CurrentUser() user: { id: string },
   ): Promise<ApiResponseInterface<{ id: string; name: string; status: SeasonPeriodStatus }>> {
     const dto = updateSeasonSchema.parse(body) as UpdateSeasonDto;
-    const data = await this.seasonsService.update(id, dto);
+    const data = await this.seasonsService.update(id, dto, user.id);
     return response(data, 'Season updated successfully');
   }
 
@@ -117,8 +122,11 @@ export class SeasonsController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Delete a season and all associated data (Admin only)' })
   @ApiResponse({ status: 200, description: 'Season deleted successfully' })
-  async delete(@Param('id') id: string): Promise<ApiResponseInterface<any>> {
-    const data = await this.seasonsService.delete(id);
+  async delete(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+  ): Promise<ApiResponseInterface<any>> {
+    const data = await this.seasonsService.delete(id, user.id);
     return response(data, 'Season deleted successfully');
   }
 }

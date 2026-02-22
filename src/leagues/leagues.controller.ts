@@ -221,9 +221,12 @@ export class LeaguesController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Bulk update league status (Admin only)' })
   @ApiResponse({ status: 200, description: 'League statuses updated' })
-  async bulkUpdateLeagueStatus(@Body() body: unknown): Promise<ApiResponseInterface<{ updatedCount: number; leagueIds: string[] }>> {
+  async bulkUpdateLeagueStatus(
+    @Body() body: unknown,
+    @CurrentUser() user: { id: string },
+  ): Promise<ApiResponseInterface<{ updatedCount: number; leagueIds: string[] }>> {
     const dto = bulkUpdateStatusSchema.parse(body) as BulkUpdateStatusDto;
-    const result = await this.leaguesService.bulkUpdateLeagueStatus(dto.leagueIds, dto.status);
+    const result = await this.leaguesService.bulkUpdateLeagueStatus(dto.leagueIds, dto.status, user.id);
     return response(result, `${result.updatedCount} league(s) updated`);
   }
 
@@ -233,10 +236,13 @@ export class LeaguesController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Bulk update league details – dates and/or status (Admin only)' })
   @ApiResponse({ status: 200, description: 'Leagues updated' })
-  async bulkUpdateLeagues(@Body() body: unknown): Promise<ApiResponseInterface<{ updatedCount: number; leagueIds: string[] }>> {
+  async bulkUpdateLeagues(
+    @Body() body: unknown,
+    @CurrentUser() user: { id: string },
+  ): Promise<ApiResponseInterface<{ updatedCount: number; leagueIds: string[] }>> {
     const dto = bulkUpdateLeagueSchema.parse(body);
     const { leagueIds, ...updateFields } = dto;
-    const result = await this.leaguesService.bulkUpdateLeagues(leagueIds, updateFields);
+    const result = await this.leaguesService.bulkUpdateLeagues(leagueIds, updateFields, user.id);
     return response(result, `${result.updatedCount} league(s) updated`);
   }
 
@@ -249,8 +255,9 @@ export class LeaguesController {
   async updateLeagueStatus(
     @Param('id') id: string,
     @Body('status') status: LeagueStatus,
+    @CurrentUser() user: { id: string },
   ) {
-    return this.leaguesService.updateLeagueStatus(id, status);
+    return this.leaguesService.updateLeagueStatus(id, status, user.id);
   }
 
   @Patch(':id')
@@ -262,8 +269,9 @@ export class LeaguesController {
   async updateLeague(
     @Param('id') id: string,
     @Body() updateLeagueDto: UpdateLeagueDto,
+    @CurrentUser() user: { id: string },
   ): Promise<ApiResponseInterface<any>> {
-    const result = await this.leaguesService.updateLeague(id, updateLeagueDto);
+    const result = await this.leaguesService.updateLeague(id, updateLeagueDto, user.id);
     return response(result, 'League updated successfully');
   }
 }

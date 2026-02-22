@@ -178,7 +178,8 @@ model User {
   reviewedVerifications SkillVerification[]  @relation("ReviewedBy")
   wallet                UserWallet?
   walletTransactions    WalletTransaction[]
-  announcementsCreated  Announcement[]      @relation("AnnouncementCreator")
+  announcementsCreated   Announcement[]           @relation("AnnouncementCreator")
+  announcementDismissals AnnouncementDismissal[]
   notifications         Notification[]
   auditLogs             AuditLog[]
 
@@ -661,13 +662,29 @@ model Announcement {
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 
-  league   League? @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  creator  User?   @relation("AnnouncementCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  league     League?                 @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  creator    User?                   @relation("AnnouncementCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  dismissals AnnouncementDismissal[]
 
   @@index([scope])
   @@index([leagueId])
   @@index([createdAt])
   @@map("announcements")
+}
+
+model AnnouncementDismissal {
+  id             String   @id @default(cuid())
+  userId         String
+  announcementId String
+  createdAt      DateTime @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, announcementId])
+  @@index([userId])
+  @@index([announcementId])
+  @@map("announcement_dismissals")
 }
 
 // Track match reminder emails sent to avoid duplicates
@@ -736,6 +753,7 @@ enum AuditAction {
   SEASON_UPDATED
   SEASON_DELETED
   ANNOUNCEMENT_CREATED
+  ANNOUNCEMENT_UPDATED
   ANNOUNCEMENT_DELETED
 }
 
