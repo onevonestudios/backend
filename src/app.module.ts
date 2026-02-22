@@ -14,6 +14,9 @@ import { MatchesModule } from './matches/matches.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { PromotionRelegationModule } from './promotion-relegation/promotion-relegation.module';
 import { PaymentModule } from './payment/payment.module';
+import { AnnouncementsModule } from './announcements/announcements.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { AuditModule } from './audit/audit.module';
 import { FileUploadModule } from './common/file-upload/file-upload.module';
 import { EmailModule } from './common/email/email.module';
 import { ListenersModule } from './common/listeners/listeners.module';
@@ -36,6 +39,9 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     StatisticsModule,
     PromotionRelegationModule,
     PaymentModule,
+    AnnouncementsModule,
+    NotificationsModule,
+    AuditModule,
     FileUploadModule,
     EmailModule,
   ],

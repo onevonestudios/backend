@@ -1,0 +1,130 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service';
+import { ConfigService } from '../config/config.service';
+import { EmailService } from '../common/email/email.service';
+import { Cron } from '@nestjs/schedule';
+import { CronSchedule } from '../common/constants/cron-schedule';
+import { MatchStatus } from '@prisma/client';
+import { MatchReminderType } from '@prisma/client';
+
+const TWENTY_FOUR_HOUR_MS = 24 * 60 * 60 * 1000;
+const ONE_HOUR_MS = 60 * 60 * 1000;
+const WINDOW_MINUTES = 15;
+
+@Injectable()
+export class MatchReminderService {
+  private readonly logger = new Logger(MatchReminderService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
+  ) {}
+
+  @Cron(CronSchedule.EVERY_15_MINUTES)
+  async sendScheduledReminders() {
+    const now = new Date();
+    const windowMs = WINDOW_MINUTES * 60 * 1000;
+
+    // 24h reminder: scheduledDate in [now+24h - window/2, now+24h + window/2]
+    const twentyFourStart = new Date(now.getTime() + TWENTY_FOUR_HOUR_MS - windowMs / 2);
+    const twentyFourEnd = new Date(now.getTime() + TWENTY_FOUR_HOUR_MS + windowMs / 2);
+
+    // 1h reminder: scheduledDate in [now+1h - window/2, now+1h + window/2]
+    const oneHourStart = new Date(now.getTime() + ONE_HOUR_MS - windowMs / 2);
+    const oneHourEnd = new Date(now.getTime() + ONE_HOUR_MS + windowMs / 2);
+
+    const frontendUrl = this.configService.app.frontendUrl;
+
+    await this.sendRemindersInWindow(
+      twentyFourStart,
+      twentyFourEnd,
+      MatchReminderType.TWENTY_FOUR_HOUR,
+      false,
+      frontendUrl,
+    );
+    await this.sendRemindersInWindow(
+      oneHourStart,
+      oneHourEnd,
+      MatchReminderType.ONE_HOUR,
+      true,
+      frontendUrl,
+    );
+  }
+
+  private async sendRemindersInWindow(
+    windowStart: Date,
+    windowEnd: Date,
+    type: MatchReminderType,
+    isOneHour: boolean,
+    frontendUrl: string,
+  ) {
+    const matches = await this.prisma.match.findMany({
+      where: {
+        status: MatchStatus.SCHEDULED,
+        scheduledDate: { gte: windowStart, lte: windowEnd },
+        reminderSent: {
+          none: { type },
+        },
+      },
+      include: {
+        player1: { include: { profile: true } },
+        player2: { include: { profile: true } },
+        league: true,
+      },
+    });
+
+    for (const match of matches) {
+      try {
+        const scheduledAt = match.scheduledDate.toLocaleString('en-GB', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        });
+        const leagueUrl = `${frontendUrl}/league/${match.leagueId}`;
+        const leagueName = match.league.name;
+
+        const opponentName1 = match.player2.profile?.displayName ?? match.player2.email ?? 'Opponent';
+        const opponentName2 = match.player1.profile?.displayName ?? match.player1.email ?? 'Opponent';
+
+        if (match.player1.email) {
+          await this.emailService.sendMatchReminderEmail(match.player1.email, {
+            leagueName,
+            opponentName: opponentName1,
+            scheduledAt,
+            leagueUrl,
+            isOneHour,
+          });
+        }
+        if (match.player2.email) {
+          await this.emailService.sendMatchReminderEmail(match.player2.email, {
+            leagueName,
+            opponentName: opponentName2,
+            scheduledAt,
+            leagueUrl,
+            isOneHour,
+          });
+        }
+
+        await this.prisma.matchReminderSent.createMany({
+          data: [
+            { matchId: match.id, type },
+          ],
+          skipDuplicates: true,
+        });
+
+        this.logger.log(
+          `Match reminder (${isOneHour ? '1h' : '24h'}) sent for match ${match.id}`,
+        );
+      } catch (err: unknown) {
+        this.logger.error(
+          `Failed to send match reminder for match ${match.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  }
+}

@@ -178,6 +178,9 @@ model User {
   reviewedVerifications SkillVerification[]  @relation("ReviewedBy")
   wallet                UserWallet?
   walletTransactions    WalletTransaction[]
+  announcementsCreated  Announcement[]      @relation("AnnouncementCreator")
+  notifications         Notification[]
+  auditLogs             AuditLog[]
 
   @@index([email])
   @@index([emailVerified])
@@ -370,6 +373,7 @@ model League {
   playerStatistics      PlayerStatistics[]
   promotionHistoryFrom  PromotionHistory[]   @relation("FromLeague")
   promotionHistoryTo    PromotionHistory[]   @relation("ToLeague")
+  announcements        Announcement[]
 
   @@index([divisionId])
   @@index([seasonTierId])
@@ -491,6 +495,7 @@ model Match {
   player2      User           @relation("Player2Matches", fields: [player2Id], references: [id])
   result       MatchResult?
   matchHistory MatchHistory[]
+  reminderSent MatchReminderSent[]
 
   @@index([leagueId])
   @@index([seasonId])
@@ -636,4 +641,117 @@ model SeasonEligibility {
   @@index([userId])
   @@index([forSeasonId])
   @@map("season_eligibilities")
+}
+
+// Announcements: global or per-league; shown on dashboard and league page
+enum AnnouncementScope {
+  GLOBAL
+  LEAGUE
+}
+
+model Announcement {
+  id          String             @id @default(cuid())
+  title       String
+  body        String             @db.Text
+  scope       AnnouncementScope  @default(GLOBAL)
+  leagueId    String?
+  createdById String?
+  pinned      Boolean            @default(false)
+  activeUntil DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  league   League? @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  creator  User?   @relation("AnnouncementCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([scope])
+  @@index([leagueId])
+  @@index([createdAt])
+  @@map("announcements")
+}
+
+// Track match reminder emails sent to avoid duplicates
+enum MatchReminderType {
+  TWENTY_FOUR_HOUR
+  ONE_HOUR
+}
+
+model MatchReminderSent {
+  id        String            @id @default(cuid())
+  matchId   String
+  type      MatchReminderType
+  sentAt    DateTime          @default(now())
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, type])
+  @@index([matchId])
+  @@map("match_reminder_sent")
+}
+
+// In-app notifications (bell icon)
+enum NotificationType {
+  MATCH_RESULT_CONFIRMED
+  MATCH_RESULT_SUBMITTED
+  DISPUTE_RESOLVED
+  DISPUTE_FILED
+  LEAGUE_STARTING
+  MATCH_REMINDER_1H
+  MATCH_REMINDER_24H
+  ANNOUNCEMENT
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String?          @db.Text
+  readAt    DateTime?
+  linkUrl   String?
+  metadata  Json?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([readAt])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// Admin audit log
+enum AuditAction {
+  USER_DISABLED
+  USER_ENABLED
+  USER_SKILL_TIER_SET
+  LEAGUE_STATUS_CHANGED
+  LEAGUE_BULK_STATUS
+  LEAGUE_BULK_UPDATE
+  DISPUTE_RESOLVED
+  DISPUTE_DISMISSED
+  SKILL_VERIFICATION_APPROVED
+  SKILL_VERIFICATION_REJECTED
+  SEASON_CREATED
+  SEASON_UPDATED
+  SEASON_DELETED
+  ANNOUNCEMENT_CREATED
+  ANNOUNCEMENT_DELETED
+}
+
+model AuditLog {
+  id         String     @id @default(cuid())
+  actorId    String
+  action     AuditAction
+  entityType String?
+  entityId   String?
+  details    Json?
+  createdAt  DateTime   @default(now())
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([actorId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
 }
