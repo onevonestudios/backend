@@ -14,7 +14,9 @@ import { LoginDto } from './dto/login.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
-import { randomBytes } from 'crypto';
+// DTOs
+import { CompleteSetupDto } from './dto/complete-setup.dto';
+import { randomBytes, createHash } from 'crypto';
 import {
   UserCreatedEvent,
   PasswordResetRequestedEvent,
@@ -358,6 +360,51 @@ export class AuthService {
 
     // Password reset successfully - no data to return
     return null;
+  }
+
+  /**
+   * Complete account setup for invited admins
+   */
+  async completeSetup(dto: CompleteSetupDto) {
+    const hashedToken = createHash('sha256').update(dto.token).digest('hex');
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        passwordResetToken: hashedToken,
+        passwordResetExpires: { gt: new Date() },
+      },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Invalid or expired invitation token');
+    }
+
+    const hashedPassword = await bcrypt.hash(dto.password, 10);
+
+    const updatedUser = await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        password: hashedPassword,
+        emailVerified: true,
+        passwordResetToken: null,
+        passwordResetExpires: null,
+      },
+      include: { profile: true },
+    });
+
+    const tokens = await this.generateTokens(updatedUser.id, updatedUser.email || '');
+
+    return {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      user: {
+        id: updatedUser.id,
+        email: updatedUser.email,
+        displayName: updatedUser.profile?.displayName ?? null,
+        role: updatedUser.role,
+        emailVerified: updatedUser.emailVerified,
+      },
+    };
   }
 
   private async generateTokens(userId: string, email: string) {

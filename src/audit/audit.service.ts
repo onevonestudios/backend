@@ -50,12 +50,30 @@ export class AuditService {
         take: filters.limit ?? 50,
         skip: filters.offset ?? 0,
         include: {
-          actor: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+          actor: {
+            select: {
+              id: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+              profile: { select: { displayName: true } },
+            },
+          },
         },
       }),
       this.prisma.auditLog.count({ where }),
     ]);
 
-    return { data: items, total };
+    const data = items.map((item) => {
+      const a = item.actor;
+      const actorDisplayName =
+        [a?.firstName, a?.lastName].filter(Boolean).join(' ').trim() ||
+        a?.profile?.displayName?.trim() ||
+        a?.email ||
+        item.actorId;
+      return { ...item, actorDisplayName };
+    });
+
+    return { data, total };
   }
 }

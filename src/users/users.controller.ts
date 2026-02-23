@@ -15,6 +15,8 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
 import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
 import { BulkUserIdsDto } from './dto/bulk-user-ids.dto';
+import { InviteAdminDto } from './dto/invite-admin.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -71,25 +73,17 @@ export class UsersController {
     return response(result, 'Platform unlinked successfully');
   }
 
-  @Get(':id')
-  @ApiOperation({ summary: 'Get user by ID' })
-  @ApiResponse({ status: 200, description: 'User retrieved successfully' })
-  async getUserById(@Param('id') id: string) {
-    return this.usersService.getUserById(id);
-  }
-
-  @Put(':id/skill-tier')
+  @Post('invite')
   @UseGuards(RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
-  @ApiOperation({ summary: 'Set user skill tier (Admin only)' })
-  @ApiResponse({ status: 200, description: 'User skill tier set successfully' })
-  async setUserSkillTier(
-    @Param('id') id: string,
+  @ApiOperation({ summary: 'Invite a new admin (Admin only)' })
+  @ApiResponse({ status: 201, description: 'Invitation sent successfully' })
+  async inviteAdmin(
     @CurrentUser() admin: any,
-    @Body() dto: SetUserSkillTierDto,
+    @Body() dto: InviteAdminDto,
   ): Promise<ApiResponseInterface<any>> {
-    const result = await this.usersService.setUserSkillTier(id, admin.id, dto);
-    return response(result, 'User skill tier set successfully');
+    const result = await this.usersService.inviteAdmin(admin.id, admin.role, dto);
+    return response(result, 'Invitation sent successfully');
   }
 
   @Put('disable')
@@ -118,6 +112,41 @@ export class UsersController {
     return response(result, 'Users enabled');
   }
 
+  @Put(':id')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Update user details (Admin only)' })
+  @ApiResponse({ status: 200, description: 'User updated successfully' })
+  async updateUser(
+    @Param('id') id: string,
+    @CurrentUser() admin: any,
+    @Body() dto: UpdateUserDto,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.updateUser(admin.id, admin.role, id, dto);
+    return response(result, 'User updated successfully');
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get user by ID' })
+  @ApiResponse({ status: 200, description: 'User retrieved successfully' })
+  async getUserById(@Param('id') id: string) {
+    return this.usersService.getUserById(id);
+  }
+
+  @Put(':id/skill-tier')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Set user skill tier (Admin only)' })
+  @ApiResponse({ status: 200, description: 'User skill tier set successfully' })
+  async setUserSkillTier(
+    @Param('id') id: string,
+    @CurrentUser() admin: any,
+    @Body() dto: SetUserSkillTierDto,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.setUserSkillTier(id, admin.id, dto);
+    return response(result, 'User skill tier set successfully');
+  }
+
   @Get()
   @UseGuards(RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
@@ -135,6 +164,19 @@ export class UsersController {
       limit ? parseInt(limit, 10) : 20,
       (role || skillTier || search) ? { role: role || undefined, skillTier: skillTier || undefined, search: search || undefined } : undefined,
     );
+  }
+
+  @Delete()
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Delete user(s) (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Users deleted' })
+  async deleteUsers(
+    @CurrentUser() admin: any,
+    @Body() dto: BulkUserIdsDto,
+  ): Promise<ApiResponseInterface<{ deletedCount: number }>> {
+    const result = await this.usersService.deleteUsers(admin.id, admin.role, dto.userIds);
+    return response(result, 'Users deleted');
   }
 }
 

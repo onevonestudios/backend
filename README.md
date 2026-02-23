@@ -1,6 +1,6 @@
-# TouchlineHQ Backend API
+# oneVone Backend API
 
-Backend API for TouchlineHQ - FC 25/26 Competitive League Platform
+Backend API for oneVone - FC 25/26 Competitive League Platform
 
 ## Tech Stack
 

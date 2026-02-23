@@ -1,20 +1,26 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { EmailService } from '../common/email/email.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
 import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
+import { InviteAdminDto } from './dto/invite-admin.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { Prisma, User } from '@prisma/client';
 import { GameVersion } from '@prisma/client';
 import { VerificationStatus } from '@prisma/client';
 import { SeasonPeriodStatus, UserRole } from '@prisma/client';
 import { AuditAction } from '@prisma/client';
+import * as crypto from 'crypto';
+import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class UsersService {
   constructor(
     private prisma: PrismaService,
     private audit: AuditService,
+    private emailService: EmailService,
   ) {}
 
   async getProfile(userId: string) {
@@ -228,7 +234,11 @@ export class UsersService {
 
     const where: Prisma.UserWhereInput = {};
     if (filters?.role) {
-      where.role = filters.role as 'USER' | 'ADMIN' | 'SUPER_ADMIN';
+      if (filters.role === 'ALL_ADMINS') {
+        where.role = { in: ['ADMIN', 'SUPER_ADMIN'] };
+      } else {
+        where.role = filters.role as 'USER' | 'ADMIN' | 'SUPER_ADMIN';
+      }
     }
     if (filters?.skillTier) {
       where.skillVerifications = {
@@ -358,6 +368,119 @@ export class UsersService {
   /**
    * Set disabled state for one or more users. Admin cannot disable self or users with equal/higher role.
    */
+  async inviteAdmin(adminId: string, adminRole: UserRole, dto: InviteAdminDto) {
+    // Only admins can invite
+    if (adminRole !== UserRole.ADMIN && adminRole !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Only admins can invite other admins');
+    }
+
+    // Check if email already exists
+    const existingUser = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+    });
+
+    if (existingUser) {
+      throw new ConflictException('User with this email already exists');
+    }
+
+    // Role hierarchy check
+    if (adminRole === UserRole.ADMIN && dto.role === UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Admins cannot invite Super Admins');
+    }
+
+    // Generate random password and token
+    const randomPassword = crypto.randomBytes(16).toString('hex');
+    const hashedPassword = await bcrypt.hash(randomPassword, 10);
+    const token = crypto.randomBytes(32).toString('hex');
+    const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
+    const tokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+
+    // Create user
+    const user = await this.prisma.user.create({
+      data: {
+        email: dto.email,
+        password: hashedPassword,
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+        role: dto.role,
+        emailVerified: false,
+        passwordResetToken: hashedToken,
+        passwordResetExpires: tokenExpires,
+        profile: {
+          create: {
+            displayName: `${dto.firstName} ${dto.lastName}`,
+          },
+        },
+      },
+    });
+
+    // Send invitation email
+    await this.emailService.sendAdminInvitationEmail(dto.email, dto.firstName, token);
+
+    // Log audit
+    await this.audit.log({
+      actorId: adminId,
+      action: AuditAction.USER_ENABLED, // Using USER_ENABLED as a proxy for creation/invite or add a new action type if possible
+      entityType: 'User',
+      entityId: user.id,
+      details: { email: user.email, role: user.role, action: 'INVITE_ADMIN' },
+    });
+
+    return { message: 'Invitation sent successfully' };
+  }
+
+  async updateUser(adminId: string, adminRole: UserRole, userId: string, dto: UpdateUserDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    // Role hierarchy checks
+    const ROLE_ORDER: Record<UserRole, number> = {
+      [UserRole.USER]: 0,
+      [UserRole.ADMIN]: 1,
+      [UserRole.SUPER_ADMIN]: 2,
+    };
+
+    if (user.id !== adminId) {
+      if (ROLE_ORDER[user.role] > ROLE_ORDER[adminRole]) {
+        throw new ForbiddenException('You cannot edit a user with a higher role');
+      }
+      if (ROLE_ORDER[user.role] === ROLE_ORDER[adminRole] && adminRole !== UserRole.SUPER_ADMIN) {
+         throw new ForbiddenException('You cannot edit a user with the same role');
+      }
+    }
+
+    if (dto.role) {
+      if (ROLE_ORDER[dto.role] > ROLE_ORDER[adminRole]) {
+        throw new ForbiddenException('You cannot promote a user to a role higher than yours');
+      }
+    }
+
+    const updatedUser = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+        role: dto.role,
+      },
+    });
+
+    // Log audit
+    await this.audit.log({
+      actorId: adminId,
+      action: AuditAction.USER_SKILL_TIER_SET, // Using existing action as proxy for update
+      entityType: 'User',
+      entityId: user.id,
+      details: { ...dto, action: 'UPDATE_USER' },
+    });
+
+    return updatedUser;
+  }
+
   async setUsersDisabled(adminId: string, adminRole: UserRole, userIds: string[], disabled: boolean) {
     const ROLE_ORDER: Record<UserRole, number> = {
       [UserRole.USER]: 0,
@@ -406,6 +529,50 @@ export class UsersService {
     }
 
     return { updatedCount: toUpdate.length };
+  }
+
+  async deleteUsers(adminId: string, adminRole: UserRole, userIds: string[]) {
+    const ROLE_ORDER: Record<UserRole, number> = {
+      [UserRole.USER]: 0,
+      [UserRole.ADMIN]: 1,
+      [UserRole.SUPER_ADMIN]: 2,
+    };
+
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, role: true, email: true },
+    });
+
+    const toDelete: string[] = [];
+    for (const u of users) {
+      if (u.id === adminId) {
+        throw new ForbiddenException('You cannot delete your own account');
+      }
+      if (ROLE_ORDER[u.role] >= ROLE_ORDER[adminRole]) {
+        throw new ForbiddenException(`You cannot delete a user with role ${u.role}`);
+      }
+      toDelete.push(u.id);
+    }
+
+    if (toDelete.length === 0) {
+      return { deletedCount: 0 };
+    }
+
+    await this.prisma.user.deleteMany({
+      where: { id: { in: toDelete } },
+    });
+
+    for (const userId of toDelete) {
+      await this.audit.log({
+        actorId: adminId,
+        action: AuditAction.USER_DISABLED, // Using USER_DISABLED as proxy for now
+        entityType: 'User',
+        entityId: userId,
+        details: { userId, action: 'DELETE_USER' },
+      });
+    }
+
+    return { deletedCount: toDelete.length };
   }
 }
 

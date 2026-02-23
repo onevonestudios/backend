@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Delete,
   Param,
   Body,
@@ -12,6 +13,8 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { AnnouncementsService } from './announcements.service';
 import { createAnnouncementSchema } from './dto/create-announcement.dto';
 import type { CreateAnnouncementDto } from './dto/create-announcement.dto';
+import { updateAnnouncementSchema } from './dto/update-announcement.dto';
+import type { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -41,6 +44,22 @@ export class AnnouncementsController {
     return response(data, 'Announcement created successfully');
   }
 
+  @Put(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Update announcement (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Announcement updated' })
+  async update(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentUser() user: { id: string },
+  ): Promise<ApiResponseInterface<unknown>> {
+    const dto = updateAnnouncementSchema.parse(body) as UpdateAnnouncementDto;
+    const data = await this.announcementsService.update(id, dto, user.id);
+    return response(data, 'Announcement updated successfully');
+  }
+
   @Get('admin')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
@@ -62,8 +81,9 @@ export class AnnouncementsController {
   @ApiResponse({ status: 200, description: 'Announcements for current user' })
   async findForDashboard(
     @Query('leagueId') leagueId?: string,
+    @CurrentUser() user?: { id: string },
   ): Promise<ApiResponseInterface<unknown>> {
-    const data = await this.announcementsService.findForUser({ leagueId });
+    const data = await this.announcementsService.findForUser({ leagueId, userId: user?.id });
     return response(data, 'Announcements retrieved successfully');
   }
 
@@ -74,9 +94,23 @@ export class AnnouncementsController {
   @ApiResponse({ status: 200, description: 'Announcements for league' })
   async findForLeague(
     @Param('leagueId') leagueId: string,
+    @CurrentUser() user?: { id: string },
   ): Promise<ApiResponseInterface<unknown>> {
-    const data = await this.announcementsService.findForLeague(leagueId);
+    const data = await this.announcementsService.findForLeague(leagueId, user?.id);
     return response(data, 'Announcements retrieved successfully');
+  }
+
+  @Post(':id/dismiss')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Dismiss announcement for current user' })
+  @ApiResponse({ status: 200, description: 'Announcement dismissed' })
+  async dismiss(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+  ): Promise<ApiResponseInterface<unknown>> {
+    const data = await this.announcementsService.dismiss(id, user.id);
+    return response(data, 'Announcement dismissed');
   }
 
   @Delete(':id')

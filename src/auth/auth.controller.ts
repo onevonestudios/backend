@@ -28,6 +28,7 @@ import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ResendVerificationDto } from './dto/resend-verification.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { CompleteSetupDto } from './dto/complete-setup.dto';
 import { Public } from '../common/decorators/public.decorator';
 import { AuthGuard } from '@nestjs/passport';
 import { randomBytes } from 'crypto';
@@ -179,6 +180,17 @@ export class AuthController {
   async resetPassword(@Body() request: ResetPasswordDto): Promise<ApiResponse<null>> {
     await this.authService.resetPassword(request);
     return response(null, 'Password reset successfully');
+  }
+
+  @Public()
+  @Post('complete-setup')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Complete account setup' })
+  @ApiBody({ type: CompleteSetupDto })
+  @SwaggerApiResponse({ status: 200, description: 'Setup completed successfully' })
+  async completeSetup(@Body() request: CompleteSetupDto): Promise<ApiResponse<{ accessToken: string; refreshToken: string; user: any }>> {
+    const result = await this.authService.completeSetup(request);
+    return response(result, 'Account setup completed successfully');
   }
 
   /**

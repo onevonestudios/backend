@@ -14,6 +14,8 @@ import {
   SkillTier,
   TierType,
 } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { AuditAction } from '@prisma/client';
 
 const DIVISION_NAME_TO_TIER_TYPE: Record<string, TierType> = {
   Premier: 'PREMIER',
@@ -27,9 +29,12 @@ const GAME_VERSIONS: GameVersion[] = ['FC25', 'FC26'];
 
 @Injectable()
 export class SeasonsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
-  async create(dto: CreateSeasonDto) {
+  async create(dto: CreateSeasonDto, actorId?: string) {
     const startDate = new Date(dto.startDate);
     const endDate = new Date(dto.endDate);
     if (startDate >= endDate) {
@@ -114,6 +119,16 @@ export class SeasonsService {
           });
         }
       }
+    }
+
+    if (actorId) {
+      await this.audit.log({
+        actorId,
+        action: AuditAction.SEASON_CREATED,
+        entityType: 'Season',
+        entityId: season.id,
+        details: { name: season.name, year: season.year, quarter: season.quarter },
+      });
     }
 
     return this.findById(season.id);
@@ -249,10 +264,11 @@ export class SeasonsService {
   async update(
     id: string,
     data: { status: SeasonPeriodStatus },
+    actorId?: string,
   ): Promise<{ id: string; name: string; status: SeasonPeriodStatus }> {
     const season = await this.prisma.season.findUnique({
       where: { id },
-      select: { id: true, name: true },
+      select: { id: true, name: true, status: true },
     });
     if (!season) {
       throw new NotFoundException('Season not found');
@@ -262,6 +278,15 @@ export class SeasonsService {
       data: { status: data.status },
       select: { id: true, name: true, status: true },
     });
+    if (actorId) {
+      await this.audit.log({
+        actorId,
+        action: AuditAction.SEASON_UPDATED,
+        entityType: 'Season',
+        entityId: id,
+        details: { name: season.name, previousStatus: season.status, newStatus: data.status },
+      });
+    }
     return updated;
   }
 
@@ -269,7 +294,7 @@ export class SeasonsService {
    * Delete a season and all associated data: leagues (registrations, matches, fixtures,
    * standings/player statistics, promotion history), then season tiers, then the season.
    */
-  async delete(id: string) {
+  async delete(id: string, actorId?: string) {
     const season = await this.prisma.season.findUnique({
       where: { id },
       select: { id: true, name: true },
@@ -313,6 +338,16 @@ export class SeasonsService {
         where: { id },
       });
     });
+
+    if (actorId) {
+      await this.audit.log({
+        actorId,
+        action: AuditAction.SEASON_DELETED,
+        entityType: 'Season',
+        entityId: id,
+        details: { name: season.name },
+      });
+    }
 
     return { id: season.id, name: season.name };
   }
