@@ -2,7 +2,10 @@ import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/permissions/permission.enum';
 import { UserRole } from '@prisma/client';
 import { LeagueStatus, PaymentStatus, DisputeStatus } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -17,8 +20,9 @@ const leagueSeasonWhere = (seasonId: string) => ({
 
 @ApiTags('Admin – Reporting')
 @Controller('admin/reporting')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+@RequirePermissions(Permission.VIEW_FINANCIALS)
 @ApiBearerAuth('JWT-auth')
 export class AdminReportingController {
   constructor(private prisma: PrismaService) {}

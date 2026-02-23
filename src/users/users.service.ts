@@ -228,7 +228,7 @@ export class UsersService {
   async getAllUsers(
     page: number = 1,
     limit: number = 20,
-    filters?: { role?: string; skillTier?: string; search?: string },
+    filters?: { role?: string; skillTier?: string; search?: string; status?: 'active' | 'disabled' },
   ) {
     const skip = (page - 1) * limit;
 
@@ -239,6 +239,11 @@ export class UsersService {
       } else {
         where.role = filters.role as 'USER' | 'ADMIN' | 'SUPER_ADMIN';
       }
+    }
+    if (filters?.status === 'active') {
+      where.disabledAt = null;
+    } else if (filters?.status === 'disabled') {
+      where.disabledAt = { not: null };
     }
     if (filters?.skillTier) {
       where.skillVerifications = {

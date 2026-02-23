@@ -19,7 +19,10 @@ import { bulkUpdateLeagueSchema } from './dto/bulk-update-league.dto';
 import { RegisterLeagueDto } from './dto/register-league.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole, LeagueStatus } from '@prisma/client';
 import { SkipThrottle } from '@nestjs/throttler';
@@ -36,8 +39,9 @@ export class LeaguesController {
   ) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.CREATE_LEAGUE)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Create a new league (Admin only)' })
   @ApiResponse({ status: 201, description: 'League created successfully' })
@@ -154,8 +158,9 @@ export class LeaguesController {
   }
 
   @Put('registrations/:id/approve')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.APPROVE_REGISTRATION)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Approve league registration (Admin only)' })
   @ApiResponse({ status: 200, description: 'Registration approved' })
@@ -164,8 +169,9 @@ export class LeaguesController {
   }
 
   @Put('registrations/:id/reject')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.APPROVE_REGISTRATION)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Reject league registration (Admin only)' })
   @ApiResponse({ status: 200, description: 'Registration rejected' })
@@ -174,8 +180,9 @@ export class LeaguesController {
   }
 
   @Post('registrations/:id/confirm-payment')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.CONFIRM_REGISTRATION_PAYMENT)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Confirm payment from Stripe (Admin only)' })
   @ApiResponse({ status: 200, description: 'Payment confirmed from Stripe' })
@@ -184,8 +191,9 @@ export class LeaguesController {
   }
 
   @Post(':id/registrations/approve-all')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.APPROVE_REGISTRATION)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Approve all pending registrations for a league (Admin only)' })
   @ApiResponse({ status: 200, description: 'Registrations approved' })
@@ -194,8 +202,9 @@ export class LeaguesController {
   }
 
   @Post(':id/generate-fixtures')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.GENERATE_FIXTURES)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Generate round-robin fixtures for a league (Admin only)' })
   @ApiResponse({ status: 201, description: 'Fixtures generated successfully' })
@@ -205,8 +214,9 @@ export class LeaguesController {
   }
 
   @Post(':id/regenerate-fixtures')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.GENERATE_FIXTURES)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Regenerate fixtures when league not in progress and all fixtures SCHEDULED (Admin only)' })
   @ApiResponse({ status: 200, description: 'Fixtures regenerated successfully' })
@@ -216,8 +226,9 @@ export class LeaguesController {
   }
 
   @Patch('bulk-status')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.BULK_UPDATE_LEAGUES)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Bulk update league status (Admin only)' })
   @ApiResponse({ status: 200, description: 'League statuses updated' })
@@ -231,8 +242,9 @@ export class LeaguesController {
   }
 
   @Patch('bulk')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.BULK_UPDATE_LEAGUES)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Bulk update league details – dates and/or status (Admin only)' })
   @ApiResponse({ status: 200, description: 'Leagues updated' })
@@ -247,8 +259,9 @@ export class LeaguesController {
   }
 
   @Put(':id/status')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.UPDATE_LEAGUE_STATUS)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update league status (Admin only)' })
   @ApiResponse({ status: 200, description: 'League status updated' })
@@ -261,8 +274,9 @@ export class LeaguesController {
   }
 
   @Patch(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.EDIT_LEAGUE)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update league (Admin only)' })
   @ApiResponse({ status: 200, description: 'League updated' })

@@ -3,7 +3,10 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { PromotionRelegationService } from './promotion-relegation.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
 import { response } from '../common/utils/response.util';
@@ -17,8 +20,9 @@ export class PromotionRelegationController {
   ) {}
 
   @Post('seasons/bulk-process')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.MANAGE_PROMOTION_RELEGATION)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Bulk process season end (Admin only)' })
   @ApiResponse({ status: 200, description: 'Bulk season end processed' })
@@ -33,8 +37,9 @@ export class PromotionRelegationController {
   }
 
   @Post('seasons/:seasonId/process')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.MANAGE_PROMOTION_RELEGATION)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Process season end and promotion/relegation (Admin only)' })
   @ApiResponse({ status: 200, description: 'Season end processed successfully' })
@@ -67,8 +72,9 @@ export class PromotionRelegationController {
   }
 
   @Get('history/all')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_PROMOTION_RELEGATION)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get all promotion/relegation history (Admin only)' })
   @ApiResponse({ status: 200, description: 'History retrieved successfully' })

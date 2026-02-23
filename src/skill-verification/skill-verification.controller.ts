@@ -16,7 +16,10 @@ import { SubmitVerificationDto } from './dto/submit-verification.dto';
 import { ReviewVerificationDto } from './dto/review-verification.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
 import { response } from '../common/utils/response.util';
@@ -71,8 +74,9 @@ export class SkillVerificationController {
   }
 
   @Get('pending')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_SKILL_VERIFICATION)
   @ApiOperation({ summary: 'Get pending verifications (Admin only)' })
   @ApiResponse({ status: 200, description: 'Pending verifications retrieved successfully' })
   async getPendingVerifications(): Promise<ApiResponseInterface<any>> {
@@ -89,8 +93,9 @@ export class SkillVerificationController {
   }
 
   @Put(':id/review')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.REVIEW_SKILL_VERIFICATION)
   @ApiOperation({ summary: 'Review verification (Admin only)' })
   @ApiResponse({ status: 200, description: 'Verification reviewed successfully' })
   async reviewVerification(
