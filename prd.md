@@ -1,10 +1,10 @@
 # Product Requirements Document (PRD)
 
-## TouchlineHQ - FC 25/26 Competitive League Platform
+## oneVone - FC 25/26 Competitive League Platform
 
 **Version:** 1.0  
 **Date:** December 18, 2025  
-**Document Owner:** TouchlineHQ Product Team  
+**Document Owner:** oneVone Product Team  
 **Author:** Chidi Nkwocha  
 **Status:** Draft  
 
@@ -26,7 +26,7 @@
 
 ### 1.1 Product Overview
 
-TouchlineHQ is a web-based platform designed specifically for EA SPORTS FC 25 and FC 26 players across PC, PS5, and Xbox. It facilitates structured, long-term league play with promotion and relegation systems, skill-based player placement, automated fixtures and standings, live match streaming integration, and community engagement features. The platform aims to provide a credible, scalable alternative to casual friend leagues or generic tournament platforms by creating an esports-style ecosystem tailored to FC gameplay.
+oneVone is a web-based platform designed specifically for EA SPORTS FC 25 and FC 26 players across PC, PS5, and Xbox. It facilitates structured, long-term league play with promotion and relegation systems, skill-based player placement, automated fixtures and standings, live match streaming integration, and community engagement features. The platform aims to provide a credible, scalable alternative to casual friend leagues or generic tournament platforms by creating an esports-style ecosystem tailored to FC gameplay.
 
 ### 1.2 Problem Statement
 
@@ -45,7 +45,7 @@ FC players seeking serious, recurring competition currently lack a purpose-built
 
 ### 1.3 Solution & Monetization Overview
 
-TouchlineHQ addresses these gaps with a comprehensive platform featuring automated league management, skill verification, streaming integration, and community tools. Monetization is integrated through a hybrid model including freemium subscriptions, paid leagues, advertising, sponsorships, and community-driven revenue streams, ensuring sustainability while prioritizing user experience. 
+oneVone addresses these gaps with a comprehensive platform featuring automated league management, skill verification, streaming integration, and community tools. Monetization is integrated through a hybrid model including freemium subscriptions, paid leagues, advertising, sponsorships, and community-driven revenue streams, ensuring sustainability while prioritizing user experience. 
 
 Projected first-year revenue: $50,000 – $150,000, scaling with user growth.
 

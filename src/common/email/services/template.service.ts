@@ -74,7 +74,7 @@ export class TemplateService {
       return this.layoutTemplate({
         ...context,
         body,
-        title: context.title || 'TouchlineHQ',
+        title: context.title || 'oneVone',
         year: this.currentYear,
       });
     } catch (error) {

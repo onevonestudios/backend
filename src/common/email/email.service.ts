@@ -79,12 +79,12 @@ export class EmailService {
 
   async sendVerificationEmail(email: string, otp: string): Promise<void> {
     const html = this.templateService.renderTemplate('verification-email', {
-      title: 'Verify your TouchlineHQ account',
+      title: 'Verify your oneVone account',
       otp,
       email,
     });
 
-    await this.sendEmail(email, 'Verify your TouchlineHQ account', html);
+    await this.sendEmail(email, 'Verify your oneVone account', html);
   }
 
   async sendPasswordResetEmail(email: string, token: string): Promise<void> {
@@ -92,12 +92,26 @@ export class EmailService {
     const resetUrl = `${frontendUrl}/reset-password?token=${token}`;
 
     const html = this.templateService.renderTemplate('password-reset', {
-      title: 'Reset your TouchlineHQ password',
+      title: 'Reset your oneVone password',
       resetUrl,
       frontendUrl,
     });
 
-    await this.sendEmail(email, 'Reset your TouchlineHQ password', html);
+    await this.sendEmail(email, 'Reset your oneVone password', html);
+  }
+
+  async sendAdminInvitationEmail(email: string, firstName: string, token: string): Promise<void> {
+    const frontendUrl = this.configService.app.frontendUrl;
+    const inviteUrl = `${frontendUrl}/auth/invite?token=${token}`;
+
+    const html = this.templateService.renderTemplate('admin-invitation', {
+      title: 'You have been invited to join oneVone',
+      firstName,
+      inviteUrl,
+      frontendUrl,
+    });
+
+    await this.sendEmail(email, 'Invitation to join oneVone Admin', html);
   }
 
   async sendSkillVerificationNotification(email: string, status: 'approved' | 'rejected', notes?: string): Promise<void> {
