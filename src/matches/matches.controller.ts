@@ -20,7 +20,10 @@ import { resolveDisputeSchema } from './dto/resolve-dispute.dto';
 import type { ResolveDisputeDto } from './dto/resolve-dispute.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
 import { SkipThrottle } from '@nestjs/throttler';
@@ -83,8 +86,9 @@ export class MatchesController {
   }
 
   @Get('disputes')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.RESOLVE_DISPUTES)
   @ApiOperation({ summary: 'List disputes (Admin only)' })
   @ApiResponse({ status: 200, description: 'Disputes retrieved successfully' })
   async getDisputes(@Query('status') status?: string) {
@@ -95,8 +99,9 @@ export class MatchesController {
   }
 
   @Patch('disputes/:id/resolve')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.RESOLVE_DISPUTES)
   @ApiOperation({ summary: 'Resolve or dismiss a dispute (Admin only)' })
   @ApiResponse({ status: 200, description: 'Dispute resolved successfully' })
   async resolveDispute(
@@ -125,8 +130,9 @@ export class MatchesController {
   }
 
   @Get('admin/live')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_LIVE_MATCHES)
   @ApiOperation({ summary: 'Get live matches (Admin only)' })
   @ApiResponse({ status: 200, description: 'Live matches retrieved successfully' })
   async getLiveMatches() {

@@ -19,9 +19,13 @@ import { InviteAdminDto } from './dto/invite-admin.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
+import { RolePermissions } from '../common/permissions/role-permissions';
 import { response } from '../common/utils/response.util';
 import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
 
@@ -37,7 +41,11 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'Profile retrieved successfully' })
   async getMyProfile(@CurrentUser() user: any): Promise<ApiResponseInterface<any>> {
     const result = await this.usersService.getProfile(user.id);
-    return response(result, 'Profile retrieved successfully');
+    const roleRaw = (result as { role: string }).role;
+    const role: UserRole =
+      roleRaw === UserRole.ADMIN || roleRaw === UserRole.SUPER_ADMIN ? roleRaw : UserRole.USER;
+    const permissions = RolePermissions[role];
+    return response({ ...result, permissions }, 'Profile retrieved successfully');
   }
 
   @Put('me/profile')
@@ -74,8 +82,9 @@ export class UsersController {
   }
 
   @Post('invite')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.INVITE_ADMIN)
   @ApiOperation({ summary: 'Invite a new admin (Admin only)' })
   @ApiResponse({ status: 201, description: 'Invitation sent successfully' })
   async inviteAdmin(
@@ -87,8 +96,9 @@ export class UsersController {
   }
 
   @Put('disable')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.DISABLE_USERS)
   @ApiOperation({ summary: 'Disable user(s) (Admin only)' })
   @ApiResponse({ status: 200, description: 'Users disabled' })
   async disableUsers(
@@ -100,8 +110,9 @@ export class UsersController {
   }
 
   @Put('enable')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.DISABLE_USERS)
   @ApiOperation({ summary: 'Enable user(s) (Admin only)' })
   @ApiResponse({ status: 200, description: 'Users enabled' })
   async enableUsers(
@@ -113,8 +124,9 @@ export class UsersController {
   }
 
   @Put(':id')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.EDIT_USERS)
   @ApiOperation({ summary: 'Update user details (Admin only)' })
   @ApiResponse({ status: 200, description: 'User updated successfully' })
   async updateUser(
@@ -134,8 +146,9 @@ export class UsersController {
   }
 
   @Put(':id/skill-tier')
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.SET_USER_SKILL_TIER)
   @ApiOperation({ summary: 'Set user skill tier (Admin only)' })
   @ApiResponse({ status: 200, description: 'User skill tier set successfully' })
   async setUserSkillTier(
@@ -148,8 +161,9 @@ export class UsersController {
   }
 
   @Get()
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_USERS)
   @ApiOperation({ summary: 'Get all users (Admin only)' })
   @ApiResponse({ status: 200, description: 'Users retrieved successfully' })
   async getAllUsers(
@@ -158,17 +172,26 @@ export class UsersController {
     @Query('role') role?: string,
     @Query('skillTier') skillTier?: string,
     @Query('search') search?: string,
+    @Query('status') status?: string,
   ) {
     return this.usersService.getAllUsers(
       page ? parseInt(page, 10) : 1,
       limit ? parseInt(limit, 10) : 20,
-      (role || skillTier || search) ? { role: role || undefined, skillTier: skillTier || undefined, search: search || undefined } : undefined,
+      (role || skillTier || search || status)
+        ? {
+            role: role || undefined,
+            skillTier: skillTier || undefined,
+            search: search || undefined,
+            status: status === 'active' || status === 'disabled' ? status : undefined,
+          }
+        : undefined,
     );
   }
 
   @Delete()
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.DELETE_ADMIN)
   @ApiOperation({ summary: 'Delete user(s) (Admin only)' })
   @ApiResponse({ status: 200, description: 'Users deleted' })
   async deleteUsers(

@@ -14,7 +14,10 @@ import { SeasonsService } from './seasons.service';
 import { CreateSeasonDto } from './dto/create-season.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/permissions/permission.enum';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { response } from '../common/utils/response.util';
@@ -32,8 +35,9 @@ export class SeasonsController {
   constructor(private readonly seasonsService: SeasonsService) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.CREATE_SEASON)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Create a new season with tiers and division leagues (Admin only)' })
   @ApiResponse({ status: 201, description: 'Season created with all leagues in DRAFT' })
@@ -85,8 +89,9 @@ export class SeasonsController {
   }
 
   @Patch(':id/tiers/:tierId')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.EDIT_SEASON_TIER)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update season tier pricing (Admin only)' })
   @ApiResponse({ status: 200, description: 'Tier updated successfully' })
@@ -101,8 +106,9 @@ export class SeasonsController {
   }
 
   @Patch(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.EDIT_SEASON)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update season (e.g. status) (Admin only)' })
   @ApiResponse({ status: 200, description: 'Season updated successfully' })
@@ -117,8 +123,9 @@ export class SeasonsController {
   }
 
   @Delete(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.DELETE_SEASON)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Delete a season and all associated data (Admin only)' })
   @ApiResponse({ status: 200, description: 'Season deleted successfully' })

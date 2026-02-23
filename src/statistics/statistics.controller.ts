@@ -4,7 +4,10 @@ import { StatisticsService } from './statistics.service';
 import { StatisticsRecalculationService } from './statistics-recalculation.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
 import { response } from '../common/utils/response.util';
@@ -19,8 +22,9 @@ export class StatisticsController {
 
   @Post('admin/seasons/:seasonId/recalculate')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_ANALYTICS)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Recalculate statistics for a season (Admin only)' })
   @ApiResponse({ status: 200, description: 'Statistics recalculated successfully' })
@@ -43,8 +47,9 @@ export class StatisticsController {
 
   @Post('admin/matches/:matchId/recalculate')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_ANALYTICS)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Recalculate statistics for a match (Admin only)' })
   @ApiResponse({ status: 200, description: 'Statistics recalculated successfully' })

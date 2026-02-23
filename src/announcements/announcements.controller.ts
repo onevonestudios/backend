@@ -17,7 +17,10 @@ import { updateAnnouncementSchema } from './dto/update-announcement.dto';
 import type { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
 import { response } from '../common/utils/response.util';
@@ -30,8 +33,9 @@ export class AnnouncementsController {
   constructor(private readonly announcementsService: AnnouncementsService) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.CREATE_ANNOUNCEMENT)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Create announcement (Admin only)' })
   @ApiResponse({ status: 201, description: 'Announcement created' })
@@ -45,8 +49,9 @@ export class AnnouncementsController {
   }
 
   @Put(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.EDIT_ANNOUNCEMENT)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update announcement (Admin only)' })
   @ApiResponse({ status: 200, description: 'Announcement updated' })
@@ -61,8 +66,9 @@ export class AnnouncementsController {
   }
 
   @Get('admin')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_ANNOUNCEMENTS)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'List all announcements for admin' })
   @ApiResponse({ status: 200, description: 'Announcements list' })
@@ -114,8 +120,9 @@ export class AnnouncementsController {
   }
 
   @Delete(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.DELETE_ANNOUNCEMENT)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Delete announcement (Admin only)' })
   @ApiResponse({ status: 200, description: 'Announcement deleted' })
