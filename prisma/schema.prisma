@@ -87,6 +87,31 @@ enum ResultStatus {
   ADMIN_OVERRIDE
 }
 
+enum ChampionsLeagueStatus {
+  DRAFT
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum ChampionsLeagueRound {
+  ROUND_OF_16
+  QUARTER_FINAL
+  SEMI_FINAL
+  FINAL
+}
+
+enum ChampionsLeagueMatchStatus {
+  SCHEDULED
+  IN_PLAY
+  COMPLETED
+}
+
+enum BracketSlot {
+  PLAYER1
+  PLAYER2
+}
+
 enum DisputeStatus {
   PENDING
   RESOLVED
@@ -177,6 +202,10 @@ model User {
   announcementDismissals AnnouncementDismissal[]
   notifications         Notification[]
   auditLogs             AuditLog[]
+  championsLeagueParticipations ChampionsLeagueParticipant[]
+  championsLeagueMatchesAsPlayer1 ChampionsLeagueMatch[] @relation("CLMatchPlayer1")
+  championsLeagueMatchesAsPlayer2 ChampionsLeagueMatch[] @relation("CLMatchPlayer2")
+  championsLeagueMatchesWon ChampionsLeagueMatch[]       @relation("CLMatchWinner")
 
   @@index([email])
   @@index([emailVerified])
@@ -327,6 +356,7 @@ model Season {
   tiers  SeasonTier[]
   leagues League[]
   seasonEligibilities SeasonEligibility[]
+  championsLeagues ChampionsLeague[]
 
   @@unique([year, quarter])
   @@index([status])
@@ -651,6 +681,81 @@ model SeasonEligibility {
   @@index([userId])
   @@index([forSeasonId])
   @@map("season_eligibilities")
+}
+
+// Champions League: knockout competition for top 4 per ELITE division (16 players)
+model ChampionsLeague {
+  id              String                 @id @default(cuid())
+  name            String                 // e.g. "Champions League – 2026 Q1"
+  sourceSeasonId  String
+  gameVersion     String                 // GameVersion.code
+  grandPrizeCents Int                    @default(0)
+  startDate       DateTime?
+  endDate         DateTime?
+  status          ChampionsLeagueStatus @default(DRAFT)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  sourceSeason  Season                    @relation(fields: [sourceSeasonId], references: [id], onDelete: Cascade)
+  participants ChampionsLeagueParticipant[]
+  matches      ChampionsLeagueMatch[]
+
+  @@index([sourceSeasonId])
+  @@index([status])
+  @@index([gameVersion])
+  @@map("champions_leagues")
+}
+
+model ChampionsLeagueParticipant {
+  id                  String   @id @default(cuid())
+  championsLeagueId   String
+  userId              String
+  sourceLeagueId      String
+  divisionName        String
+  positionInDivision  Int      // 1-4
+  seed                Int      // 1-16 for bracket order
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  championsLeague ChampionsLeague @relation(fields: [championsLeagueId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([championsLeagueId, userId])
+  @@index([championsLeagueId])
+  @@index([userId])
+  @@map("champions_league_participants")
+}
+
+model ChampionsLeagueMatch {
+  id               String                    @id @default(cuid())
+  championsLeagueId String
+  round            ChampionsLeagueRound
+  matchOrder       Int                       // 0-based index within round
+  player1Id        String?
+  player2Id        String?
+  winnerId         String?
+  player1Score     Int?
+  player2Score     Int?
+  player1PenaltyScore Int?                   // Penalty shootout score when match went to penalties
+  player2PenaltyScore Int?
+  scheduledDate    DateTime?
+  status           ChampionsLeagueMatchStatus @default(SCHEDULED)
+  nextMatchId      String?
+  nextSlot         BracketSlot?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+
+  championsLeague ChampionsLeague @relation(fields: [championsLeagueId], references: [id], onDelete: Cascade)
+  player1         User?           @relation("CLMatchPlayer1", fields: [player1Id], references: [id], onDelete: SetNull)
+  player2         User?           @relation("CLMatchPlayer2", fields: [player2Id], references: [id], onDelete: SetNull)
+  winner          User?           @relation("CLMatchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+  nextMatch       ChampionsLeagueMatch?  @relation("BracketAdvance", fields: [nextMatchId], references: [id], onDelete: SetNull)
+  prevMatches     ChampionsLeagueMatch[] @relation("BracketAdvance")
+
+  @@index([championsLeagueId])
+  @@index([round])
+  @@index([nextMatchId])
+  @@map("champions_league_matches")
 }
 
 // Announcements: global or per-league; shown on dashboard and league page

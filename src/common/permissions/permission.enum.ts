@@ -63,4 +63,7 @@ export enum Permission {
   // Game Versions
   VIEW_GAME_VERSIONS = 'VIEW_GAME_VERSIONS',
   MANAGE_GAME_VERSIONS = 'MANAGE_GAME_VERSIONS',
+
+  // Champions League
+  MANAGE_CHAMPIONS_LEAGUE = 'MANAGE_CHAMPIONS_LEAGUE',
 }
