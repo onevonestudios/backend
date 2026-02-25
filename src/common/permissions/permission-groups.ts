@@ -65,6 +65,11 @@ export const PERMISSION_GROUPS = {
     Permission.VIEW_PROMOTION_RELEGATION,
     Permission.MANAGE_PROMOTION_RELEGATION,
   ] as const,
+
+  GAME_VERSIONS: [
+    Permission.VIEW_GAME_VERSIONS,
+    Permission.MANAGE_GAME_VERSIONS,
+  ] as const,
 } as const;
 
 export type PermissionGroupKey = keyof typeof PERMISSION_GROUPS;

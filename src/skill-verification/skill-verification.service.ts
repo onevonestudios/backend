@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import { FileUploadService } from '../common/file-upload/file-upload.service';
+import { GameVersionService } from '../game-version/game-version.service';
 import { SubmitVerificationDto } from './dto/submit-verification.dto';
 import { ReviewVerificationDto } from './dto/review-verification.dto';
 import { VerificationStatus, SkillTier } from '@prisma/client';
@@ -15,6 +16,7 @@ export class SkillVerificationService {
   constructor(
     private prisma: PrismaService,
     private fileUploadService: FileUploadService,
+    private gameVersionService: GameVersionService,
     private eventEmitter: EventEmitter2,
   ) {}
 
@@ -24,6 +26,11 @@ export class SkillVerificationService {
     file: Express.Multer.File,
   ) {
     const { gameVersion } = submitVerificationDto;
+
+    const isActive = await this.gameVersionService.isActiveCode(gameVersion);
+    if (!isActive) {
+      throw new BadRequestException(`Game version "${gameVersion}" is not active or does not exist`);
+    }
 
     if (!file) {
       throw new BadRequestException('Screenshot is required');

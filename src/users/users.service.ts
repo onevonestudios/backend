@@ -8,8 +8,8 @@ import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
 import { InviteAdminDto } from './dto/invite-admin.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Prisma, User } from '@prisma/client';
-import { GameVersion } from '@prisma/client';
 import { VerificationStatus } from '@prisma/client';
+import { GameVersionService } from '../game-version/game-version.service';
 import { SeasonPeriodStatus, UserRole } from '@prisma/client';
 import { AuditAction } from '@prisma/client';
 import * as crypto from 'crypto';
@@ -21,6 +21,7 @@ export class UsersService {
     private prisma: PrismaService,
     private audit: AuditService,
     private emailService: EmailService,
+    private gameVersionService: GameVersionService,
   ) {}
 
   async getProfile(userId: string) {
@@ -56,6 +57,14 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
+    let profile = user.profile;
+    if (profile?.preferredGameVersion) {
+      const isActive = await this.gameVersionService.isActiveCode(profile.preferredGameVersion);
+      if (!isActive) {
+        profile = profile ? { ...profile, preferredGameVersion: null } : null;
+      }
+    }
+
     return {
       id: user.id,
       email: user.email,
@@ -66,7 +75,7 @@ export class UsersService {
       gender: user.gender,
       role: user.role,
       emailVerified: user.emailVerified,
-      profile: user.profile,
+      profile,
       gamingPlatformLinks: user.gamingPlatformLinks,
       oauthAccounts: user.oauthAccounts,
       skillTier: user.skillVerifications[0]?.skillTier || null,
@@ -111,7 +120,18 @@ export class UsersService {
     if (updateProfileDto.displayName !== undefined) profileFields.displayName = updateProfileDto.displayName;
     if (updateProfileDto.bio !== undefined) profileFields.bio = updateProfileDto.bio;
     if (updateProfileDto.avatarUrl !== undefined) profileFields.avatarUrl = updateProfileDto.avatarUrl;
-    if (updateProfileDto.preferredGameVersion !== undefined) profileFields.preferredGameVersion = updateProfileDto.preferredGameVersion;
+    if (updateProfileDto.preferredGameVersion !== undefined) {
+      const val = updateProfileDto.preferredGameVersion;
+      if (val === null || val === '') {
+        profileFields.preferredGameVersion = null;
+      } else {
+        const isActive = await this.gameVersionService.isActiveCode(val);
+        if (!isActive) {
+          throw new BadRequestException(`Game version "${val}" is not active or does not exist`);
+        }
+        profileFields.preferredGameVersion = val;
+      }
+    }
 
     // Update User fields if any
     let updatedUser = user;
@@ -160,6 +180,11 @@ export class UsersService {
 
   async linkGamingPlatform(userId: string, linkPlatformDto: LinkPlatformDto) {
     const { platform, platformId, gameVersion } = linkPlatformDto;
+
+    const isActive = await this.gameVersionService.isActiveCode(gameVersion);
+    if (!isActive) {
+      throw new BadRequestException(`Game version "${gameVersion}" is not active or does not exist`);
+    }
 
     // Check if link already exists
     const existingLink = await this.prisma.gamingPlatformLink.findUnique({
@@ -345,7 +370,10 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    const gameVersion = (dto.gameVersion as GameVersion) || GameVersion.FC25;
+    const activeCodes = await this.gameVersionService.getActiveCodes();
+    const gameVersion = dto.gameVersion && activeCodes.includes(dto.gameVersion)
+      ? dto.gameVersion
+      : (activeCodes[0] ?? 'FC25');
 
     await this.prisma.skillVerification.create({
       data: {
