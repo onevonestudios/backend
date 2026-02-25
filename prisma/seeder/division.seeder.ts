@@ -1,4 +1,4 @@
-import { PrismaClient, SkillTier, GameVersion, Platform, LeagueStatus, SeasonStatus, TierType } from '@prisma/client';
+import { PrismaClient, SkillTier, Platform, LeagueStatus, SeasonStatus, TierType } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as yaml from 'js-yaml';
@@ -6,7 +6,7 @@ import * as yaml from 'js-yaml';
 interface LeagueData {
   name: string;
   tiers: SkillTier[]; // Must be an array (max 2 tiers)
-  gameVersion: GameVersion;
+  gameVersion: string; // GameVersion.code
   platform?: Platform; // Optional - if not provided, league is available to all platforms
   seasonStartDate: string;
   seasonEndDate: string;

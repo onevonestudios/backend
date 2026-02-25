@@ -10,7 +10,6 @@ import * as path from 'path';
 import * as yaml from 'js-yaml';
 
 const SKILL_TIERS: SkillTier[] = ['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER'];
-const GAME_VERSIONS = ['FC25', 'FC26'] as const;
 
 interface TierEntryFee {
   entryFeeCents: number;
@@ -47,8 +46,19 @@ export async function seedSeasons(prisma: PrismaClient) {
   }
 
   const divisions = await prisma.division.findMany({ orderBy: { order: 'asc' } });
+  const activeGameVersions = await prisma.gameVersion
+    .findMany({
+      where: { isActive: true },
+      orderBy: [{ order: 'asc' }, { code: 'asc' }],
+      select: { code: true },
+    })
+    .then((rows) => rows.map((r) => r.code));
   if (divisions.length === 0) {
     console.log('⚠️  No divisions found. Run division seeder first. Skipping seasons.');
+    return;
+  }
+  if (activeGameVersions.length === 0) {
+    console.log('⚠️  No active game versions found. Run migration first. Skipping seasons.');
     return;
   }
 
@@ -91,7 +101,7 @@ export async function seedSeasons(prisma: PrismaClient) {
 
     for (const seasonTier of season.tiers) {
       for (const division of divisions) {
-        for (const gameVersion of GAME_VERSIONS) {
+        for (const gameVersion of activeGameVersions) {
           const name = `${season.name} - ${division.name} (${gameVersion})`;
           await prisma.league.create({
             data: {

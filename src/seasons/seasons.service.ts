@@ -7,7 +7,6 @@ import {
 import { PrismaService } from '../database/prisma.service';
 import { CreateSeasonDto } from './dto/create-season.dto';
 import {
-  GameVersion,
   LeagueStatus,
   SeasonPeriodStatus,
   SeasonStatus,
@@ -16,6 +15,7 @@ import {
 } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
+import { GameVersionService } from '../game-version/game-version.service';
 
 const DIVISION_NAME_TO_TIER_TYPE: Record<string, TierType> = {
   Premier: 'PREMIER',
@@ -25,13 +25,13 @@ const DIVISION_NAME_TO_TIER_TYPE: Record<string, TierType> = {
 };
 
 const SKILL_TIERS: SkillTier[] = ['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER'];
-const GAME_VERSIONS: GameVersion[] = ['FC25', 'FC26'];
 
 @Injectable()
 export class SeasonsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly gameVersionService: GameVersionService,
   ) {}
 
   async create(dto: CreateSeasonDto, actorId?: string) {
@@ -83,13 +83,14 @@ export class SeasonsService {
     const divisions = await this.prisma.division.findMany({
       orderBy: { order: 'asc' },
     });
-    if (divisions.length === 0) {
+    const activeGameVersionCodes = await this.gameVersionService.getActiveCodes();
+    if (divisions.length === 0 || activeGameVersionCodes.length === 0) {
       return season;
     }
 
     for (const seasonTier of season.tiers) {
       for (const division of divisions) {
-        for (const gameVersion of GAME_VERSIONS) {
+        for (const gameVersion of activeGameVersionCodes) {
           const name = `${season.name} - ${division.name} (${gameVersion})`;
           const tierType = DIVISION_NAME_TO_TIER_TYPE[division.name] ?? null;
           await this.prisma.league.create({
@@ -259,24 +260,42 @@ export class SeasonsService {
   }
 
   /**
-   * Update season (e.g. status). Admin can set stored status to DRAFT, ACTIVE, or ENDED.
+   * Update season (name, dates, status). Admin can edit name, startDate, endDate, and stored status.
    */
   async update(
     id: string,
-    data: { status: SeasonPeriodStatus },
+    data: {
+      name?: string;
+      startDate?: Date;
+      endDate?: Date;
+      status?: SeasonPeriodStatus;
+    },
     actorId?: string,
-  ): Promise<{ id: string; name: string; status: SeasonPeriodStatus }> {
+  ): Promise<{ id: string; name: string; status: SeasonPeriodStatus; startDate: Date; endDate: Date }> {
     const season = await this.prisma.season.findUnique({
       where: { id },
-      select: { id: true, name: true, status: true },
+      select: { id: true, name: true, status: true, startDate: true, endDate: true },
     });
     if (!season) {
       throw new NotFoundException('Season not found');
     }
+    const updateData: {
+      name?: string;
+      startDate?: Date;
+      endDate?: Date;
+      status?: SeasonPeriodStatus;
+    } = {};
+    if (data.name !== undefined) updateData.name = data.name;
+    if (data.startDate !== undefined) updateData.startDate = data.startDate;
+    if (data.endDate !== undefined) updateData.endDate = data.endDate;
+    if (data.status !== undefined) updateData.status = data.status;
+    if (Object.keys(updateData).length === 0) {
+      return season;
+    }
     const updated = await this.prisma.season.update({
       where: { id },
-      data: { status: data.status },
-      select: { id: true, name: true, status: true },
+      data: updateData,
+      select: { id: true, name: true, status: true, startDate: true, endDate: true },
     });
     if (actorId) {
       await this.audit.log({
@@ -284,7 +303,12 @@ export class SeasonsService {
         action: AuditAction.SEASON_UPDATED,
         entityType: 'Season',
         entityId: id,
-        details: { name: season.name, previousStatus: season.status, newStatus: data.status },
+        details: {
+          name: season.name,
+          previousStatus: season.status,
+          newStatus: data.status,
+          updatedFields: Object.keys(updateData),
+        },
       });
     }
     return updated;

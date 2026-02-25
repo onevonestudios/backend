@@ -4,9 +4,10 @@ import { SkillVerificationController } from './skill-verification.controller';
 import { DatabaseModule } from '../database/database.module';
 import { FileUploadModule } from '../common/file-upload/file-upload.module';
 import { EmailModule } from '../common/email/email.module';
+import { GameVersionModule } from '../game-version/game-version.module';
 
 @Module({
-  imports: [DatabaseModule, FileUploadModule, EmailModule],
+  imports: [DatabaseModule, FileUploadModule, EmailModule, GameVersionModule],
   controllers: [SkillVerificationController],
   providers: [SkillVerificationService],
   exports: [SkillVerificationService],

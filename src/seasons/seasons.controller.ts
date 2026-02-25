@@ -118,7 +118,13 @@ export class SeasonsController {
     @CurrentUser() user: { id: string },
   ): Promise<ApiResponseInterface<{ id: string; name: string; status: SeasonPeriodStatus }>> {
     const dto = updateSeasonSchema.parse(body) as UpdateSeasonDto;
-    const data = await this.seasonsService.update(id, dto, user.id);
+    const payload = {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.startDate !== undefined && { startDate: new Date(dto.startDate) }),
+      ...(dto.endDate !== undefined && { endDate: new Date(dto.endDate) }),
+      ...(dto.status !== undefined && { status: dto.status }),
+    };
+    const data = await this.seasonsService.update(id, payload, user.id);
     return response(data, 'Season updated successfully');
   }
 

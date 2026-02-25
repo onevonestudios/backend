@@ -17,11 +17,6 @@ enum UserRole {
   SUPER_ADMIN
 }
 
-enum GameVersion {
-  FC25
-  FC26
-}
-
 enum Platform {
   PC
   PS5
@@ -218,7 +213,7 @@ model Profile {
   displayName           String
   avatarUrl             String?
   bio                   String?
-  preferredGameVersion  GameVersion?
+  preferredGameVersion  String?   // GameVersion.code; null = all
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
 
@@ -252,10 +247,10 @@ model GamingPlatformLink {
   userId      String
   platform    Platform
   platformId  String // PSN ID, Xbox Gamertag, EA ID, Steam ID
-  gameVersion GameVersion
-  verified    Boolean     @default(false)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  gameVersion String   // GameVersion.code
+  verified    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -269,7 +264,7 @@ model GamingPlatformLink {
 model SkillVerification {
   id            String             @id @default(cuid())
   userId        String
-  gameVersion   GameVersion
+  gameVersion   String   // GameVersion.code
   screenshotUrl String
   status        VerificationStatus @default(PENDING)
   skillTier     SkillTier?
@@ -286,6 +281,20 @@ model SkillVerification {
   @@index([status])
   @@index([gameVersion])
   @@map("skill_verifications")
+}
+
+// Game Version (manageable; code stored in League, Profile, etc.)
+model GameVersion {
+  id        String   @id @default(cuid())
+  code      String   @unique // e.g. FC25
+  name      String   // Display name e.g. "FC 25"
+  isActive  Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+  @@map("game_versions")
 }
 
 // Division Models
@@ -350,7 +359,7 @@ model League {
   seasonTierId          String?      // When set, league belongs to a season tier (new flow)
   seasonId              String?      // Denormalized top-level season (when seasonTierId set)
   tiers                 SkillTier[]  // Legacy: when seasonTierId null; when set, single tier from seasonTier
-  gameVersion           GameVersion
+  gameVersion           String       // GameVersion.code
   platform              Platform?    // Optional - if null, league is available to all platforms
   seasonStartDate       DateTime
   seasonEndDate         DateTime
