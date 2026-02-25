@@ -5,9 +5,11 @@ import { DatabaseModule } from '../database/database.module';
 import { FileUploadModule } from '../common/file-upload/file-upload.module';
 import { EmailModule } from '../common/email/email.module';
 import { GameVersionModule } from '../game-version/game-version.module';
+import { AuditModule } from '../audit/audit.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [DatabaseModule, FileUploadModule, EmailModule, GameVersionModule],
+  imports: [DatabaseModule, FileUploadModule, EmailModule, GameVersionModule, AuditModule, NotificationsModule],
   controllers: [SkillVerificationController],
   providers: [SkillVerificationService],
   exports: [SkillVerificationService],

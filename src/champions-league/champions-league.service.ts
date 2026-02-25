@@ -331,6 +331,13 @@ export class ChampionsLeagueService {
       include: {
         sourceSeason: { select: { id: true, name: true } },
         _count: { select: { participants: true, matches: true } },
+        matches: {
+          where: { round: 'FINAL' },
+          take: 1,
+          include: {
+            winner: { include: { profile: { select: { displayName: true } } } },
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -385,6 +392,16 @@ export class ChampionsLeagueService {
   }
 
   async update(id: string, dto: UpdateChampionsLeagueDto) {
+    const existing = await this.prisma.championsLeague.findUnique({
+      where: { id },
+      select: { status: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Champions League not found');
+    }
+    if (existing.status === ChampionsLeagueStatus.COMPLETED) {
+      throw new BadRequestException('Cannot edit a completed Champions League');
+    }
     const data: {
       name?: string;
       grandPrizeCents?: number;
@@ -409,6 +426,16 @@ export class ChampionsLeagueService {
     matchId: string,
     dto: UpdateMatchScheduledDto,
   ) {
+    const cl = await this.prisma.championsLeague.findUnique({
+      where: { id: championsLeagueId },
+      select: { status: true },
+    });
+    if (!cl) {
+      throw new NotFoundException('Champions League not found');
+    }
+    if (cl.status === ChampionsLeagueStatus.COMPLETED) {
+      throw new BadRequestException('Cannot edit match dates for a completed Champions League');
+    }
     const match = await this.prisma.championsLeagueMatch.findFirst({
       where: { id: matchId, championsLeagueId },
     });
@@ -427,6 +454,16 @@ export class ChampionsLeagueService {
   }
 
   async submitResult(championsLeagueId: string, matchId: string, dto: SubmitMatchResultDto) {
+    const cl = await this.prisma.championsLeague.findUnique({
+      where: { id: championsLeagueId },
+      select: { status: true },
+    });
+    if (!cl) {
+      throw new NotFoundException('Champions League not found');
+    }
+    if (cl.status === ChampionsLeagueStatus.COMPLETED) {
+      throw new BadRequestException('Cannot submit results for a completed Champions League');
+    }
     const match = await this.prisma.championsLeagueMatch.findFirst({
       where: { id: matchId, championsLeagueId },
       include: { nextMatch: true },

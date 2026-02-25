@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { AuditAction, Prisma } from '@prisma/client';
 
@@ -75,5 +75,32 @@ export class AuditService {
     });
 
     return { data, total };
+  }
+
+  async findById(id: string) {
+    const item = await this.prisma.auditLog.findUnique({
+      where: { id },
+      include: {
+        actor: {
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            profile: { select: { displayName: true } },
+          },
+        },
+      },
+    });
+    if (!item) {
+      throw new NotFoundException('Audit log not found');
+    }
+    const a = item.actor;
+    const actorDisplayName =
+      [a?.firstName, a?.lastName].filter(Boolean).join(' ').trim() ||
+      a?.profile?.displayName?.trim() ||
+      a?.email ||
+      item.actorId;
+    return { ...item, actorDisplayName };
   }
 }
