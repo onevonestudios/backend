@@ -10,10 +10,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { UsersService } from './users.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
 import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
+import { BulkSetUserSkillTierDto } from './dto/bulk-set-skill-tier.dto';
 import { BulkUserIdsDto } from './dto/bulk-user-ids.dto';
 import { InviteAdminDto } from './dto/invite-admin.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -31,6 +33,7 @@ import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-re
 
 @ApiTags('Users')
 @Controller('users')
+@SkipThrottle()
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('JWT-auth')
 export class UsersController {
@@ -121,6 +124,20 @@ export class UsersController {
   ): Promise<ApiResponseInterface<{ updatedCount: number }>> {
     const result = await this.usersService.setUsersDisabled(admin.id, admin.role, dto.userIds, false);
     return response(result, 'Users enabled');
+  }
+
+  @Put('bulk/skill-tier')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.SET_USER_SKILL_TIER)
+  @ApiOperation({ summary: 'Set skill tier for multiple users (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Skill tiers updated' })
+  async setBulkUserSkillTier(
+    @CurrentUser() admin: any,
+    @Body() dto: BulkSetUserSkillTierDto,
+  ): Promise<ApiResponseInterface<{ updatedCount: number }>> {
+    const result = await this.usersService.setBulkUserSkillTier(admin.id, dto);
+    return response(result, 'Skill tiers updated');
   }
 
   @Put(':id')

@@ -206,6 +206,8 @@ model User {
   championsLeagueMatchesAsPlayer1 ChampionsLeagueMatch[] @relation("CLMatchPlayer1")
   championsLeagueMatchesAsPlayer2 ChampionsLeagueMatch[] @relation("CLMatchPlayer2")
   championsLeagueMatchesWon ChampionsLeagueMatch[]       @relation("CLMatchWinner")
+  rescheduleRequestsRequested MatchRescheduleRequest[]    @relation("RescheduleRequestedBy")
+  rescheduleRequestsResponded  MatchRescheduleRequest[]   @relation("RescheduleRespondedBy")
 
   @@index([email])
   @@index([emailVerified])
@@ -535,7 +537,8 @@ model Match {
   player2      User           @relation("Player2Matches", fields: [player2Id], references: [id])
   result       MatchResult?
   matchHistory MatchHistory[]
-  reminderSent MatchReminderSent[]
+  reminderSent         MatchReminderSent[]
+  rescheduleRequests   MatchRescheduleRequest[]
 
   @@index([leagueId])
   @@index([seasonId])
@@ -641,6 +644,34 @@ model MatchHistory {
   @@index([matchId])
   @@index([date])
   @@map("match_history")
+}
+
+enum RescheduleRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model MatchRescheduleRequest {
+  id                    String                    @id @default(cuid())
+  matchId                String
+  requestedById          String
+  proposedScheduledDate  DateTime
+  status                 RescheduleRequestStatus  @default(PENDING)
+  respondedById          String?
+  respondedAt            DateTime?
+  rejectionReason        String?                  @db.Text
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+
+  match       Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  requestedBy User  @relation("RescheduleRequestedBy", fields: [requestedById], references: [id])
+  respondedBy User? @relation("RescheduleRespondedBy", fields: [respondedById], references: [id], onDelete: SetNull)
+
+  @@index([matchId])
+  @@index([requestedById])
+  @@index([status])
+  @@map("match_reschedule_requests")
 }
 
 // Promotion/Relegation Models
@@ -805,6 +836,9 @@ model AnnouncementDismissal {
 enum MatchReminderType {
   TWENTY_FOUR_HOUR
   ONE_HOUR
+  FIFTEEN_MINUTES
+  FIVE_MINUTES
+  ONE_MINUTE
 }
 
 model MatchReminderSent {
@@ -829,7 +863,13 @@ enum NotificationType {
   LEAGUE_STARTING
   MATCH_REMINDER_1H
   MATCH_REMINDER_24H
+  MATCH_REMINDER_15M
+  MATCH_REMINDER_5M
+  MATCH_REMINDER_1M
   ANNOUNCEMENT
+  MATCH_RESCHEDULE_REQUESTED
+  MATCH_RESCHEDULE_APPROVED
+  MATCH_RESCHEDULE_REJECTED
   WALLET_ADJUSTED
   SKILL_VERIFICATION_APPROVED
   SKILL_VERIFICATION_REJECTED

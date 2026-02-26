@@ -384,6 +384,8 @@ export class PromotionRelegationService {
     dateFrom?: string;
     dateTo?: string;
     playerSearch?: string;
+    page?: number;
+    limit?: number;
   } = {}) {
     const where: any = {};
     if (filters.userId) where.userId = filters.userId;
@@ -418,27 +420,36 @@ export class PromotionRelegationService {
       where.userId = { in: users.map((u) => u.id) };
     }
 
-    const history = await this.prisma.promotionHistory.findMany({
-      where,
-      include: {
-        user: {
-          include: {
-            profile: true,
+    const page = Math.max(1, filters.page ?? 1);
+    const limit = Math.min(100, Math.max(1, filters.limit ?? 20));
+    const skip = (page - 1) * limit;
+
+    const [total, history] = await Promise.all([
+      this.prisma.promotionHistory.count({ where }),
+      this.prisma.promotionHistory.findMany({
+        where,
+        include: {
+          user: {
+            include: {
+              profile: true,
+            },
           },
-        },
-        fromLeague: {
-          include: {
-            seasonTier: true,
-            division: { select: { name: true } },
+          fromLeague: {
+            include: {
+              seasonTier: true,
+              division: { select: { name: true } },
+            },
           },
+          toLeague: true,
+          season: true,
         },
-        toLeague: true,
-        season: true,
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
+        orderBy: {
+          createdAt: 'desc',
+        },
+        skip,
+        take: limit,
+      }),
+    ]);
 
     const TIER_LABELS: Record<string, string> = {
       ELITE: 'Elite',
@@ -453,7 +464,7 @@ export class PromotionRelegationService {
       ACADEMY: 'Academy',
     };
 
-    return history.map((h) => {
+    const mapped = history.map((h) => {
       const entry = { ...h } as typeof h & { targetDescription?: string };
       if (h.type === 'RELEGATION' && h.fromLeagueId === h.toLeagueId && h.fromLeague) {
         const league = h.fromLeague as typeof h.fromLeague & {
@@ -492,6 +503,14 @@ export class PromotionRelegationService {
       }
       return entry;
     });
+
+    return {
+      items: mapped,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
   }
 }
 

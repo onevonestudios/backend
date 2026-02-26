@@ -160,11 +160,14 @@ export class EmailService {
       scheduledAt: string;
       leagueUrl: string;
       isOneHour: boolean;
+      minutesBefore?: number;
     },
   ): Promise<void> {
-    const subject = options.isOneHour
-      ? 'Match in 1 hour – oneVone Play'
-      : 'Match in 24 hours – oneVone Play';
+    const subject = options.minutesBefore
+      ? `Match in ${options.minutesBefore} minutes – oneVone Play`
+      : options.isOneHour
+        ? 'Match in 1 hour – oneVone Play'
+        : 'Match in 24 hours – oneVone Play';
 
     const html = this.templateService.renderTemplate('match-reminder', {
       title: subject,

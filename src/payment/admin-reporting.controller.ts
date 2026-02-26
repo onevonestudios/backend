@@ -45,6 +45,15 @@ export class AdminReportingController {
         }
       : { status: PaymentStatus.SUCCEEDED };
 
+    const refundWhere = sid
+      ? {
+          status: PaymentStatus.REFUNDED,
+          leagueRegistration: {
+            league: leagueSeasonWhere(sid),
+          },
+        }
+      : { status: PaymentStatus.REFUNDED };
+
     const disputeWherePending = sid
       ? { status: DisputeStatus.PENDING, matchResult: { match: { league: leagueSeasonWhere(sid) } } }
       : { status: DisputeStatus.PENDING };
@@ -65,6 +74,7 @@ export class AdminReportingController {
       cancelled,
       draft,
       revenueAgg,
+      refundAgg,
       paidCount,
       openDisputes,
       resolvedDisputes,
@@ -96,6 +106,10 @@ export class AdminReportingController {
         where: paymentWhere,
         _sum: { amountCents: true },
       }),
+      this.prisma.payment.aggregate({
+        where: refundWhere,
+        _sum: { amountCents: true },
+      }),
       this.prisma.payment.count({ where: paymentWhere }),
       this.prisma.matchDispute.count({ where: disputeWherePending }),
       this.prisma.matchDispute.count({ where: disputeWhereResolved }),
@@ -111,11 +125,15 @@ export class AdminReportingController {
       DRAFT: draft,
     };
 
+    const totalRevenueCents = revenueAgg._sum.amountCents ?? 0;
+    const totalRefundedCents = refundAgg._sum.amountCents ?? 0;
     const data = {
       totalUsers,
       totalLeagues,
       leaguesByStatus,
-      totalRevenueCents: revenueAgg._sum.amountCents ?? 0,
+      totalRevenueCents,
+      totalRefundedCents,
+      netRevenueCents: Math.max(0, totalRevenueCents - totalRefundedCents),
       paidRegistrationCount: paidCount,
       openDisputesCount: openDisputes,
       resolvedDisputesCount: resolvedDisputes,

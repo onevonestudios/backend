@@ -5,6 +5,7 @@ import { EmailService } from '../common/email/email.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
 import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
+import { BulkSetUserSkillTierDto } from './dto/bulk-set-skill-tier.dto';
 import { InviteAdminDto } from './dto/invite-admin.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Prisma, User } from '@prisma/client';
@@ -396,6 +397,47 @@ export class UsersService {
     });
 
     return this.getProfile(userId);
+  }
+
+  async setBulkUserSkillTier(adminId: string, dto: BulkSetUserSkillTierDto) {
+    const activeCodes = await this.gameVersionService.getActiveCodes();
+    const gameVersion = dto.gameVersion && activeCodes.includes(dto.gameVersion)
+      ? dto.gameVersion
+      : (activeCodes[0] ?? 'FC25');
+
+    const updatedIds: string[] = [];
+    await this.prisma.$transaction(async (tx) => {
+      for (const userId of dto.userIds) {
+        const user = await tx.user.findUnique({ where: { id: userId } });
+        if (!user) {
+          continue;
+        }
+        await tx.skillVerification.create({
+          data: {
+            userId,
+            gameVersion,
+            screenshotUrl: 'admin-override',
+            status: VerificationStatus.APPROVED,
+            skillTier: dto.skillTier,
+            reviewedBy: adminId,
+            reviewedAt: new Date(),
+          },
+        });
+        updatedIds.push(userId);
+      }
+    });
+
+    for (const userId of updatedIds) {
+      await this.audit.log({
+        actorId: adminId,
+        action: AuditAction.USER_SKILL_TIER_SET,
+        entityType: 'User',
+        entityId: userId,
+        details: { skillTier: dto.skillTier, gameVersion },
+      });
+    }
+
+    return { updatedCount: updatedIds.length };
   }
 
   /**
