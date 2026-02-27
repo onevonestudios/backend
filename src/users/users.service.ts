@@ -254,11 +254,30 @@ export class UsersService {
   async getAllUsers(
     page: number = 1,
     limit: number = 20,
-    filters?: { role?: string; skillTier?: string; search?: string; status?: 'active' | 'disabled' },
+    filters?: {
+      role?: string;
+      skillTier?: string;
+      search?: string;
+      status?: 'active' | 'disabled';
+      registeredInSeasonId?: string;
+    },
   ) {
     const skip = (page - 1) * limit;
 
     const where: Prisma.UserWhereInput = {};
+    if (filters?.registeredInSeasonId?.trim()) {
+      const seasonId = filters.registeredInSeasonId.trim();
+      where.leagueRegistrations = {
+        some: {
+          league: {
+            OR: [
+              { seasonId: seasonId },
+              { seasonTier: { seasonId: seasonId } },
+            ],
+          },
+        },
+      };
+    }
     if (filters?.role) {
       if (filters.role === 'ALL_ADMINS') {
         where.role = { in: ['ADMIN', 'SUPER_ADMIN'] };

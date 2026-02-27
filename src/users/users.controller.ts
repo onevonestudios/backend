@@ -190,16 +190,18 @@ export class UsersController {
     @Query('skillTier') skillTier?: string,
     @Query('search') search?: string,
     @Query('status') status?: string,
+    @Query('registeredInSeasonId') registeredInSeasonId?: string,
   ) {
     return this.usersService.getAllUsers(
       page ? parseInt(page, 10) : 1,
       limit ? parseInt(limit, 10) : 20,
-      (role || skillTier || search || status)
+      (role || skillTier || search || status || registeredInSeasonId)
         ? {
             role: role || undefined,
             skillTier: skillTier || undefined,
             search: search || undefined,
             status: status === 'active' || status === 'disabled' ? status : undefined,
+            registeredInSeasonId: registeredInSeasonId?.trim() || undefined,
           }
         : undefined,
     );

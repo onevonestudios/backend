@@ -960,6 +960,12 @@ export class MatchesService {
       throw new NotFoundException('Reschedule request not found');
     }
 
+    if (!request.match || !request.matchId) {
+      throw new NotFoundException('Match not found for this reschedule request');
+    }
+
+    const matchId = request.matchId;
+
     if (request.status !== RescheduleRequestStatus.PENDING) {
       throw new BadRequestException('This request has already been responded to');
     }
@@ -977,7 +983,7 @@ export class MatchesService {
     if (dto.action === 'APPROVE') {
       await this.prisma.$transaction(async (tx) => {
         await tx.match.update({
-          where: { id: request.matchId },
+          where: { id: matchId },
           data: { scheduledDate: request.proposedScheduledDate },
         });
         await tx.matchRescheduleRequest.update({
@@ -989,7 +995,7 @@ export class MatchesService {
           },
         });
         await tx.matchReminderSent.deleteMany({
-          where: { matchId: request.matchId },
+          where: { matchId },
         });
       });
 
@@ -1014,10 +1020,10 @@ export class MatchesService {
         title: 'Reschedule approved',
         body: `Your opponent approved the new time: ${newAt}.`,
         linkUrl: leagueUrl,
-        metadata: { matchId: request.matchId },
+        metadata: { matchId },
       });
 
-      return { status: 'APPROVED', matchId: request.matchId };
+      return { status: 'APPROVED', matchId };
     }
 
     await this.prisma.matchRescheduleRequest.update({
@@ -1038,10 +1044,10 @@ export class MatchesService {
         ? `Your opponent declined the reschedule: ${dto.rejectionReason}`
         : 'Your opponent declined the reschedule request.',
       linkUrl: `${this.configService.app.frontendUrl ?? ''}/league/${request.match.leagueId}`,
-      metadata: { matchId: request.matchId },
+      metadata: { matchId },
     });
 
-    return { status: 'REJECTED', matchId: request.matchId };
+    return { status: 'REJECTED', matchId };
   }
 }
 

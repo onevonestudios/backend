@@ -654,7 +654,8 @@ enum RescheduleRequestStatus {
 
 model MatchRescheduleRequest {
   id                    String                    @id @default(cuid())
-  matchId                String
+  matchId                String?
+  championsLeagueMatchId String?
   requestedById          String
   proposedScheduledDate  DateTime
   status                 RescheduleRequestStatus  @default(PENDING)
@@ -664,11 +665,13 @@ model MatchRescheduleRequest {
   createdAt              DateTime                 @default(now())
   updatedAt              DateTime                 @updatedAt
 
-  match       Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  match       Match? @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  championsLeagueMatch ChampionsLeagueMatch? @relation(fields: [championsLeagueMatchId], references: [id], onDelete: Cascade)
   requestedBy User  @relation("RescheduleRequestedBy", fields: [requestedById], references: [id])
   respondedBy User? @relation("RescheduleRespondedBy", fields: [respondedById], references: [id], onDelete: SetNull)
 
   @@index([matchId])
+  @@index([championsLeagueMatchId])
   @@index([requestedById])
   @@index([status])
   @@map("match_reschedule_requests")
@@ -741,10 +744,10 @@ model ChampionsLeagueParticipant {
   id                  String   @id @default(cuid())
   championsLeagueId   String
   userId              String
-  sourceLeagueId      String
-  divisionName        String
-  positionInDivision  Int      // 1-4
-  seed                Int      // 1-16 for bracket order
+  sourceLeagueId      String?  // null for manually added participants
+  divisionName        String?  // null for manually added participants
+  positionInDivision  Int?    // null for manually added participants; 1-4 when from eligibility
+  seed                Int     // 1-16 for bracket order
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -782,6 +785,7 @@ model ChampionsLeagueMatch {
   winner          User?           @relation("CLMatchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
   nextMatch       ChampionsLeagueMatch?  @relation("BracketAdvance", fields: [nextMatchId], references: [id], onDelete: SetNull)
   prevMatches     ChampionsLeagueMatch[] @relation("BracketAdvance")
+  rescheduleRequests MatchRescheduleRequest[]
 
   @@index([championsLeagueId])
   @@index([round])
