@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
-import { Prisma, WalletTransactionType } from '@prisma/client';
+import { AuditAction, Prisma, WalletTransactionType } from '@prisma/client';
 
 @Injectable()
 export class WalletService {
@@ -92,6 +92,69 @@ export class WalletService {
     });
   }
 
+  async adminAdjust(
+    userId: string,
+    amountCents: number,
+    description: string,
+    auditContext?: { actorId: string },
+  ): Promise<{ balanceCents: number; transactionId: string }> {
+    if (amountCents === 0) {
+      throw new BadRequestException('amountCents must not be zero');
+    }
+    const metadata = { description: description.trim() } as Prisma.InputJsonValue | undefined;
+
+    return this.prisma.$transaction(async (tx) => {
+      const wallet = await tx.userWallet.findUnique({ where: { userId } });
+      const current = wallet?.balanceCents ?? 0;
+      const balanceAfter = current + amountCents;
+
+      if (balanceAfter < 0) {
+        throw new BadRequestException('Insufficient wallet balance for this debit');
+      }
+
+      let referenceType: string | null = null;
+      let referenceId: string | null = null;
+
+      if (auditContext) {
+        const auditLog = await tx.auditLog.create({
+          data: {
+            actorId: auditContext.actorId,
+            action: AuditAction.WALLET_ADJUSTMENT,
+            entityType: 'User',
+            entityId: userId,
+            details: {
+              amountCents,
+              description: description.trim(),
+              balanceCentsAfter: balanceAfter,
+            } as Prisma.InputJsonValue,
+          },
+        });
+        referenceType = 'WALLET_ADJUSTMENT';
+        referenceId = auditLog.id;
+      }
+
+      await tx.userWallet.upsert({
+        where: { userId },
+        create: { userId, balanceCents: balanceAfter },
+        update: { balanceCents: balanceAfter },
+      });
+
+      const transaction = await tx.walletTransaction.create({
+        data: {
+          userId,
+          amountCents,
+          type: 'ADJUSTMENT',
+          referenceType: referenceType ?? undefined,
+          referenceId: referenceId ?? undefined,
+          balanceCentsAfter: balanceAfter,
+          metadata,
+        },
+      });
+
+      return { balanceCents: balanceAfter, transactionId: transaction.id };
+    });
+  }
+
   async getTransactions(
     userId: string,
     options: { limit?: number; offset?: number } = {},
@@ -105,6 +168,65 @@ export class WalletService {
         skip: offset,
       }),
       this.prisma.walletTransaction.count({ where: { userId } }),
+    ]);
+    return { items, total };
+  }
+
+  async getAllTransactionsForAdmin(options: {
+    userId?: string;
+    type?: WalletTransactionType;
+    dateFrom?: Date;
+    dateTo?: Date;
+    limit?: number;
+    offset?: number;
+  }) {
+    const limit = Math.min(options.limit ?? 50, 100);
+    const offset = Math.max(0, options.offset ?? 0);
+    const where: Prisma.WalletTransactionWhereInput = {};
+    const userFilter = options.userId?.trim();
+    if (userFilter) {
+      const matchingUsers = await this.prisma.user.findMany({
+        where: {
+          OR: [
+            { id: userFilter },
+            { email: { contains: userFilter, mode: 'insensitive' } },
+            { profile: { displayName: { contains: userFilter, mode: 'insensitive' } } },
+          ],
+        },
+        select: { id: true },
+      });
+      const userIds = matchingUsers.map((u) => u.id);
+      where.userId = userIds.length > 0 ? { in: userIds } : { in: [] };
+    }
+    if (options.type) {
+      where.type = options.type;
+    }
+    if (options.dateFrom || options.dateTo) {
+      where.createdAt = {};
+      if (options.dateFrom) {
+        where.createdAt.gte = options.dateFrom;
+      }
+      if (options.dateTo) {
+        where.createdAt.lte = options.dateTo;
+      }
+    }
+    const [items, total] = await Promise.all([
+      this.prisma.walletTransaction.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip: offset,
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              profile: { select: { displayName: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.walletTransaction.count({ where }),
     ]);
     return { items, total };
   }

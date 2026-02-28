@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AuditService } from './audit.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -19,6 +19,15 @@ import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-re
 @ApiBearerAuth('JWT-auth')
 export class AuditController {
   constructor(private readonly auditService: AuditService) {}
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get audit log by ID (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Audit log' })
+  @ApiResponse({ status: 404, description: 'Audit log not found' })
+  async findById(@Param('id') id: string): Promise<ApiResponseInterface<unknown>> {
+    const result = await this.auditService.findById(id);
+    return response(result, 'Audit log retrieved successfully');
+  }
 
   @Get()
   @ApiOperation({ summary: 'List audit logs (Admin only)' })

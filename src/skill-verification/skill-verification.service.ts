@@ -3,9 +3,11 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import { FileUploadService } from '../common/file-upload/file-upload.service';
 import { GameVersionService } from '../game-version/game-version.service';
+import { AuditService } from '../audit/audit.service';
 import { SubmitVerificationDto } from './dto/submit-verification.dto';
 import { ReviewVerificationDto } from './dto/review-verification.dto';
-import { VerificationStatus, SkillTier } from '@prisma/client';
+import { VerificationStatus, SkillTier, AuditAction, NotificationType } from '@prisma/client';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   SkillVerificationSubmittedEvent,
   SkillVerificationReviewedEvent,
@@ -18,6 +20,8 @@ export class SkillVerificationService {
     private fileUploadService: FileUploadService,
     private gameVersionService: GameVersionService,
     private eventEmitter: EventEmitter2,
+    private auditService: AuditService,
+    private notificationsService: NotificationsService,
   ) {}
 
   async submitVerification(
@@ -171,6 +175,30 @@ export class SkillVerificationService {
           },
         },
       },
+    });
+
+    await this.auditService.log({
+      actorId: reviewerId,
+      action: status === VerificationStatus.APPROVED ? AuditAction.SKILL_VERIFICATION_APPROVED : AuditAction.SKILL_VERIFICATION_REJECTED,
+      entityType: 'SkillVerification',
+      entityId: verificationId,
+      details: {
+        userId: verification.userId,
+        gameVersion: verification.gameVersion,
+        ...(status === VerificationStatus.APPROVED && skillTier != null && { skillTier }),
+        ...(adminNotes != null && adminNotes !== '' && { adminNotes }),
+      },
+    });
+
+    await this.notificationsService.create({
+      userId: verification.userId,
+      type: status === VerificationStatus.APPROVED ? NotificationType.SKILL_VERIFICATION_APPROVED : NotificationType.SKILL_VERIFICATION_REJECTED,
+      title: status === VerificationStatus.APPROVED ? 'Skill verification approved' : 'Skill verification rejected',
+      body:
+        status === VerificationStatus.APPROVED
+          ? (skillTier != null ? `Your ${verification.gameVersion} verification was approved. Tier assigned: ${skillTier}.` : 'Your skill verification was approved.')
+          : (adminNotes?.trim() ? `Your ${verification.gameVersion} verification was rejected. ${adminNotes.trim()}` : `Your ${verification.gameVersion} verification was rejected. You can submit again from your profile.`),
+      linkUrl: '/profile/verify',
     });
 
     // Emit skill verification reviewed event
