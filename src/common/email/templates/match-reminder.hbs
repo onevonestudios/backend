@@ -1,5 +1,5 @@
 <h1>MATCH <span class="gradient-text">REMINDER</span></h1>
-<p>Your league match is coming up {{#if isOneHour}}<strong>in 1 hour</strong>{{else}}<strong>in 24 hours</strong>{{/if}}.</p>
+<p>Your league match is coming up {{#if minutesBefore}}<strong>in {{minutesBefore}} minutes</strong>{{else}}{{#if isOneHour}}<strong>in 1 hour</strong>{{else}}<strong>in 24 hours</strong>{{/if}}{{/if}}.</p>
 
 <div class="status-card" style="text-align: center;">
   <p style="font-size: 14px; color: #94a3b8; margin-bottom: 5px;">{{leagueName}}</p>

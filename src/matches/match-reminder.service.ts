@@ -2,14 +2,23 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
 import { EmailService } from '../common/email/email.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { Cron } from '@nestjs/schedule';
 import { CronSchedule } from '../common/constants/cron-schedule';
-import { MatchStatus } from '@prisma/client';
-import { MatchReminderType } from '@prisma/client';
+import { MatchStatus, MatchReminderType, NotificationType } from '@prisma/client';
 
 const TWENTY_FOUR_HOUR_MS = 24 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const WINDOW_MINUTES = 15;
+const ONE_MINUTE_MS = 60 * 1000;
+
+const REMINDER_TYPE_TO_NOTIFICATION: Record<MatchReminderType, NotificationType> = {
+  [MatchReminderType.TWENTY_FOUR_HOUR]: NotificationType.MATCH_REMINDER_24H,
+  [MatchReminderType.ONE_HOUR]: NotificationType.MATCH_REMINDER_1H,
+  [MatchReminderType.FIFTEEN_MINUTES]: NotificationType.MATCH_REMINDER_15M,
+  [MatchReminderType.FIVE_MINUTES]: NotificationType.MATCH_REMINDER_5M,
+  [MatchReminderType.ONE_MINUTE]: NotificationType.MATCH_REMINDER_1M,
+};
 
 @Injectable()
 export class MatchReminderService {
@@ -19,6 +28,7 @@ export class MatchReminderService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
     private readonly emailService: EmailService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   @Cron(CronSchedule.EVERY_15_MINUTES)
@@ -111,10 +121,28 @@ export class MatchReminderService {
         }
 
         await this.prisma.matchReminderSent.createMany({
-          data: [
-            { matchId: match.id, type },
-          ],
+          data: [{ matchId: match.id, type }],
           skipDuplicates: true,
+        });
+
+        const notifType = REMINDER_TYPE_TO_NOTIFICATION[type];
+        const title = isOneHour ? 'Match in 1 hour' : 'Match in 24 hours';
+        const body = `Your match vs ${opponentName1} in ${leagueName} is at ${scheduledAt}.`;
+        await this.notificationsService.create({
+          userId: match.player1Id,
+          type: notifType,
+          title,
+          body,
+          linkUrl: leagueUrl,
+          metadata: { matchId: match.id },
+        });
+        await this.notificationsService.create({
+          userId: match.player2Id,
+          type: notifType,
+          title,
+          body: `Your match vs ${opponentName2} in ${leagueName} is at ${scheduledAt}.`,
+          linkUrl: leagueUrl,
+          metadata: { matchId: match.id },
         });
 
         this.logger.log(
@@ -123,6 +151,118 @@ export class MatchReminderService {
       } catch (err: unknown) {
         this.logger.error(
           `Failed to send match reminder for match ${match.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  }
+
+  @Cron(CronSchedule.EVERY_MINUTE)
+  async sendKickOffReminders() {
+    const now = new Date();
+    const frontendUrl = this.configService.app.frontendUrl ?? '';
+
+    for (const minutes of [15, 5, 1] as const) {
+      const windowStart = new Date(now.getTime() + minutes * ONE_MINUTE_MS);
+      const windowEnd = new Date(now.getTime() + (minutes + 1) * ONE_MINUTE_MS);
+      const type =
+        minutes === 15
+          ? MatchReminderType.FIFTEEN_MINUTES
+          : minutes === 5
+            ? MatchReminderType.FIVE_MINUTES
+            : MatchReminderType.ONE_MINUTE;
+
+      await this.sendShortRemindersInWindow(windowStart, windowEnd, type, minutes, frontendUrl);
+    }
+  }
+
+  private async sendShortRemindersInWindow(
+    windowStart: Date,
+    windowEnd: Date,
+    type: MatchReminderType,
+    minutesBefore: number,
+    frontendUrl: string,
+  ) {
+    const matches = await this.prisma.match.findMany({
+      where: {
+        status: MatchStatus.SCHEDULED,
+        scheduledDate: { gte: windowStart, lte: windowEnd },
+        reminderSent: { none: { type } },
+      },
+      include: {
+        player1: { include: { profile: true } },
+        player2: { include: { profile: true } },
+        league: true,
+      },
+    });
+
+    for (const match of matches) {
+      try {
+        const scheduledAt = match.scheduledDate.toLocaleString('en-GB', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        });
+        const leagueUrl = `${frontendUrl}/league/${match.leagueId}`;
+        const leagueName = match.league.name;
+        const opponentName1 =
+          match.player2.profile?.displayName ?? match.player2.email ?? 'Opponent';
+        const opponentName2 =
+          match.player1.profile?.displayName ?? match.player1.email ?? 'Opponent';
+
+        if (match.player1.email) {
+          await this.emailService.sendMatchReminderEmail(match.player1.email, {
+            leagueName,
+            opponentName: opponentName1,
+            scheduledAt,
+            leagueUrl,
+            isOneHour: false,
+            minutesBefore,
+          });
+        }
+        if (match.player2.email) {
+          await this.emailService.sendMatchReminderEmail(match.player2.email, {
+            leagueName,
+            opponentName: opponentName2,
+            scheduledAt,
+            leagueUrl,
+            isOneHour: false,
+            minutesBefore,
+          });
+        }
+
+        const notifType = REMINDER_TYPE_TO_NOTIFICATION[type];
+        const title = `Match in ${minutesBefore} minutes`;
+        const body = `Your match vs ${opponentName1} in ${leagueName} kicks off at ${scheduledAt}.`;
+        await this.notificationsService.create({
+          userId: match.player1Id,
+          type: notifType,
+          title,
+          body,
+          linkUrl: leagueUrl,
+          metadata: { matchId: match.id },
+        });
+        await this.notificationsService.create({
+          userId: match.player2Id,
+          type: notifType,
+          title,
+          body: `Your match vs ${opponentName2} in ${leagueName} kicks off at ${scheduledAt}.`,
+          linkUrl: leagueUrl,
+          metadata: { matchId: match.id },
+        });
+
+        await this.prisma.matchReminderSent.createMany({
+          data: [{ matchId: match.id, type }],
+          skipDuplicates: true,
+        });
+
+        this.logger.log(`Match reminder (${minutesBefore}m) sent for match ${match.id}`);
+      } catch (err: unknown) {
+        this.logger.error(
+          `Failed to send ${minutesBefore}m reminder for match ${match.id}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }

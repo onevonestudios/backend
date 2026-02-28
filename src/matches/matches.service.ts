@@ -7,9 +7,14 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import { FileUploadService } from '../common/file-upload/file-upload.service';
+import { ConfigService } from '../config/config.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
-import { ResultStatus, MatchStatus, DisputeStatus } from '@prisma/client';
+import type { CreateRescheduleRequestDto } from './dto/create-reschedule-request.dto';
+import type { RespondRescheduleDto } from './dto/respond-reschedule.dto';
+import { ResultStatus, MatchStatus, DisputeStatus, RescheduleRequestStatus } from '@prisma/client';
+import { NotificationType } from '@prisma/client';
 import { Cron } from '@nestjs/schedule';
 import { CronSchedule } from '../common/constants/cron-schedule';
 import {
@@ -28,6 +33,8 @@ export class MatchesService {
     private fileUploadService: FileUploadService,
     private eventEmitter: EventEmitter2,
     private audit: AuditService,
+    private configService: ConfigService,
+    private notificationsService: NotificationsService,
   ) {}
 
   async submitResult(userId: string, submitResultDto: SubmitResultDto, file?: Express.Multer.File) {
@@ -267,6 +274,14 @@ export class MatchesService {
         },
         league: true,
         season: true,
+        rescheduleRequests: {
+          where: { status: RescheduleRequestStatus.PENDING },
+          include: {
+            requestedBy: { include: { profile: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
       },
     });
 
@@ -488,6 +503,14 @@ export class MatchesService {
           },
         },
         result: true,
+        rescheduleRequests: {
+          where: { status: RescheduleRequestStatus.PENDING },
+          include: {
+            requestedBy: { include: { profile: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
       },
       orderBy: {
         scheduledDate: 'desc',
@@ -790,6 +813,235 @@ export class MatchesService {
         ),
       );
     }
+  }
+
+  private readonly RESCHEDULE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+  async createRescheduleRequest(matchId: string, userId: string, dto: CreateRescheduleRequestDto) {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        player1: { include: { profile: true } },
+        player2: { include: { profile: true } },
+        league: true,
+        season: true,
+        rescheduleRequests: { where: { status: RescheduleRequestStatus.PENDING }, take: 1 },
+      },
+    });
+
+    if (!match) {
+      throw new NotFoundException('Match not found');
+    }
+
+    if (match.player1Id !== userId && match.player2Id !== userId) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+
+    if (match.status !== MatchStatus.SCHEDULED) {
+      throw new BadRequestException('Only scheduled matches can be rescheduled');
+    }
+
+    const now = new Date();
+    const minRequestTime = new Date(match.scheduledDate.getTime() - this.RESCHEDULE_WINDOW_MS);
+    if (now.getTime() >= minRequestTime.getTime()) {
+      throw new BadRequestException(
+        'Reschedule requests must be made at least 24 hours before kick-off',
+      );
+    }
+
+    if (match.rescheduleRequests.length > 0) {
+      throw new BadRequestException('A reschedule request is already pending for this match');
+    }
+
+    const proposedDate = new Date(dto.proposedScheduledDate);
+    if (proposedDate.getTime() <= now.getTime()) {
+      throw new BadRequestException('Proposed date must be in the future');
+    }
+
+    // Use league's season dates (same as shown on league page / bulk update) so reschedule window matches admin-configured duration
+    const league = match.league as { seasonStartDate: Date; seasonEndDate: Date };
+    if (league?.seasonStartDate) {
+      const seasonStartOfDay = new Date(league.seasonStartDate);
+      seasonStartOfDay.setUTCHours(0, 0, 0, 0);
+      if (proposedDate < seasonStartOfDay) {
+        throw new BadRequestException('Proposed date must be on or after the season start');
+      }
+    }
+    if (league?.seasonEndDate) {
+      const seasonEndOfDay = new Date(league.seasonEndDate);
+      seasonEndOfDay.setUTCHours(23, 59, 59, 999);
+      if (proposedDate > seasonEndOfDay) {
+        throw new BadRequestException('Proposed date must be on or before the season end');
+      }
+    }
+
+    const opponentId = match.player1Id === userId ? match.player2Id : match.player1Id;
+    const requesterName =
+      match.player1Id === userId
+        ? match.player1.profile?.displayName ?? match.player1.email ?? 'Opponent'
+        : match.player2.profile?.displayName ?? match.player2.email ?? 'Opponent';
+
+    const request = await this.prisma.matchRescheduleRequest.create({
+      data: {
+        matchId,
+        requestedById: userId,
+        proposedScheduledDate: proposedDate,
+        status: RescheduleRequestStatus.PENDING,
+      },
+      include: {
+        requestedBy: { include: { profile: true } },
+      },
+    });
+
+    const frontendUrl = this.configService.app.frontendUrl ?? '';
+    const leagueUrl = `${frontendUrl}/league/${match.leagueId}`;
+    const proposedAt = proposedDate.toLocaleString('en-GB', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+    await this.notificationsService.create({
+      userId: opponentId,
+      type: NotificationType.MATCH_RESCHEDULE_REQUESTED,
+      title: 'Match reschedule requested',
+      body: `${requesterName} requested to reschedule your league match to ${proposedAt}. Open the league to approve or reject.`,
+      linkUrl: leagueUrl,
+      metadata: { matchId, requestId: request.id },
+    });
+
+    return request;
+  }
+
+  async getRescheduleRequestForMatch(matchId: string, userId: string) {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        rescheduleRequests: {
+          where: { status: RescheduleRequestStatus.PENDING },
+          include: { requestedBy: { include: { profile: true } } },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
+    });
+
+    if (!match) {
+      throw new NotFoundException('Match not found');
+    }
+
+    if (match.player1Id !== userId && match.player2Id !== userId) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+
+    return match.rescheduleRequests[0] ?? null;
+  }
+
+  async respondToRescheduleRequest(requestId: string, userId: string, dto: RespondRescheduleDto) {
+    const request = await this.prisma.matchRescheduleRequest.findUnique({
+      where: { id: requestId },
+      include: {
+        match: {
+          include: {
+            player1: { include: { profile: true } },
+            player2: { include: { profile: true } },
+            league: true,
+          },
+        },
+        requestedBy: { include: { profile: true } },
+      },
+    });
+
+    if (!request) {
+      throw new NotFoundException('Reschedule request not found');
+    }
+
+    if (request.status !== RescheduleRequestStatus.PENDING) {
+      throw new BadRequestException('This request has already been responded to');
+    }
+
+    const opponentOfRequester =
+      request.match.player1Id === request.requestedById
+        ? request.match.player2Id
+        : request.match.player1Id;
+    if (userId !== opponentOfRequester) {
+      throw new ForbiddenException('Only the opponent can approve or reject the reschedule request');
+    }
+
+    const now = new Date();
+
+    if (dto.action === 'APPROVE') {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.match.update({
+          where: { id: request.matchId },
+          data: { scheduledDate: request.proposedScheduledDate },
+        });
+        await tx.matchRescheduleRequest.update({
+          where: { id: requestId },
+          data: {
+            status: RescheduleRequestStatus.APPROVED,
+            respondedById: userId,
+            respondedAt: now,
+          },
+        });
+        await tx.matchReminderSent.deleteMany({
+          where: { matchId: request.matchId },
+        });
+      });
+
+      const requesterName =
+        request.requestedBy.profile?.displayName ??
+        request.requestedBy.email ??
+        'Opponent';
+      const frontendUrl = this.configService.app.frontendUrl ?? '';
+      const leagueUrl = `${frontendUrl}/league/${request.match.leagueId}`;
+      const newAt = request.proposedScheduledDate.toLocaleString('en-GB', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+
+      await this.notificationsService.create({
+        userId: request.requestedById,
+        type: NotificationType.MATCH_RESCHEDULE_APPROVED,
+        title: 'Reschedule approved',
+        body: `Your opponent approved the new time: ${newAt}.`,
+        linkUrl: leagueUrl,
+        metadata: { matchId: request.matchId },
+      });
+
+      return { status: 'APPROVED', matchId: request.matchId };
+    }
+
+    await this.prisma.matchRescheduleRequest.update({
+      where: { id: requestId },
+      data: {
+        status: RescheduleRequestStatus.REJECTED,
+        respondedById: userId,
+        respondedAt: now,
+        rejectionReason: dto.rejectionReason ?? null,
+      },
+    });
+
+    await this.notificationsService.create({
+      userId: request.requestedById,
+      type: NotificationType.MATCH_RESCHEDULE_REJECTED,
+      title: 'Reschedule rejected',
+      body: dto.rejectionReason
+        ? `Your opponent declined the reschedule: ${dto.rejectionReason}`
+        : 'Your opponent declined the reschedule request.',
+      linkUrl: `${this.configService.app.frontendUrl ?? ''}/league/${request.match.leagueId}`,
+      metadata: { matchId: request.matchId },
+    });
+
+    return { status: 'REJECTED', matchId: request.matchId };
   }
 }
 

@@ -18,6 +18,10 @@ import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
 import { resolveDisputeSchema } from './dto/resolve-dispute.dto';
 import type { ResolveDisputeDto } from './dto/resolve-dispute.dto';
+import { createRescheduleRequestSchema } from './dto/create-reschedule-request.dto';
+import type { CreateRescheduleRequestDto } from './dto/create-reschedule-request.dto';
+import { respondRescheduleSchema } from './dto/respond-reschedule.dto';
+import type { RespondRescheduleDto } from './dto/respond-reschedule.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -145,6 +149,44 @@ export class MatchesController {
   @ApiResponse({ status: 200, description: 'Matches retrieved successfully' })
   async getLeagueMatches(@Param('leagueId') leagueId: string) {
     return this.matchesService.getLeagueMatches(leagueId);
+  }
+
+  @Post(':matchId/reschedule-request')
+  @ApiOperation({ summary: 'Request to reschedule a match (24h before kick-off, mutual approval)' })
+  @ApiResponse({ status: 201, description: 'Reschedule request created' })
+  @ApiResponse({ status: 400, description: 'Invalid request or too close to kick-off' })
+  async createRescheduleRequest(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+    @Body() body: unknown,
+  ) {
+    const dto = createRescheduleRequestSchema.parse(body) as CreateRescheduleRequestDto;
+    const data = await this.matchesService.createRescheduleRequest(matchId, user.id, dto);
+    return response(data, 'Reschedule request created');
+  }
+
+  @Get(':matchId/reschedule-request')
+  @ApiOperation({ summary: 'Get pending reschedule request for a match' })
+  @ApiResponse({ status: 200, description: 'Pending request or null' })
+  async getRescheduleRequest(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+  ) {
+    const data = await this.matchesService.getRescheduleRequestForMatch(matchId, user.id);
+    return response(data, 'Reschedule request retrieved');
+  }
+
+  @Patch('reschedule-requests/:requestId/respond')
+  @ApiOperation({ summary: 'Approve or reject a reschedule request (opponent only)' })
+  @ApiResponse({ status: 200, description: 'Response recorded' })
+  async respondToRescheduleRequest(
+    @Param('requestId') requestId: string,
+    @CurrentUser() user: any,
+    @Body() body: unknown,
+  ) {
+    const dto = respondRescheduleSchema.parse(body) as RespondRescheduleDto;
+    const data = await this.matchesService.respondToRescheduleRequest(requestId, user.id, dto);
+    return response(data, 'Reschedule response recorded');
   }
 
   @Get(':id')

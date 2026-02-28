@@ -76,7 +76,7 @@ export class PromotionRelegationController {
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @RequirePermissions(Permission.VIEW_PROMOTION_RELEGATION)
   @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'Get all promotion/relegation history (Admin only)' })
+  @ApiOperation({ summary: 'Get all promotion/relegation history (Admin only, paginated)' })
   @ApiResponse({ status: 200, description: 'History retrieved successfully' })
   async getAllPromotionHistory(
     @Query('userId') userId?: string,
@@ -86,7 +86,11 @@ export class PromotionRelegationController {
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
     @Query('playerSearch') playerSearch?: string,
+    @Query('page') pageStr?: string,
+    @Query('limit') limitStr?: string,
   ) {
+    const page = pageStr != null ? parseInt(pageStr, 10) : undefined;
+    const limit = limitStr != null ? parseInt(limitStr, 10) : undefined;
     const data = await this.promotionRelegationService.getPromotionHistory({
       userId,
       seasonId,
@@ -95,6 +99,8 @@ export class PromotionRelegationController {
       dateFrom,
       dateTo,
       playerSearch,
+      page: Number.isFinite(page) ? page : undefined,
+      limit: Number.isFinite(limit) ? limit : undefined,
     });
     return response(data, 'History retrieved successfully');
   }

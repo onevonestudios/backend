@@ -12,7 +12,9 @@ import { RegisterLeagueDto } from './dto/register-league.dto';
 import {
   LeagueStatus,
   MatchStatus,
+  PaymentStatus,
   RegistrationStatus,
+  RescheduleRequestStatus,
   ResultStatus,
   SeasonStatus,
   TierType,
@@ -447,6 +449,12 @@ export class LeaguesService {
               },
             },
             result: true,
+            rescheduleRequests: {
+              where: { status: RescheduleRequestStatus.PENDING },
+              include: { requestedBy: { include: { profile: true } } },
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
           },
         },
       },
@@ -515,6 +523,12 @@ export class LeaguesService {
       }
     }
 
+    const regInclude = {
+      user: { include: { profile: true } },
+      league: true,
+      payment: true,
+    };
+
     // Check if already registered (or has pending payment to resume)
     const existingRegistration = await this.prisma.leagueRegistration.findUnique({
       where: {
@@ -526,6 +540,125 @@ export class LeaguesService {
     });
 
     if (existingRegistration) {
+      // Re-join after withdraw: reuse same registration row, set to PENDING
+      if (existingRegistration.status === RegistrationStatus.WITHDRAWN) {
+        const seasonIdForRejoin = league.seasonId ?? league.seasonTier?.seasonId;
+        const myActiveRegistrationCount = await this.prisma.leagueRegistration.count({
+          where: {
+            userId,
+            status: { in: [RegistrationStatus.PENDING, RegistrationStatus.APPROVED] },
+            league: {
+              status: { notIn: [LeagueStatus.COMPLETED, LeagueStatus.CANCELLED] },
+              ...(seasonIdForRejoin
+                ? { seasonId: seasonIdForRejoin }
+                : { seasonId: null }),
+            },
+          },
+        });
+        if (myActiveRegistrationCount >= 1) {
+          throw new BadRequestException(
+            seasonIdForRejoin
+              ? 'You can join at most one league per season'
+              : 'You can join at most one league',
+          );
+        }
+        if (league.registrations.length >= league.maxPlayers) {
+          throw new BadRequestException('League is full');
+        }
+        const userSkillTier = await this.skillVerificationService.getUserSkillTier(
+          userId,
+          league.gameVersion,
+        );
+        const leagueTiers = league.seasonTierId ? [league.seasonTier!.tier] : league.tiers;
+        if (!userSkillTier || !leagueTiers.includes(userSkillTier)) {
+          throw new BadRequestException(
+            `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join the league. Consider joining a lower league for better gaming experience.`,
+          );
+        }
+        const seasonIdForEligibility = league.seasonId ?? league.seasonTier?.season?.id;
+        const leagueTierType =
+          league.tierType ?? tierTypeFromDivisionName(league.division?.name);
+        if (seasonIdForEligibility != null && leagueTierType != null) {
+          const eligibility = await this.prisma.seasonEligibility.findUnique({
+            where: {
+              userId_forSeasonId: { userId, forSeasonId: seasonIdForEligibility },
+            },
+          });
+          if (
+            eligibility != null &&
+            !eligibility.allowedTierTypes.includes(leagueTierType)
+          ) {
+            throw new BadRequestException(
+              'You are not eligible to register for this league tier this season. Your eligibility is for Conference or lower due to relegation.',
+            );
+          }
+        }
+        if (league.platform) {
+          const platformLink = await this.prisma.gamingPlatformLink.findFirst({
+            where: {
+              userId,
+              platform: league.platform,
+              gameVersion: league.gameVersion,
+            },
+          });
+          if (!platformLink) {
+            throw new BadRequestException(
+              `You must link your ${league.platform} account for ${league.gameVersion} before registering`,
+            );
+          }
+        }
+
+        const updated = await this.prisma.leagueRegistration.update({
+          where: { id: existingRegistration.id },
+          data: { status: RegistrationStatus.PENDING, approvedAt: null },
+          include: regInclude,
+        });
+
+        const entryFeeCentsRejoin =
+          league.entryFeeCentsAtCreation ?? league.seasonTier?.entryFeeCents ?? 0;
+
+        if (entryFeeCentsRejoin > 0) {
+          const payment = await (this.prisma as any).payment.findFirst({
+            where: { leagueRegistrationId: existingRegistration.id },
+          });
+          if (payment?.status === 'SUCCEEDED') {
+            return updated;
+          }
+          const existingPayment = await (this.prisma as any).payment.findFirst({
+            where: { leagueRegistrationId: existingRegistration.id },
+          });
+          if (!existingPayment) {
+            await (this.prisma as any).payment.create({
+              data: {
+                leagueRegistrationId: existingRegistration.id,
+                amountCents: entryFeeCentsRejoin,
+                currency: 'usd',
+                status: 'PENDING',
+              },
+            });
+          } else if (existingPayment.status !== 'PENDING') {
+            await (this.prisma as any).payment.update({
+              where: { id: existingPayment.id },
+              data: { status: 'PENDING', paidAt: null, stripePaymentIntentId: null },
+            });
+          }
+          const { clientSecret } =
+            await this.paymentService.createPaymentIntentForLeagueRegistration(
+              existingRegistration.id,
+              entryFeeCentsRejoin,
+              'usd',
+              userId,
+            );
+          return {
+            registration: updated,
+            clientSecret,
+            amountCents: entryFeeCentsRejoin,
+          };
+        }
+
+        return updated;
+      }
+
       const entryFeeCentsForCheck =
         league.entryFeeCentsAtCreation ?? league.seasonTier?.entryFeeCents ?? 0;
       if (entryFeeCentsForCheck > 0) {
@@ -578,7 +711,7 @@ export class LeaguesService {
       throw new ConflictException('You are already registered for this league');
     }
 
-    // Max 2 leagues per season (when league has seasonId); else global max 2 for legacy leagues
+    // Max 1 league per season (when league has seasonId); else global max 1 for legacy leagues
     const seasonId = league.seasonId ?? league.seasonTier?.seasonId;
     const myActiveRegistrationCount = await this.prisma.leagueRegistration.count({
       where: {
@@ -592,11 +725,11 @@ export class LeaguesService {
         },
       },
     });
-    if (myActiveRegistrationCount >= 2) {
+    if (myActiveRegistrationCount >= 1) {
       throw new BadRequestException(
         seasonId
-          ? 'You can join at most 2 leagues per season'
-          : 'You can join at most 2 leagues',
+          ? 'You can join at most one league per season'
+          : 'You can join at most one league',
       );
     }
 
@@ -659,12 +792,6 @@ export class LeaguesService {
       league.entryFeeCentsAtCreation ??
       league.seasonTier?.entryFeeCents ??
       0;
-
-    const regInclude = {
-      user: { include: { profile: true } },
-      league: true,
-      payment: true,
-    };
 
     if (entryFeeCents === 0) {
       const registration = await this.prisma.leagueRegistration.create({
@@ -965,6 +1092,111 @@ export class LeaguesService {
   }
 
   /**
+   * List registrations that are eligible for refund (Admin only).
+   * Eligible: WITHDRAWN + paid not refunded, or APPROVED + league CANCELLED + paid not refunded.
+   * Two explicit queries so CANCELLED leagues are always considered.
+   */
+  async getRegistrationsDueRefund() {
+    const includeRef = {
+      league: { select: { id: true, name: true, status: true } },
+      payment: { select: { id: true, amountCents: true, status: true } },
+      user: {
+        select: {
+          id: true,
+          email: true,
+          profile: { select: { displayName: true } },
+        },
+      },
+    } as const;
+
+    const [withdrawn, cancelledLeague] = await Promise.all([
+      this.prisma.leagueRegistration.findMany({
+        where: {
+          status: RegistrationStatus.WITHDRAWN,
+          payment: { status: PaymentStatus.SUCCEEDED },
+        },
+        include: includeRef,
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.leagueRegistration.findMany({
+        where: {
+          status: RegistrationStatus.APPROVED,
+          league: { status: LeagueStatus.CANCELLED },
+          payment: { status: PaymentStatus.SUCCEEDED },
+        },
+        include: includeRef,
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const byId = new Map(
+      [...withdrawn, ...cancelledLeague].map((r) => [r.id, r]),
+    );
+    return Array.from(byId.values()).sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+  }
+
+  /**
+   * Issue refund for a withdrawn registration that had a successful payment. Admin only.
+   * Credits the user's wallet with type REFUND and sets Payment.status to REFUNDED.
+   */
+  async refundWithdrawnRegistration(registrationId: string) {
+    const registration = await this.prisma.leagueRegistration.findUnique({
+      where: { id: registrationId },
+      include: {
+        league: { select: { id: true, name: true, status: true } },
+        payment: true,
+      },
+    });
+
+    if (!registration) {
+      throw new NotFoundException('Registration not found');
+    }
+
+    const league = registration.league as { id: string; name: string; status: string };
+    const isWithdrawn = registration.status === RegistrationStatus.WITHDRAWN;
+    const isApprovedInCancelledLeague =
+      registration.status === RegistrationStatus.APPROVED && league?.status === LeagueStatus.CANCELLED;
+
+    if (!isWithdrawn && !isApprovedInCancelledLeague) {
+      throw new BadRequestException(
+        'Refund is only allowed for withdrawn registrations or for approved registrations when the league is cancelled',
+      );
+    }
+
+    const payment = registration.payment;
+    if (!payment) {
+      throw new BadRequestException('No payment record for this registration');
+    }
+
+    if (payment.status === 'REFUNDED') {
+      throw new BadRequestException('This registration has already been refunded');
+    }
+
+    if (payment.status !== 'SUCCEEDED') {
+      throw new BadRequestException('Refund is only allowed when payment succeeded');
+    }
+
+    await this.walletService.addFunds(
+      registration.userId,
+      payment.amountCents,
+      'REFUND',
+      'LeagueRegistration',
+      registrationId,
+      { leagueName: (registration.league as { name: string }).name },
+    );
+
+    await this.prisma.payment.update({
+      where: { id: payment.id },
+      data: { status: 'REFUNDED' },
+    });
+
+    return { refundedCents: payment.amountCents };
+  }
+
+  /**
    * Generate round-robin fixtures for a league and create zero PlayerStatistics for standings.
    * Idempotent: no-op if fixtures already exist for the current season.
    */
@@ -1013,13 +1245,13 @@ export class LeaguesService {
       throw new BadRequestException('At least 2 approved players are required to generate fixtures');
     }
 
-    // Use league's season dates so fixture window matches what the league page shows
+    // Use league's season dates (stipulated on league/bulk update) so all fixture times fall within season start–end
     const seasonStart = new Date(league.seasonStartDate);
+    seasonStart.setUTCHours(0, 0, 0, 0);
     const seasonEnd = new Date(league.seasonEndDate);
-    const startOffsetMs = 7 * 24 * 60 * 60 * 1000; // 1 week after season start
-    const endOffsetMs = 7 * 24 * 60 * 60 * 1000; // 1 week before season end
-    const windowStart = new Date(seasonStart.getTime() + startOffsetMs);
-    const windowEnd = new Date(seasonEnd.getTime() - endOffsetMs);
+    seasonEnd.setUTCHours(23, 59, 59, 999);
+    const windowStart = seasonStart;
+    const windowEnd = seasonEnd;
     const windowMs = Math.max(0, windowEnd.getTime() - windowStart.getTime());
     const totalDays = Math.max(1, Math.ceil(windowMs / (24 * 60 * 60 * 1000)));
     // Random hour between 18:00 and 23:00 UTC for each fixture
@@ -1045,8 +1277,8 @@ export class LeaguesService {
       const [player1Id, player2Id] = pairs[idx];
       const dayOffset = totalDays <= 1 ? 0 : Math.floor((idx / Math.max(1, matchCount - 1)) * (totalDays - 1));
       const matchTimeUtcHours = minHourUtc + Math.floor(Math.random() * (maxHourUtc - minHourUtc + 1));
-      // Build date from calendar day (UTC) then set hour 18–23 so time is never midnight/noon from windowStart
-      const scheduledDate = new Date(
+      // Build date from calendar day (UTC) then set hour 18–23; clamp to season window
+      let scheduledDate = new Date(
         Date.UTC(
           windowStart.getUTCFullYear(),
           windowStart.getUTCMonth(),
@@ -1057,6 +1289,9 @@ export class LeaguesService {
           0,
         ),
       );
+      if (scheduledDate.getTime() > windowEnd.getTime()) {
+        scheduledDate = new Date(windowEnd.getTime());
+      }
 
       await this.prisma.match.create({
         data: {

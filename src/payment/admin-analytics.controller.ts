@@ -48,39 +48,63 @@ export class AdminAnalyticsController {
           }
         : undefined;
 
-    const [totalRevenueResult, revenueThisSeasonResult, totalRegistrationCount] =
-      await Promise.all([
-        this.prisma.payment.aggregate({
-          where: { status: PaymentStatus.SUCCEEDED },
-          _sum: { amountCents: true },
-        }),
-        leagueWhereSeason
-          ? this.prisma.payment.aggregate({
-              where: {
-                status: PaymentStatus.SUCCEEDED,
-                leagueRegistration: { league: leagueWhereSeason },
-              },
-              _sum: { amountCents: true },
-            })
-          : Promise.resolve({ _sum: { amountCents: 0 } }),
-        leagueWhereSeason
-          ? this.prisma.leagueRegistration.count({
-              where: {
-                status: 'APPROVED',
-                league: leagueWhereSeason,
-              },
-            })
-          : Promise.resolve(0),
-      ]);
+    const [
+      totalRevenueResult,
+      totalRefundResult,
+      revenueThisSeasonResult,
+      refundThisSeasonResult,
+      totalRegistrationCount,
+    ] = await Promise.all([
+      this.prisma.payment.aggregate({
+        where: { status: PaymentStatus.SUCCEEDED },
+        _sum: { amountCents: true },
+      }),
+      this.prisma.payment.aggregate({
+        where: { status: PaymentStatus.REFUNDED },
+        _sum: { amountCents: true },
+      }),
+      leagueWhereSeason
+        ? this.prisma.payment.aggregate({
+            where: {
+              status: PaymentStatus.SUCCEEDED,
+              leagueRegistration: { league: leagueWhereSeason },
+            },
+            _sum: { amountCents: true },
+          })
+        : Promise.resolve({ _sum: { amountCents: 0 } }),
+      leagueWhereSeason
+        ? this.prisma.payment.aggregate({
+            where: {
+              status: PaymentStatus.REFUNDED,
+              leagueRegistration: { league: leagueWhereSeason },
+            },
+            _sum: { amountCents: true },
+          })
+        : Promise.resolve({ _sum: { amountCents: 0 } }),
+      leagueWhereSeason
+        ? this.prisma.leagueRegistration.count({
+            where: {
+              status: 'APPROVED',
+              league: leagueWhereSeason,
+            },
+          })
+        : Promise.resolve(0),
+    ]);
 
     const totalRevenueCents = totalRevenueResult._sum.amountCents ?? 0;
+    const totalRefundedCents = totalRefundResult._sum.amountCents ?? 0;
     const revenueThisSeasonCents =
       revenueThisSeasonResult._sum.amountCents ?? 0;
+    const refundThisSeasonCents =
+      refundThisSeasonResult._sum.amountCents ?? 0;
 
     return response(
       {
         totalRevenueCents,
+        totalRefundedCents,
+        netRevenueCents: Math.max(0, totalRevenueCents - totalRefundedCents),
         revenueThisSeasonCents,
+        refundThisSeasonCents,
         totalRegistrationCount,
       },
       'Overview retrieved',

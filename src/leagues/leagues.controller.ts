@@ -121,6 +121,18 @@ export class LeaguesController {
     return lines.join('\r\n');
   }
 
+  @Get('registrations-due-refund')
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_FINANCIALS)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'List registrations due refund (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Registrations eligible for refund' })
+  async getRegistrationsDueRefund(): Promise<ApiResponseInterface<any[]>> {
+    const list = await this.leaguesService.getRegistrationsDueRefund();
+    return response(list, 'Registrations due refund retrieved');
+  }
+
   @SkipThrottle()
   @Get(':id')
   @ApiOperation({ summary: 'Get league by ID' })
@@ -188,6 +200,18 @@ export class LeaguesController {
   @ApiResponse({ status: 200, description: 'Payment confirmed from Stripe' })
   async confirmRegistrationPayment(@Param('id') id: string) {
     return this.paymentService.confirmPaymentForLeagueRegistration(id);
+  }
+
+  @Post('registrations/:id/refund')
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_FINANCIALS)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Issue refund for withdrawn registration (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Refund issued' })
+  async refundWithdrawnRegistration(@Param('id') id: string): Promise<ApiResponseInterface<{ refundedCents: number }>> {
+    const result = await this.leaguesService.refundWithdrawnRegistration(id);
+    return response(result, 'Refund issued');
   }
 
   @Post(':id/registrations/approve-all')
