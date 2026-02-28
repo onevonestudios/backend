@@ -70,6 +70,8 @@ export const PERMISSION_GROUPS = {
     Permission.VIEW_GAME_VERSIONS,
     Permission.MANAGE_GAME_VERSIONS,
   ] as const,
+
+  CHAMPIONS_LEAGUE: [Permission.MANAGE_CHAMPIONS_LEAGUE] as const,
 } as const;
 
 export type PermissionGroupKey = keyof typeof PERMISSION_GROUPS;

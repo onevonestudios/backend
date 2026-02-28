@@ -81,6 +81,15 @@ export class StatisticsController {
     return this.statisticsService.getPlayerStatistics(user.id, leagueId, seasonId);
   }
 
+  @Get('players/me/career')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Get my career totals (CL/leagues played and won, etc.)' })
+  @ApiResponse({ status: 200, description: 'Career totals retrieved successfully' })
+  async getMyCareerTotals(@CurrentUser() user: any) {
+    return this.statisticsService.getCareerTotals(user.id);
+  }
+
   @Get('players/:userId')
   @ApiOperation({ summary: 'Get player statistics by user ID' })
   @ApiResponse({ status: 200, description: 'Statistics retrieved successfully' })

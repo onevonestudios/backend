@@ -148,6 +148,8 @@ src/
 - `pnpm build` - Build for production
 - `pnpm start:prod` - Start production server
 - `pnpm prisma:migrate` - Run database migrations
+- `pnpm prisma:seed` - Run default seed (admin, divisions, seasons from YAML if present)
+- `pnpm prisma:seed:full` - Run full season seeder (game versions, divisions, one season, all tiers/leagues, users, fixtures, results, standings)
 - `pnpm prisma:studio` - Open Prisma Studio
 - `pnpm test` - Run tests
 - `pnpm lint` - Run linter

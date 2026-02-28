@@ -23,6 +23,7 @@
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "prisma:seed": "ts-node prisma/seed.ts",
+    "prisma:seed:full": "ts-node prisma/seed-full.ts",
     "db:reset": "prisma migrate reset --force --schema=prisma/schema.prisma",
     "rollback:league-registration": "prisma db execute --schema prisma/schema.prisma --file prisma/scripts/rollback_league_registration_period.sql",
     "reapply:league-registration": "prisma db execute --schema prisma/schema.prisma --file prisma/scripts/reapply_league_registration_period.sql"
