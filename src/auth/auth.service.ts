@@ -16,11 +16,13 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 // DTOs
 import { CompleteSetupDto } from './dto/complete-setup.dto';
+import { SetPasswordDto } from './dto/set-password.dto';
 import { randomBytes, createHash } from 'crypto';
 import {
   UserCreatedEvent,
   PasswordResetRequestedEvent,
 } from '../common/events';
+import { SkillTier } from '@prisma/client';
 
 @Injectable()
 export class AuthService {
@@ -199,6 +201,30 @@ export class AuthService {
         data: { emailVerified: true },
       }),
     ]);
+
+    // Assign default BEGINNER skill tier so user is not unranked (only if they have none yet)
+    const hasTier = await this.prisma.skillVerification.findFirst({
+      where: { userId: user.id, status: 'APPROVED', skillTier: { not: null } },
+      select: { id: true },
+    });
+    if (!hasTier) {
+      const activeGameVersion = await this.prisma.gameVersion.findFirst({
+        where: { isActive: true },
+        orderBy: { order: 'asc' },
+      });
+      const gameVersion = activeGameVersion?.code ?? 'FC25';
+      await this.prisma.skillVerification.create({
+        data: {
+          userId: user.id,
+          gameVersion,
+          screenshotUrl: 'default-beginner',
+          status: 'APPROVED',
+          skillTier: SkillTier.BEGINNER,
+          adminNotes: 'Default tier for verified users.',
+          reviewedAt: new Date(),
+        },
+      });
+    }
 
     // Email verified successfully - no data to return
     return null;
@@ -405,6 +431,33 @@ export class AuthService {
         emailVerified: updatedUser.emailVerified,
       },
     };
+  }
+
+  /**
+   * Set password for the current user (e.g. after OAuth sign-up so they can sign in with email if they unlink).
+   * Only allowed when the user has no password set.
+   */
+  async setPassword(userId: string, dto: SetPasswordDto): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, password: true },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    if (user.password) {
+      throw new BadRequestException(
+        'Account already has a password. Use Forgot password to change it.',
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { password: passwordHash },
+    });
   }
 
   private async generateTokens(userId: string, email: string) {

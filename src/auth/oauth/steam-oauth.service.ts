@@ -37,21 +37,22 @@ export class SteamOAuthService {
     ) { }
 
     /**
-     * Generates the Steam OpenID authentication URL
-     * @param returnUrl The URL to return to after authentication
+     * Generates the Steam OpenID authentication URL.
+     * @param state Optional state key for OAuth state store (if provided, return_to includes ?state= for callback lookup).
      * @returns The full authentication URL to redirect the user to
      */
-    getAuthorizationUrl(returnUrl: string): string {
+    getAuthorizationUrl(state?: string): string {
         const { redirectUri } = this.configService.oauth.steam;
         if (!redirectUri) {
             throw new BadRequestException('Steam OAuth is not configured');
         }
 
+        const returnTo = state ? `${redirectUri}${redirectUri.includes('?') ? '&' : '?'}state=${encodeURIComponent(state)}` : redirectUri;
         const params = new URLSearchParams({
             'openid.ns': 'http://specs.openid.net/auth/2.0',
             'openid.mode': 'checkid_setup',
-            'openid.return_to': redirectUri,
-            'openid.realm': redirectUri.split('/').slice(0, 3).join('/'), // Extract base URL
+            'openid.return_to': returnTo,
+            'openid.realm': redirectUri.split('/').slice(0, 3).join('/'),
             'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select',
             'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select',
         });
@@ -129,17 +130,14 @@ export class SteamOAuthService {
 
     /**
      * Handles the complete Steam authentication flow
-     * @param params The OpenID callback parameters
+     * @param params The OpenID callback parameters (including optional state from return_to)
+     * @param linkUserId Optional user ID when linking to existing user
      * @returns JWT tokens and user information
      */
-    async handleCallback(params: Record<string, any>): Promise<{ accessToken: string; refreshToken: string; user: any }> {
-        // Validate OpenID response and get SteamID
+    async handleCallback(params: Record<string, any>, linkUserId?: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
         const steamId = await this.validateOpenIdResponse(params);
-
-        // Get player information from Steam API
         const steamUser = await this.getPlayerSummary(steamId);
 
-        // Find or create user
         let oauthAccount = await this.prisma.oAuthAccount.findUnique({
             where: {
                 provider_providerId: {
@@ -151,23 +149,56 @@ export class SteamOAuthService {
         });
 
         let user;
-        if (oauthAccount) {
-            // Update existing account
+        if (linkUserId) {
+            if (oauthAccount) {
+                if (oauthAccount.userId !== linkUserId) {
+                    throw new BadRequestException('This Steam account is already linked to another user');
+                }
+                oauthAccount = await this.prisma.oAuthAccount.update({
+                    where: { id: oauthAccount.id },
+                    data: {
+                        username: steamUser.personaname,
+                        displayName: steamUser.realname || steamUser.personaname,
+                        avatarUrl: steamUser.avatarfull,
+                        accessToken: steamId,
+                    },
+                    include: { user: { include: { profile: true } } },
+                });
+                user = oauthAccount.user;
+            } else {
+                const linkUser = await this.prisma.user.findUnique({
+                    where: { id: linkUserId },
+                    include: { profile: true },
+                });
+                if (!linkUser) {
+                    throw new UnauthorizedException('User not found');
+                }
+                await this.prisma.oAuthAccount.create({
+                    data: {
+                        provider: 'STEAM',
+                        providerId: steamId,
+                        userId: linkUserId,
+                        username: steamUser.personaname,
+                        displayName: steamUser.realname || steamUser.personaname,
+                        avatarUrl: steamUser.avatarfull,
+                        accessToken: steamId,
+                    },
+                });
+                user = linkUser;
+            }
+        } else if (oauthAccount) {
             oauthAccount = await this.prisma.oAuthAccount.update({
                 where: { id: oauthAccount.id },
                 data: {
                     username: steamUser.personaname,
                     displayName: steamUser.realname || steamUser.personaname,
                     avatarUrl: steamUser.avatarfull,
-                    // Steam OpenID doesn't provide access tokens, so we store the steamId as a reference
                     accessToken: steamId,
                 },
                 include: { user: { include: { profile: true } } },
             });
             user = oauthAccount.user;
         } else {
-            // Create new user and OAuth account
-            // Note: Steam doesn't provide email via OpenID, so we create user without email
             user = await this.prisma.user.create({
                 data: {
                     emailVerified: false,
@@ -178,7 +209,7 @@ export class SteamOAuthService {
                             username: steamUser.personaname,
                             displayName: steamUser.realname || steamUser.personaname,
                             avatarUrl: steamUser.avatarfull,
-                            accessToken: steamId, // Store steamId for reference
+                            accessToken: steamId,
                         },
                     },
                     profile: {

@@ -49,7 +49,7 @@ export class EAOAuthService {
     return `${this.authUrl}?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopes.join('+')}&state=${state}`;
   }
 
-  async handleCallback(code: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
+  async handleCallback(code: string, linkUserId?: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
     const { clientId, clientSecret } = this.configService.oauth.ea;
     if (!clientId || !clientSecret) {
       throw new BadRequestException('EA OAuth is not configured');
@@ -101,7 +101,6 @@ export class EAOAuthService {
       throw new BadRequestException('Invalid EA user data');
     }
 
-    // Find or create user
     let oauthAccount = await this.prisma.oAuthAccount.findUnique({
       where: {
         provider_providerId: {
@@ -113,8 +112,50 @@ export class EAOAuthService {
     });
 
     let user;
-    if (oauthAccount) {
-      // Update existing account
+    if (linkUserId) {
+      if (oauthAccount) {
+        if (oauthAccount.userId !== linkUserId) {
+          throw new BadRequestException('This EA account is already linked to another user');
+        }
+        oauthAccount = await this.prisma.oAuthAccount.update({
+          where: { id: oauthAccount.id },
+          data: {
+            email,
+            displayName,
+            accessToken: access_token,
+            refreshToken: refresh_token,
+            tokenExpiresAt: expires_in
+              ? new Date(Date.now() + expires_in * 1000)
+              : null,
+          },
+          include: { user: { include: { profile: true } } },
+        });
+        user = oauthAccount.user;
+      } else {
+        const linkUser = await this.prisma.user.findUnique({
+          where: { id: linkUserId },
+          include: { profile: true },
+        });
+        if (!linkUser) {
+          throw new UnauthorizedException('User not found');
+        }
+        await this.prisma.oAuthAccount.create({
+          data: {
+            provider: 'EA',
+            providerId,
+            userId: linkUserId,
+            email,
+            displayName,
+            accessToken: access_token,
+            refreshToken: refresh_token,
+            tokenExpiresAt: expires_in
+              ? new Date(Date.now() + expires_in * 1000)
+              : null,
+          },
+        });
+        user = linkUser;
+      }
+    } else if (oauthAccount) {
       oauthAccount = await this.prisma.oAuthAccount.update({
         where: { id: oauthAccount.id },
         data: {
@@ -130,7 +171,6 @@ export class EAOAuthService {
       });
       user = oauthAccount.user;
     } else {
-      // Create new user and OAuth account
       user = await this.prisma.user.create({
         data: {
           email,

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, ConflictException, ForbiddenException, B
 import { PrismaService } from '../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EmailService } from '../common/email/email.service';
+import { TwitchOAuthService } from '../auth/oauth/twitch-oauth.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
 import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
@@ -9,7 +10,7 @@ import { BulkSetUserSkillTierDto } from './dto/bulk-set-skill-tier.dto';
 import { InviteAdminDto } from './dto/invite-admin.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Prisma, User } from '@prisma/client';
-import { VerificationStatus } from '@prisma/client';
+import { OAuthProvider, VerificationStatus } from '@prisma/client';
 import { GameVersionService } from '../game-version/game-version.service';
 import { SeasonPeriodStatus, UserRole } from '@prisma/client';
 import { AuditAction } from '@prisma/client';
@@ -23,6 +24,7 @@ export class UsersService {
     private audit: AuditService,
     private emailService: EmailService,
     private gameVersionService: GameVersionService,
+    private twitchOAuthService: TwitchOAuthService,
   ) {}
 
   async getProfile(userId: string) {
@@ -80,6 +82,7 @@ export class UsersService {
       gamingPlatformLinks: user.gamingPlatformLinks,
       oauthAccounts: user.oauthAccounts,
       skillTier: user.skillVerifications[0]?.skillTier || null,
+      requiresPasswordSetup: user.password === null || user.password === '',
     };
   }
 
@@ -233,6 +236,58 @@ export class UsersService {
     });
 
     return { message: 'Platform unlinked successfully' };
+  }
+
+  private static readonly OAUTH_PROVIDERS: OAuthProvider[] = ['TWITCH', 'DISCORD', 'EA', 'PSN', 'STEAM'];
+
+  async unlinkOAuthAccount(userId: string, provider: string) {
+    const providerEnum = provider.toUpperCase() as OAuthProvider;
+    if (!UsersService.OAUTH_PROVIDERS.includes(providerEnum)) {
+      throw new BadRequestException(`Invalid OAuth provider: ${provider}`);
+    }
+
+    const oauthAccount = await this.prisma.oAuthAccount.findFirst({
+      where: {
+        userId,
+        provider: providerEnum,
+      },
+    });
+
+    if (!oauthAccount) {
+      throw new NotFoundException('Linked account not found');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        oauthAccounts: true,
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const hasPassword = !!user.password;
+    const oauthCount = user.oauthAccounts.length;
+    if (!hasPassword && oauthCount <= 1) {
+      throw new BadRequestException(
+        'Cannot disconnect this account. Add a password or link another account first so you can still sign in.',
+      );
+    }
+
+    if (providerEnum === 'TWITCH') {
+      await this.twitchOAuthService.revokeToken(
+        oauthAccount.accessToken ?? null,
+        oauthAccount.refreshToken ?? undefined,
+      );
+    }
+
+    await this.prisma.oAuthAccount.delete({
+      where: { id: oauthAccount.id },
+    });
+
+    return { message: 'Account disconnected successfully' };
   }
 
   async getUserById(userId: string) {
