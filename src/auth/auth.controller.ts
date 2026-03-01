@@ -257,10 +257,12 @@ export class AuthController {
   async twitchCallback(
     @Query('code') code: string,
     @Query('state') state?: string,
+    @Query('error') providerError?: string,
     @Res() res?: Response,
   ) {
     const defaultProfileUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/profile`;
     const defaultCallbackUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
+    const defaultErrorUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
 
     let linkUserId: string | undefined;
     let redirect = defaultProfileUrl;
@@ -281,6 +283,12 @@ export class AuthController {
       }
     }
 
+    if (providerError) {
+      const friendlyMessage = providerError === 'access_denied' ? 'Authorization was cancelled.' : `Sign in was not completed: ${providerError}.`;
+      const target = linkUserId ? redirect : defaultErrorUrl;
+      return res?.redirect(`${target}?error=${encodeURIComponent(friendlyMessage)}`);
+    }
+
     try {
       const result = await this.twitchOAuthService.handleCallback(code, linkUserId);
       if (linkUserId) {
@@ -289,7 +297,10 @@ export class AuthController {
       const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
       return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
     } catch (error) {
-      const message = error?.message || 'Twitch authentication failed';
+      let message = error?.message || 'Twitch authentication failed';
+      if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {
+        message = 'Authorization was cancelled.';
+      }
       const isAlreadyLinkedError = typeof message === 'string' && message.toLowerCase().includes('already linked');
       if (linkUserId || isAlreadyLinkedError) {
         return res?.redirect(`${redirect}?error=${encodeURIComponent(message)}`);
@@ -343,8 +354,17 @@ export class AuthController {
     @Query('code') code: string,
     @Query('redirect') redirect?: string,
     @Query('linkToken') linkToken?: string,
+    @Query('error') providerError?: string,
     @Res() res?: Response,
   ) {
+    const defaultErrorUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
+
+    if (providerError) {
+      const friendlyMessage = providerError === 'access_denied' ? 'Authorization was cancelled.' : `Sign in was not completed: ${providerError}.`;
+      const target = redirect || defaultErrorUrl;
+      return res?.redirect(`${target}?error=${encodeURIComponent(friendlyMessage)}`);
+    }
+
     try {
       let userId: string | undefined;
 
@@ -373,8 +393,12 @@ export class AuthController {
       const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
       return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
     } catch (error) {
+      let message = error?.message || 'Discord authentication failed';
+      if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {
+        message = 'Authorization was cancelled.';
+      }
       const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
-      return res?.redirect(`${frontendUrl}?error=${encodeURIComponent(error.message)}`);
+      return res?.redirect(`${frontendUrl}?error=${encodeURIComponent(message)}`);
     }
   }
 
@@ -423,10 +447,12 @@ export class AuthController {
   async eaCallback(
     @Query('code') code: string,
     @Query('state') state?: string,
+    @Query('error') providerError?: string,
     @Res() res?: Response,
   ) {
     const defaultProfileUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/profile`;
     const defaultCallbackUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
+    const defaultErrorUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
 
     let linkUserId: string | undefined;
     let redirect = defaultProfileUrl;
@@ -447,6 +473,12 @@ export class AuthController {
       }
     }
 
+    if (providerError) {
+      const friendlyMessage = providerError === 'access_denied' ? 'Authorization was cancelled.' : `Sign in was not completed: ${providerError}.`;
+      const target = linkUserId ? redirect : defaultErrorUrl;
+      return res?.redirect(`${target}?error=${encodeURIComponent(friendlyMessage)}`);
+    }
+
     try {
       const result = await this.eaOAuthService.handleCallback(code, linkUserId);
       if (linkUserId) {
@@ -455,7 +487,10 @@ export class AuthController {
       const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
       return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
     } catch (error) {
-      const message = error?.message || 'EA authentication failed';
+      let message = error?.message || 'EA authentication failed';
+      if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {
+        message = 'Authorization was cancelled.';
+      }
       const isAlreadyLinkedError = typeof message === 'string' && message.toLowerCase().includes('already linked');
       if (linkUserId || isAlreadyLinkedError) {
         return res?.redirect(`${redirect}?error=${encodeURIComponent(message)}`);
@@ -509,10 +544,12 @@ export class AuthController {
   async psnCallback(
     @Query('code') code: string,
     @Query('state') state?: string,
+    @Query('error') providerError?: string,
     @Res() res?: Response,
   ) {
     const defaultProfileUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/profile`;
     const defaultCallbackUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
+    const defaultErrorUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
 
     let linkUserId: string | undefined;
     let redirect = defaultProfileUrl;
@@ -533,6 +570,12 @@ export class AuthController {
       }
     }
 
+    if (providerError) {
+      const friendlyMessage = providerError === 'access_denied' ? 'Authorization was cancelled.' : `Sign in was not completed: ${providerError}.`;
+      const target = linkUserId ? redirect : defaultErrorUrl;
+      return res?.redirect(`${target}?error=${encodeURIComponent(friendlyMessage)}`);
+    }
+
     try {
       const result = await this.psnOAuthService.handleCallback(code, linkUserId);
       if (linkUserId) {
@@ -541,7 +584,10 @@ export class AuthController {
       const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
       return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
     } catch (error) {
-      const message = error?.message || 'PSN authentication failed';
+      let message = error?.message || 'PSN authentication failed';
+      if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {
+        message = 'Authorization was cancelled.';
+      }
       const isAlreadyLinkedError = typeof message === 'string' && message.toLowerCase().includes('already linked');
       if (linkUserId || isAlreadyLinkedError) {
         return res?.redirect(`${redirect}?error=${encodeURIComponent(message)}`);
@@ -595,8 +641,10 @@ export class AuthController {
   ) {
     const defaultProfileUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/profile`;
     const defaultCallbackUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
+    const defaultErrorUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
 
     const state = query?.state as string | undefined;
+    const providerError = query?.error as string | undefined;
     let linkUserId: string | undefined;
     let redirect = defaultProfileUrl;
     if (state) {
@@ -616,6 +664,12 @@ export class AuthController {
       }
     }
 
+    if (providerError) {
+      const friendlyMessage = providerError === 'access_denied' ? 'Authorization was cancelled.' : `Sign in was not completed: ${providerError}.`;
+      const target = linkUserId ? redirect : defaultErrorUrl;
+      return res?.redirect(`${target}?error=${encodeURIComponent(friendlyMessage)}`);
+    }
+
     try {
       const result = await this.steamOAuthService.handleCallback(query, linkUserId);
       if (linkUserId) {
@@ -623,7 +677,10 @@ export class AuthController {
       }
       return res?.redirect(`${defaultCallbackUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
     } catch (error) {
-      const message = error?.message || 'Steam authentication failed';
+      let message = error?.message || 'Steam authentication failed';
+      if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {
+        message = 'Authorization was cancelled.';
+      }
       const isAlreadyLinkedError = typeof message === 'string' && message.toLowerCase().includes('already linked');
       if (linkUserId || isAlreadyLinkedError) {
         return res?.redirect(`${redirect}?error=${encodeURIComponent(message)}`);
