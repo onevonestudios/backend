@@ -49,6 +49,16 @@ export class AuthService {
     });
 
     if (existingUser) {
+      const deleteRequestedAt = (existingUser as { deleteRequestedAt?: Date | null }).deleteRequestedAt;
+      const deletedAt = (existingUser as { deletedAt?: Date | null }).deletedAt;
+      if (deleteRequestedAt && !deletedAt) {
+        const deleteAt = new Date(deleteRequestedAt.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+        throw new ConflictException({
+          message: 'An account with this email is scheduled for deletion. Sign in to cancel.',
+          code: 'ACCOUNT_PENDING_DELETION',
+          deleteAt,
+        });
+      }
       throw new ConflictException('User with this email already exists');
     }
 
@@ -137,6 +147,11 @@ export class AuthService {
 
     if (user.disabledAt) {
       throw new UnauthorizedException('Account is disabled');
+    }
+
+    const deletedAt = (user as { deletedAt?: Date | null }).deletedAt;
+    if (deletedAt) {
+      throw new UnauthorizedException('Account has been deleted');
     }
 
     const tokens = await this.generateTokens(user.id, user.email || '');
@@ -298,6 +313,11 @@ export class AuthService {
 
       if (user.disabledAt) {
         throw new UnauthorizedException('Account is disabled');
+      }
+
+      const deletedAt = (user as { deletedAt?: Date | null }).deletedAt;
+      if (deletedAt) {
+        throw new UnauthorizedException('Account has been deleted');
       }
 
       const tokens = await this.generateTokens(user.id, user.email || '');

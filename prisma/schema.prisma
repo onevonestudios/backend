@@ -173,6 +173,8 @@ model User {
   role                   UserRole  @default(USER)
   emailVerified          Boolean   @default(false)
   disabledAt             DateTime? // When set, user cannot log in
+  deleteRequestedAt      DateTime? // When set, account will be anonymized after 7 days
+  deletedAt              DateTime? // When set, user was anonymized; login blocked
   emailVerificationToken String?
   passwordResetToken     String?
   passwordResetExpires   DateTime?
@@ -208,9 +210,11 @@ model User {
   championsLeagueMatchesWon ChampionsLeagueMatch[]       @relation("CLMatchWinner")
   rescheduleRequestsRequested MatchRescheduleRequest[]    @relation("RescheduleRequestedBy")
   rescheduleRequestsResponded  MatchRescheduleRequest[]   @relation("RescheduleRespondedBy")
+  supportDonations            SupportDonation[]
 
   @@index([email])
   @@index([emailVerified])
+  @@index([deleteRequestedAt])
   @@map("users")
 }
 
@@ -516,6 +520,22 @@ model Payment {
   @@index([status])
   @@index([stripePaymentIntentId])
   @@map("payments")
+}
+
+model SupportDonation {
+  id                    String   @id @default(cuid())
+  userId                String
+  amountCents           Int
+  currency              String   @default("usd")
+  stripePaymentIntentId String   @unique
+  createdAt             DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([stripePaymentIntentId])
+  @@map("support_donations")
 }
 
 // Match Models
@@ -917,6 +937,9 @@ enum AuditAction {
   ANNOUNCEMENT_UPDATED
   ANNOUNCEMENT_DELETED
   WALLET_ADJUSTMENT
+  ACCOUNT_DELETION_REQUESTED
+  ACCOUNT_DELETION_CANCELLED
+  ACCOUNT_DELETION_COMPLETED
 }
 
 model AuditLog {

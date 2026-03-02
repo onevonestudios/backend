@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { JwtService } from '@nestjs/jwt';
+import { SkillTier } from '@prisma/client';
 import axios from 'axios';
 
 interface TwitchTokenResponse {
@@ -227,9 +228,17 @@ export class TwitchOAuthService {
     if (user.disabledAt) {
       throw new UnauthorizedException('Account is disabled');
     }
+    if ((user as { deletedAt?: Date | null }).deletedAt) {
+      throw new UnauthorizedException('Account has been deleted');
+    }
+
+    await this.ensureDefaultBeginnerTier(user.id);
 
     // Generate JWT tokens
-    const tokens = await this.generateTokens(user.id, user.email || twitchUser.email || '');
+    const tokens = await this.generateTokens(
+      user.id,
+      user.email || twitchUser.email || '',
+    );
 
     return {
       accessToken: tokens.accessToken,
@@ -242,6 +251,36 @@ export class TwitchOAuthService {
         emailVerified: user.emailVerified,
       },
     };
+  }
+
+  /**
+   * Ensure the user has an approved skill tier; if not, assign default BEGINNER
+   * so OAuth sign-ups (and linked users without a tier) show as Beginner, not Unranked.
+   */
+  private async ensureDefaultBeginnerTier(userId: string): Promise<void> {
+    const hasTier = await this.prisma.skillVerification.findFirst({
+      where: { userId, status: 'APPROVED', skillTier: { not: null } },
+      select: { id: true },
+    });
+    if (hasTier) {
+      return;
+    }
+    const activeGameVersion = await this.prisma.gameVersion.findFirst({
+      where: { isActive: true },
+      orderBy: { order: 'asc' },
+    });
+    const gameVersion = activeGameVersion?.code ?? 'FC25';
+    await this.prisma.skillVerification.create({
+      data: {
+        userId,
+        gameVersion,
+        screenshotUrl: 'default-beginner',
+        status: 'APPROVED',
+        skillTier: SkillTier.BEGINNER,
+        adminNotes: 'Default tier for OAuth sign-up / verified users.',
+        reviewedAt: new Date(),
+      },
+    });
   }
 
   /**

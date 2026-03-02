@@ -36,6 +36,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Account is disabled');
     }
 
+    const deletedAt = (user as { deletedAt?: Date | null }).deletedAt;
+    if (deletedAt) {
+      throw new UnauthorizedException('Account has been deleted');
+    }
+
     this.logger.debug(`User validated successfully: ${user.email}`);
     return user;
   }

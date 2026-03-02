@@ -9,6 +9,7 @@ import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole, NotificationType, WalletTransactionType } from '@prisma/client';
 import { WalletService } from './wallet.service';
+import { PaymentService } from './payment.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AdminAdjustWalletDto } from './dto/admin-adjust-wallet.dto';
 import { response } from '../common/utils/response.util';
@@ -22,6 +23,7 @@ import { response } from '../common/utils/response.util';
 export class AdminWalletController {
   constructor(
     private readonly walletService: WalletService,
+    private readonly paymentService: PaymentService,
     private readonly notificationsService: NotificationsService,
   ) {}
 
@@ -76,5 +78,29 @@ export class AdminWalletController {
     });
 
     return response({ balanceCents: result.balanceCents }, 'Wallet adjustment applied');
+  }
+
+  @Get('donations')
+  @ApiOperation({ summary: 'List support donations (Admin only, paginated)' })
+  @ApiResponse({ status: 200, description: 'Paginated support donations with user info' })
+  async getDonations(
+    @Query('userId') userId?: string,
+    @Query('dateFrom') dateFromStr?: string,
+    @Query('dateTo') dateToStr?: string,
+    @Query('limit') limitStr?: string,
+    @Query('offset') offsetStr?: string,
+  ) {
+    const dateFrom = dateFromStr?.trim() ? new Date(dateFromStr) : undefined;
+    const dateTo = dateToStr?.trim() ? new Date(dateToStr) : undefined;
+    const limit = limitStr != null ? parseInt(limitStr, 10) : undefined;
+    const offset = offsetStr != null ? parseInt(offsetStr, 10) : undefined;
+    const result = await this.paymentService.getSupportDonationsForAdmin({
+      userId: userId?.trim() || undefined,
+      dateFrom: dateFrom && !Number.isNaN(dateFrom.getTime()) ? dateFrom : undefined,
+      dateTo: dateTo && !Number.isNaN(dateTo.getTime()) ? dateTo : undefined,
+      limit,
+      offset,
+    });
+    return response(result, 'Support donations retrieved');
   }
 }
