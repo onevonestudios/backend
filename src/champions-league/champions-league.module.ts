@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ChampionsLeagueService } from './champions-league.service';
 import { ChampionsLeagueController } from './champions-league.controller';
-import { ChampionsLeagueParticipantController } from './champions-league-participant.controller';
 import { ChampionsLeagueLifecycleService } from './champions-league-lifecycle.service';
 import { ChampionsLeagueReminderService } from './champions-league-reminder.service';
 import { DatabaseModule } from '../database/database.module';
@@ -11,7 +10,7 @@ import { EmailModule } from '../common/email/email.module';
 
 @Module({
   imports: [DatabaseModule, GameVersionModule, NotificationsModule, EmailModule],
-  controllers: [ChampionsLeagueParticipantController, ChampionsLeagueController],
+  controllers: [ChampionsLeagueController],
   providers: [ChampionsLeagueService, ChampionsLeagueLifecycleService, ChampionsLeagueReminderService],
   exports: [ChampionsLeagueService],
 })

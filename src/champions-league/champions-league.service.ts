@@ -8,6 +8,7 @@ import { PrismaService } from '../database/prisma.service';
 import { GameVersionService } from '../game-version/game-version.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  ChampionsLeagueMatchStatus,
   ChampionsLeagueRound,
   ChampionsLeagueStatus,
   BracketSlot,
@@ -68,6 +69,78 @@ export class ChampionsLeagueService {
     private readonly configService: ConfigService,
     private readonly emailService: EmailService,
   ) {}
+
+  async getMyChampionsLeagues(userId: string) {
+    const participations = await this.prisma.championsLeagueParticipant.findMany({
+      where: {
+        userId,
+        championsLeague: {
+          status: { in: [ChampionsLeagueStatus.OPEN, ChampionsLeagueStatus.IN_PROGRESS] },
+        },
+      },
+      include: {
+        championsLeague: true,
+      },
+    });
+
+    const results = await Promise.all(
+      participations.map(async (p) => {
+        const cl = p.championsLeague;
+        // Find active or next scheduled match for this user in this CL
+        const matches = await this.prisma.championsLeagueMatch.findMany({
+          where: {
+            championsLeagueId: cl.id,
+            OR: [{ player1Id: userId }, { player2Id: userId }],
+            status: { in: [ChampionsLeagueMatchStatus.IN_PLAY, ChampionsLeagueMatchStatus.SCHEDULED] },
+          },
+          orderBy: { scheduledDate: 'asc' },
+          include: {
+            player1: { include: { profile: true } },
+            player2: { include: { profile: true } },
+          },
+        });
+
+        const nextMatch = matches[0];
+
+        return {
+          championsLeague: {
+            id: cl.id,
+            name: cl.name,
+            status: cl.status,
+            grandPrizeCents: cl.grandPrizeCents,
+          },
+          matches: matches.map((m) => ({
+            id: m.id,
+            scheduledDate: m.scheduledDate,
+            status: m.status,
+            round: m.round,
+            player1Id: m.player1Id,
+            player2Id: m.player2Id,
+            player1: m.player1,
+            player2: m.player2,
+          })),
+          nextMatch: nextMatch
+            ? {
+                id: nextMatch.id,
+                scheduledDate: nextMatch.scheduledDate,
+                status: nextMatch.status,
+                round: nextMatch.round,
+                opponent:
+                  nextMatch.player1Id === userId
+                    ? nextMatch.player2
+                      ? { id: nextMatch.player2.id, profile: nextMatch.player2.profile }
+                      : null
+                    : nextMatch.player1
+                      ? { id: nextMatch.player1.id, profile: nextMatch.player1.profile }
+                      : null,
+              }
+            : null,
+        };
+      }),
+    );
+
+    return results;
+  }
 
   /**
    * Get qualified players: top 4 from each division of the given tier for the season (and optional game version).
@@ -517,32 +590,6 @@ export class ChampionsLeagueService {
   /**
    * Champions Leagues where the user is a participant (OPEN or IN_PROGRESS), with their matches for schedule display.
    */
-  async findMyChampionsLeagues(userId: string) {
-    const list = await this.prisma.championsLeague.findMany({
-      where: {
-        status: { in: [ChampionsLeagueStatus.OPEN, ChampionsLeagueStatus.IN_PROGRESS] },
-        participants: { some: { userId } },
-      },
-      include: {
-        sourceSeason: { select: { id: true, name: true } },
-        _count: { select: { participants: true, matches: true } },
-        matches: {
-          where: {
-            OR: [{ player1Id: userId }, { player2Id: userId }],
-            status: { not: 'COMPLETED' },
-          },
-          orderBy: { scheduledDate: 'asc' },
-          include: {
-            player1: { include: { profile: { select: { displayName: true } } } },
-            player2: { include: { profile: { select: { displayName: true } } } },
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    return list;
-  }
-
   async findById(id: string) {
     const cl = await this.prisma.championsLeague.findUnique({
       where: { id },
