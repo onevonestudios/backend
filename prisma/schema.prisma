@@ -806,10 +806,13 @@ model ChampionsLeagueMatch {
   nextMatch       ChampionsLeagueMatch?  @relation("BracketAdvance", fields: [nextMatchId], references: [id], onDelete: SetNull)
   prevMatches     ChampionsLeagueMatch[] @relation("BracketAdvance")
   rescheduleRequests MatchRescheduleRequest[]
+  reminderSent   ChampionsLeagueReminderSent[]
 
   @@index([championsLeagueId])
   @@index([round])
   @@index([nextMatchId])
+  @@index([scheduledDate])
+  @@index([status])
   @@map("champions_league_matches")
 }
 
@@ -878,6 +881,19 @@ model MatchReminderSent {
   @@map("match_reminder_sent")
 }
 
+model ChampionsLeagueReminderSent {
+  id                    String            @id @default(cuid())
+  championsLeagueMatchId String
+  type                  MatchReminderType
+  sentAt                DateTime          @default(now())
+
+  championsLeagueMatch ChampionsLeagueMatch @relation(fields: [championsLeagueMatchId], references: [id], onDelete: Cascade)
+
+  @@unique([championsLeagueMatchId, type])
+  @@index([championsLeagueMatchId])
+  @@map("champions_league_reminder_sent")
+}
+
 // In-app notifications (bell icon)
 enum NotificationType {
   MATCH_RESULT_CONFIRMED
@@ -897,6 +913,7 @@ enum NotificationType {
   WALLET_ADJUSTED
   SKILL_VERIFICATION_APPROVED
   SKILL_VERIFICATION_REJECTED
+  MATCH_SCHEDULE_UPDATED
 }
 
 model Notification {

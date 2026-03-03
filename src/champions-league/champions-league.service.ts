@@ -23,6 +23,7 @@ import type { UpdateMatchScheduledDto } from './dto/update-match-scheduled.dto';
 import type { CreateRescheduleRequestDto } from '../matches/dto/create-reschedule-request.dto';
 import type { RespondRescheduleDto } from '../matches/dto/respond-reschedule.dto';
 import { ConfigService } from '../config/config.service';
+import { EmailService } from '../common/email/email.service';
 
 const R16_PAIRINGS: [number, number][] = [
   [0, 15],
@@ -65,6 +66,7 @@ export class ChampionsLeagueService {
     private readonly gameVersionService: GameVersionService,
     private readonly notificationsService: NotificationsService,
     private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
   ) {}
 
   /**
@@ -634,7 +636,7 @@ export class ChampionsLeagueService {
   ) {
     const cl = await this.prisma.championsLeague.findUnique({
       where: { id: championsLeagueId },
-      select: { status: true },
+      select: { status: true, name: true },
     });
     if (!cl) {
       throw new NotFoundException('Champions League not found');
@@ -644,18 +646,83 @@ export class ChampionsLeagueService {
     }
     const match = await this.prisma.championsLeagueMatch.findFirst({
       where: { id: matchId, championsLeagueId },
+      include: {
+        player1: { include: { profile: true } },
+        player2: { include: { profile: true } },
+      },
     });
     if (!match) {
       throw new NotFoundException('Match not found');
     }
-    const scheduledDate =
+
+    const oldDate = match.scheduledDate;
+    const newDate =
       dto.scheduledDate != null && dto.scheduledDate !== ''
         ? new Date(dto.scheduledDate)
         : null;
-    await this.prisma.championsLeagueMatch.update({
-      where: { id: matchId },
-      data: { scheduledDate },
-    });
+
+    if (oldDate?.getTime() !== newDate?.getTime()) {
+      await this.prisma.championsLeagueMatch.update({
+        where: { id: matchId },
+        data: { scheduledDate: newDate },
+      });
+
+      if (newDate) {
+        const frontendUrl = this.configService.app.frontendUrl;
+        const bracketUrl = `${frontendUrl}/champions-league/bracket?championsLeagueId=${championsLeagueId}`;
+        
+        const formatDate = (d: Date) => d.toLocaleString('en-GB', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+          timeZone: 'UTC',
+        }) + ' UTC';
+
+        const oldDateStr = oldDate ? formatDate(oldDate) : 'TBD';
+        const newDateStr = formatDate(newDate);
+
+        const notifyPlayer = async (
+          player: { id: string; email: string; profile?: { displayName?: string } | null } | null,
+          opponentName: string,
+        ) => {
+          if (!player || !player.email) return;
+
+          // Email
+          await this.emailService.sendMatchScheduleUpdatedEmail(player.email, {
+            leagueName: cl.name,
+            opponentName,
+            oldDate: oldDateStr,
+            newDate: newDateStr,
+            leagueUrl: bracketUrl,
+          });
+
+          // In-app notification
+          await this.notificationsService.create({
+            userId: player.id,
+            type: NotificationType.MATCH_SCHEDULE_UPDATED,
+            title: 'Match Schedule Updated',
+            body: `Your match vs ${opponentName} in ${cl.name} has been rescheduled from ${oldDateStr} to ${newDateStr}.`,
+            linkUrl: bracketUrl,
+            metadata: { matchId, championsLeagueId, oldDate: oldDateStr, newDate: newDateStr },
+          });
+        };
+
+        const p1Name = match.player1?.profile?.displayName ?? 'Opponent';
+        const p2Name = match.player2?.profile?.displayName ?? 'Opponent';
+
+        if (match.player1) {
+          await notifyPlayer(match.player1 as any, p2Name);
+        }
+        if (match.player2) {
+          await notifyPlayer(match.player2 as any, p1Name);
+        }
+      }
+    }
+
     return this.findById(championsLeagueId);
   }
 
@@ -677,7 +744,7 @@ export class ChampionsLeagueService {
     if (!match) {
       throw new NotFoundException('Match not found');
     }
-    if (match.status === 'COMPLETED') {
+    if (match.winnerId != null) {
       throw new BadRequestException('Match already has a result');
     }
     if (dto.winnerId !== match.player1Id && dto.winnerId !== match.player2Id) {
