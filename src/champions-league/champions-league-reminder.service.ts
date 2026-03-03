@@ -66,23 +66,26 @@ export class ChampionsLeagueReminderService {
     isOneHour: boolean,
     frontendUrl: string,
   ) {
-    const matches = await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe("SET LOCAL timezone = 'UTC'");
-      return tx.championsLeagueMatch.findMany({
-        where: {
-          status: ChampionsLeagueMatchStatus.SCHEDULED,
-          scheduledDate: { gte: windowStart, lte: windowEnd },
-          player1Id: { not: null },
-          player2Id: { not: null },
-          reminderSent: { none: { type } },
-        },
-        include: {
-          player1: { include: { profile: true } },
-          player2: { include: { profile: true } },
-          championsLeague: { select: { name: true } },
-        },
-      });
-    });
+    const matches = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL timezone = 'UTC'");
+        return tx.championsLeagueMatch.findMany({
+          where: {
+            status: ChampionsLeagueMatchStatus.SCHEDULED,
+            scheduledDate: { gte: windowStart, lte: windowEnd },
+            player1Id: { not: null },
+            player2Id: { not: null },
+            reminderSent: { none: { type } },
+          },
+          include: {
+            player1: { include: { profile: true } },
+            player2: { include: { profile: true } },
+            championsLeague: { select: { name: true } },
+          },
+        });
+      },
+      { timeout: 15_000 },
+    );
 
     for (const match of matches) {
       if (!match.scheduledDate || !match.player1Id || !match.player2Id) {
@@ -190,23 +193,26 @@ export class ChampionsLeagueReminderService {
     minutesBefore: number,
     frontendUrl: string,
   ) {
-    const matches = await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe("SET LOCAL timezone = 'UTC'");
-      return tx.championsLeagueMatch.findMany({
-        where: {
-          status: ChampionsLeagueMatchStatus.SCHEDULED,
-          scheduledDate: { gte: windowStart, lt: windowEnd },
-          player1Id: { not: null },
-          player2Id: { not: null },
-          reminderSent: { none: { type } },
-        },
-        include: {
-          player1: { include: { profile: true } },
-          player2: { include: { profile: true } },
-          championsLeague: { select: { name: true } },
-        },
-      });
-    });
+    const matches = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL timezone = 'UTC'");
+        return tx.championsLeagueMatch.findMany({
+          where: {
+            status: ChampionsLeagueMatchStatus.SCHEDULED,
+            scheduledDate: { gte: windowStart, lt: windowEnd },
+            player1Id: { not: null },
+            player2Id: { not: null },
+            reminderSent: { none: { type } },
+          },
+          include: {
+            player1: { include: { profile: true } },
+            player2: { include: { profile: true } },
+            championsLeague: { select: { name: true } },
+          },
+        });
+      },
+      { timeout: 15_000 },
+    );
 
     this.logger.log(
       `Champions League ${minutesBefore}m window: ${matches.length} match(es) (window [${windowStart.toISOString()}, ${windowEnd.toISOString()}))`,
