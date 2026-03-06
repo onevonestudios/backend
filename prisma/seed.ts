@@ -12,9 +12,9 @@ const prisma = new PrismaClient();
 
 async function main() {
   await seedAdmin(prisma);
-  await seedDivisions(prisma);
-  await seedSeasons(prisma);
-  await seedPlayerStatistics(prisma);
+  // await seedDivisions(prisma);
+  // await seedSeasons(prisma);
+  // await seedPlayerStatistics(prisma);
 }
 
 main()
