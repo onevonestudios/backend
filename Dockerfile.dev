@@ -1,0 +1,16 @@
+# Development image with hot reload
+FROM oven/bun:1-alpine
+WORKDIR /app
+
+# Copy package files and install all deps (including devDependencies for nest CLI)
+COPY package.json bun.lock* ./
+RUN bun install
+
+# Copy config and prisma (source mounted at runtime)
+COPY nest-cli.json tsconfig.json tsconfig.build.json ./
+COPY prisma ./prisma
+RUN bunx prisma generate
+
+# Default: run with watch mode for hot reload
+# Source is mounted at runtime
+CMD ["bun", "run", "start:dev"]

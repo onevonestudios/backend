@@ -36,15 +36,22 @@ COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nestjs:nodejs /app/package.json ./package.json
 COPY --from=builder --chown=nestjs:nodejs /app/prisma ./prisma
 
+# Copy email templates (nest build may not copy .hbs assets to dist)
+COPY --from=builder --chown=nestjs:nodejs /app/src/common/email/templates ./dist/src/common/email/templates
+
+# Copy and set up entrypoint for migrations
+COPY --chown=nestjs:nodejs docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod +x /app/docker-entrypoint.sh
+
 # Switch to non-root user
 USER nestjs
 
 # Expose port
-EXPOSE 3000
+EXPOSE 3001
 
 # Health check
 # HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 #   CMD bun -e "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1))"
 
-# Start the application
-CMD ["bun", "dist/main.js"]
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["bun", "dist/src/main.js"]
