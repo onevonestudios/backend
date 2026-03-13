@@ -61,12 +61,16 @@ export class ConfigService {
   }
 
   get aws() {
+    const nodeEnv = this.get('NODE_ENV');
+    const s3Prefix = nodeEnv === 'production' ? 'prod' : 'dev';
     return {
-      accessKeyId: this.get('AWS_ACCESS_KEY_ID'),
-      secretAccessKey: this.get('AWS_SECRET_ACCESS_KEY'),
+      accessKeyId: this.get('AWS_ACCESS_KEY_ID') || this.get('AWS_SES_ACCESS_KEY_ID'),
+      secretAccessKey: this.get('AWS_SECRET_ACCESS_KEY') || this.get('AWS_SES_SECRET_ACCESS_KEY'),
       region: this.get('AWS_REGION'),
-      s3Bucket: this.get('AWS_S3_BUCKET'),
+      s3Bucket: this.get('AWS_S3_BUCKET') || 'onevonestudios',
       s3PublicBaseUrl: this.get('AWS_S3_PUBLIC_BASE_URL'),
+      /** S3 key prefix: dev for non-production, prod for production */
+      s3UploadPrefix: s3Prefix,
     };
   }
 

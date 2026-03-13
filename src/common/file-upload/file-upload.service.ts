@@ -1,63 +1,106 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '../../config/config.service';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
 import { v4 as uuidv4 } from 'uuid';
-import * as fs from 'fs/promises';
-import * as path from 'path';
 
 @Injectable()
 export class FileUploadService {
   constructor(private configService: ConfigService) {}
 
+  private get s3Bucket(): string {
+    return this.configService.aws.s3Bucket || 'onevonestudios';
+  }
+
+  private get s3Prefix(): string {
+    const nodeEnv = this.configService.app.nodeEnv;
+    return nodeEnv === 'production' ? 'prod' : 'dev';
+  }
+
   async uploadImage(file: Express.Multer.File): Promise<string> {
-    if (!file) {
-      throw new BadRequestException('No file provided');
+    this.validateImageFile(file);
+    const aws = this.configService.aws;
+    if (!aws.accessKeyId || !aws.secretAccessKey || !aws.region) {
+      throw new BadRequestException(
+        'S3 not configured: set AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION',
+      );
     }
 
-    // Validate file type
-    const allowedMimeTypes = ['image/png', 'image/jpeg', 'image/jpg'];
-    if (!allowedMimeTypes.includes(file.mimetype)) {
-      throw new BadRequestException('Invalid file type. Only PNG and JPG are allowed.');
+    const bucket = this.s3Bucket;
+    const key = this.buildObjectKey();
+    const body = await this.processImageToBuffer(file);
+
+    const client = new S3Client({
+      region: aws.region,
+      credentials: {
+        accessKeyId: aws.accessKeyId,
+        secretAccessKey: aws.secretAccessKey,
+      },
+    });
+
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: body,
+        ContentType: 'image/jpeg',
+      }),
+    );
+
+    if (aws.s3PublicBaseUrl) {
+      const base = aws.s3PublicBaseUrl.replace(/\/$/, '');
+      return `${base}/${key}`;
     }
-
-    // Validate file size
-    const maxSize = this.configService.fileUpload.maxFileSize;
-    if (file.size > maxSize) {
-      throw new BadRequestException(`File size exceeds ${maxSize / 1024 / 1024}MB limit`);
-    }
-
-    // Generate unique filename
-    const fileExtension = path.extname(file.originalname);
-    const filename = `${uuidv4()}${fileExtension}`;
-    const uploadDir = this.configService.fileUpload.uploadDest;
-
-    // Ensure upload directory exists
-    await fs.mkdir(uploadDir, { recursive: true });
-
-    // Process and save image
-    const filePath = path.join(uploadDir, filename);
-    
-    try {
-      // Optimize image with Sharp
-      await sharp(file.buffer)
-        .resize(1920, 1080, { fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 85 })
-        .toFile(filePath);
-
-      // Return relative path for storage in database
-      return `/uploads/${filename}`;
-    } catch (error) {
-      throw new BadRequestException('Failed to process image');
-    }
+    return `/${key}`;
   }
 
   async deleteFile(filePath: string): Promise<void> {
+    if (!filePath) return;
+    const aws = this.configService.aws;
+
+    // If it's an S3 URL (from our public base or standard S3), delete from S3
+    if (filePath.startsWith('http') && aws.accessKeyId && aws.secretAccessKey && aws.region) {
+      try {
+        const key = this.extractS3KeyFromUrl(filePath);
+        if (key) {
+          const client = new S3Client({
+            region: aws.region,
+            credentials: {
+              accessKeyId: aws.accessKeyId,
+              secretAccessKey: aws.secretAccessKey,
+            },
+          });
+          await client.send(
+            new DeleteObjectCommand({ Bucket: this.s3Bucket, Key: key }),
+          );
+        }
+      } catch {
+        // Ignore delete errors
+      }
+      return;
+    }
+
+    // Legacy local path - no-op (files are in S3 now, local cleanup not needed)
+  }
+
+  private extractS3KeyFromUrl(url: string): string | null {
     try {
-      const fullPath = path.join(process.cwd(), filePath);
-      await fs.unlink(fullPath);
-    } catch (error) {
-      // File might not exist, ignore error
+      const parsed = new URL(url);
+      const pathname = parsed.pathname.replace(/^\//, '');
+      // Path format: dev/uploads/date/uuid.jpg or prod/uploads/date/uuid.jpg
+      if (pathname.startsWith('dev/') || pathname.startsWith('prod/')) {
+        return pathname;
+      }
+      // URL might be bucket.s3.region.amazonaws.com/dev/uploads/...
+      const parts = pathname.split('/');
+      const devOrProd = parts.find((p) => p === 'dev' || p === 'prod');
+      if (devOrProd) {
+        const idx = parts.indexOf(devOrProd);
+        return parts.slice(idx).join('/');
+      }
+      return pathname || null;
+    } catch {
+      return null;
     }
   }
 
@@ -84,7 +127,7 @@ export class FileUploadService {
 
   private buildObjectKey(extension = '.jpg'): string {
     const date = new Date().toISOString().slice(0, 10);
-    return `uploads/${date}/${uuidv4()}${extension}`;
+    return `${this.s3Prefix}/uploads/${date}/${uuidv4()}${extension}`;
   }
 
   async uploadToS3(file: Express.Multer.File): Promise<string> {

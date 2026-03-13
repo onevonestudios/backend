@@ -39,13 +39,15 @@ export const configSchema = z.object({
   // Resend Configuration (for EMAIL_PROVIDER=resend)
   RESEND_API_KEY: z.string().optional(),
 
-  // AWS S3 Configuration
+  // AWS S3 Configuration (file uploads: bucket onevonestudios, paths dev/ or prod/)
   AWS_ACCESS_KEY_ID: z.string().optional(),
   AWS_SECRET_ACCESS_KEY: z.string().optional(),
   AWS_REGION: z.string().optional(),
   AWS_S3_BUCKET: z.string().optional(),
   /** Public base URL for S3 objects (e.g. CloudFront or bucket URL). If set, returned URLs use this. */
   AWS_S3_PUBLIC_BASE_URL: z.string().url().optional(),
+  /** Override S3 path prefix: "dev" or "prod". Defaults to prod when NODE_ENV=production, else dev. */
+  AWS_S3_UPLOAD_PREFIX: z.string().optional(),
 
   // Cloudflare R2 Configuration (S3-compatible API)
   CLOUDFLARE_R2_ACCOUNT_ID: z.string().optional(),
