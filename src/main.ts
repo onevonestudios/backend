@@ -21,27 +21,13 @@ async function bootstrap() {
   const uploadsPath = path.join(process.cwd(), uploadDest);
   app.use('/uploads', express.static(uploadsPath));
 
-  // Enable CORS
-  const allowedOrigins = [
-    configService.app.frontendUrl,
-    'http://localhost:3000', // Next.js default port
-    'http://localhost:3001', // Alternative frontend port
-  ].filter(Boolean);
-
+  // Enable CORS for frontend API access (all origins allowed)
   app.enableCors({
-    origin: (origin, callback) => {
-      // Allow requests with no origin (like mobile apps or curl requests)
-      if (!origin) return callback(null, true);
-      
-      if (allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error('Not allowed by CORS'));
-      }
-    },
+    origin: true,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With'],
+    exposedHeaders: ['Content-Range', 'X-Content-Range'],
   });
 
   // Global validation pipe
