@@ -95,6 +95,22 @@ export class UsersController {
     return response(result, 'Account disconnected successfully');
   }
 
+  @Post('me/request-deletion')
+  @ApiOperation({ summary: 'Request account deletion (7-day grace period)' })
+  @ApiResponse({ status: 200, description: 'Deletion requested; account will be deleted in 7 days' })
+  async requestDeletion(@CurrentUser() user: any): Promise<ApiResponseInterface<{ deleteAt: string }>> {
+    const result = await this.usersService.requestAccountDeletion(user.id);
+    return response(result, 'Account deletion requested. You will be logged out. You can sign in within 7 days to cancel.');
+  }
+
+  @Post('me/cancel-deletion')
+  @ApiOperation({ summary: 'Cancel pending account deletion' })
+  @ApiResponse({ status: 200, description: 'Deletion cancelled' })
+  async cancelDeletion(@CurrentUser() user: any): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.cancelAccountDeletion(user.id);
+    return response(result, 'Account deletion cancelled');
+  }
+
   @Post('invite')
   @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
@@ -211,7 +227,7 @@ export class UsersController {
             role: role || undefined,
             skillTier: skillTier || undefined,
             search: search || undefined,
-            status: status === 'active' || status === 'disabled' ? status : undefined,
+            status: (status === 'active' || status === 'disabled' || status === 'pending_deletion' || status === 'deleted') ? status : undefined,
             registeredInSeasonId: registeredInSeasonId?.trim() || undefined,
           }
         : undefined,

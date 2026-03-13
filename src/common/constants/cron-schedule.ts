@@ -20,6 +20,8 @@ export const CronSchedule = {
   EVERY_30_MINUTES: '*/30 * * * *',
   /** Every hour (at minute 0) */
   EVERY_HOUR: '0 * * * *',
+  /** Every day at midnight (00:00) */
+  EVERY_DAY: '0 0 * * *',
 } as const;
 
 export type CronScheduleValue = (typeof CronSchedule)[keyof typeof CronSchedule];

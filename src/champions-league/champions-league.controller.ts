@@ -34,6 +34,16 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 export class ChampionsLeagueController {
   constructor(private readonly championsLeagueService: ChampionsLeagueService) {}
 
+  @Get('me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Get my Champions Leagues and upcoming matches' })
+  @ApiResponse({ status: 200, description: 'List of my active Champions Leagues' })
+  async getMyChampionsLeagues(@CurrentUser() user: { id: string }): Promise<ApiResponseInterface<unknown>> {
+    const data = await this.championsLeagueService.getMyChampionsLeagues(user.id);
+    return response(data, 'My Champions Leagues retrieved');
+  }
+
   @Get('eligibility')
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)

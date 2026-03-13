@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { ChampionsLeagueMatchStatus } from '@prisma/client';
 
 @Injectable()
 export class StatisticsService {
@@ -90,27 +91,114 @@ export class StatisticsService {
   }
 
   async getMatchHistory(userId: string, limit: number = 20) {
-    return this.prisma.matchHistory.findMany({
-      where: { userId },
-      include: {
-        match: {
-          include: {
-            player1: { include: { profile: true } },
-            player2: { include: { profile: true } },
-            league: true,
+    const [leagueHistory, clMatches] = await Promise.all([
+      this.prisma.matchHistory.findMany({
+        where: { userId },
+        include: {
+          match: {
+            include: {
+              player1: { include: { profile: true } },
+              player2: { include: { profile: true } },
+              league: true,
+            },
           },
         },
-      },
-      orderBy: { date: 'desc' },
-      take: limit,
+        orderBy: { date: 'desc' },
+      }),
+      this.prisma.championsLeagueMatch.findMany({
+        where: {
+          OR: [{ player1Id: userId }, { player2Id: userId }],
+          status: ChampionsLeagueMatchStatus.COMPLETED,
+          player1Score: { not: null },
+          player2Score: { not: null },
+        },
+        include: {
+          player1: { include: { profile: true } },
+          player2: { include: { profile: true } },
+          championsLeague: { select: { id: true, name: true } },
+        },
+        orderBy: { updatedAt: 'desc' },
+      }),
+    ]);
+
+    const clEntries = clMatches.map((m) => {
+      const isPlayer1 = m.player1Id === userId;
+      const opponentId = isPlayer1 ? m.player2Id! : m.player1Id!;
+      const userScore = isPlayer1 ? m.player1Score! : m.player2Score!;
+      const oppScore = isPlayer1 ? m.player2Score! : m.player1Score!;
+      let result: 'win' | 'draw' | 'loss' = 'draw';
+      if (m.winnerId === userId) result = 'win';
+      else if (m.winnerId === opponentId) result = 'loss';
+      else if (m.winnerId) result = 'loss';
+
+      return {
+        id: `cl-${m.id}`,
+        userId,
+        matchId: '',
+        opponentId,
+        result,
+        score: `${userScore}-${oppScore}`,
+        date: m.updatedAt,
+        createdAt: m.createdAt,
+        match: {
+          player1: m.player1,
+          player2: m.player2,
+          league: null,
+        },
+        championsLeague: m.championsLeague,
+      };
     });
+
+    const combined = [
+      ...leagueHistory.map((h) => ({ ...h, championsLeague: undefined as { id: string; name: string } | undefined })),
+      ...clEntries,
+    ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+    return combined.slice(0, limit);
   }
 
   async getHeadToHead(userId: string, opponentId: string) {
-    const matches = await this.prisma.matchHistory.findMany({
-      where: { userId, opponentId },
-      include: { match: { include: { result: true } } },
+    const [leagueMatches, clMatches] = await Promise.all([
+      this.prisma.matchHistory.findMany({
+        where: { userId, opponentId },
+        include: { match: { include: { result: true } } },
+      }),
+      this.prisma.championsLeagueMatch.findMany({
+        where: {
+          OR: [
+            { player1Id: userId, player2Id: opponentId },
+            { player1Id: opponentId, player2Id: userId },
+          ],
+          status: ChampionsLeagueMatchStatus.COMPLETED,
+          player1Score: { not: null },
+          player2Score: { not: null },
+        },
+        include: { championsLeague: { select: { name: true } } },
+      }),
+    ]);
+
+    const clMapped = clMatches.map((m) => {
+      const isPlayer1 = m.player1Id === userId;
+      const userScore = isPlayer1 ? m.player1Score! : m.player2Score!;
+      const oppScore = isPlayer1 ? m.player2Score! : m.player1Score!;
+      let result: 'win' | 'draw' | 'loss' = 'draw';
+      if (m.winnerId === userId) result = 'win';
+      else if (m.winnerId === opponentId) result = 'loss';
+
+      return {
+        id: `cl-${m.id}`,
+        userId,
+        opponentId,
+        result,
+        score: `${userScore}-${oppScore}`,
+        date: m.updatedAt,
+        match: { league: { name: m.championsLeague.name } },
+      };
     });
+
+    const matches = [...leagueMatches, ...clMapped].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    );
 
     return {
       totalMatches: matches.length,
@@ -150,6 +238,40 @@ export class StatisticsService {
       totalPlayers: season.playerStatistics.length,
       averageGoalsPerMatch: totalMatches > 0 ? totalGoals / totalMatches : 0,
     };
+  }
+
+  async getMyCombinedStatistics(userId: string) {
+    const [leagueStats, clMatches] = await Promise.all([
+      this.prisma.playerStatistics.findMany({ where: { userId } }),
+      this.prisma.championsLeagueMatch.findMany({
+        where: {
+          OR: [{ player1Id: userId }, { player2Id: userId }],
+          status: ChampionsLeagueMatchStatus.COMPLETED,
+          player1Score: { not: null },
+          player2Score: { not: null },
+        },
+      }),
+    ]);
+
+    let matchesPlayed = leagueStats.reduce((acc, s) => acc + s.matchesPlayed, 0);
+    let wins = leagueStats.reduce((acc, s) => acc + s.wins, 0);
+    let draws = leagueStats.reduce((acc, s) => acc + s.draws, 0);
+    let losses = leagueStats.reduce((acc, s) => acc + s.losses, 0);
+    let goalsFor = leagueStats.reduce((acc, s) => acc + s.goalsFor, 0);
+
+    for (const m of clMatches) {
+      matchesPlayed += 1;
+      const isPlayer1 = m.player1Id === userId;
+      const opponentId = isPlayer1 ? m.player2Id : m.player1Id;
+      goalsFor += isPlayer1 ? m.player1Score! : m.player2Score!;
+      if (m.winnerId === userId) wins += 1;
+      else if (m.winnerId === opponentId) losses += 1;
+      else draws += 1;
+    }
+
+    const winRate = matchesPlayed > 0 ? Math.round((wins / matchesPlayed) * 100) : 0;
+
+    return { matchesPlayed, wins, draws, losses, goalsFor, winRate };
   }
 
   async getCareerTotals(userId: string) {

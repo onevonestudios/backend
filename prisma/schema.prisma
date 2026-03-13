@@ -173,6 +173,8 @@ model User {
   role                   UserRole  @default(USER)
   emailVerified          Boolean   @default(false)
   disabledAt             DateTime? // When set, user cannot log in
+  deleteRequestedAt      DateTime? // When set, account will be anonymized after 7 days
+  deletedAt              DateTime? // When set, user was anonymized; login blocked
   emailVerificationToken String?
   passwordResetToken     String?
   passwordResetExpires   DateTime?
@@ -208,9 +210,11 @@ model User {
   championsLeagueMatchesWon ChampionsLeagueMatch[]       @relation("CLMatchWinner")
   rescheduleRequestsRequested MatchRescheduleRequest[]    @relation("RescheduleRequestedBy")
   rescheduleRequestsResponded  MatchRescheduleRequest[]   @relation("RescheduleRespondedBy")
+  supportDonations            SupportDonation[]
 
   @@index([email])
   @@index([emailVerified])
+  @@index([deleteRequestedAt])
   @@map("users")
 }
 
@@ -518,6 +522,22 @@ model Payment {
   @@map("payments")
 }
 
+model SupportDonation {
+  id                    String   @id @default(cuid())
+  userId                String
+  amountCents           Int
+  currency              String   @default("usd")
+  stripePaymentIntentId String   @unique
+  createdAt             DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([stripePaymentIntentId])
+  @@map("support_donations")
+}
+
 // Match Models
 model Match {
   id            String      @id @default(cuid())
@@ -786,10 +806,13 @@ model ChampionsLeagueMatch {
   nextMatch       ChampionsLeagueMatch?  @relation("BracketAdvance", fields: [nextMatchId], references: [id], onDelete: SetNull)
   prevMatches     ChampionsLeagueMatch[] @relation("BracketAdvance")
   rescheduleRequests MatchRescheduleRequest[]
+  reminderSent   ChampionsLeagueReminderSent[]
 
   @@index([championsLeagueId])
   @@index([round])
   @@index([nextMatchId])
+  @@index([scheduledDate])
+  @@index([status])
   @@map("champions_league_matches")
 }
 
@@ -858,6 +881,19 @@ model MatchReminderSent {
   @@map("match_reminder_sent")
 }
 
+model ChampionsLeagueReminderSent {
+  id                    String            @id @default(cuid())
+  championsLeagueMatchId String
+  type                  MatchReminderType
+  sentAt                DateTime          @default(now())
+
+  championsLeagueMatch ChampionsLeagueMatch @relation(fields: [championsLeagueMatchId], references: [id], onDelete: Cascade)
+
+  @@unique([championsLeagueMatchId, type])
+  @@index([championsLeagueMatchId])
+  @@map("champions_league_reminder_sent")
+}
+
 // In-app notifications (bell icon)
 enum NotificationType {
   MATCH_RESULT_CONFIRMED
@@ -877,6 +913,7 @@ enum NotificationType {
   WALLET_ADJUSTED
   SKILL_VERIFICATION_APPROVED
   SKILL_VERIFICATION_REJECTED
+  MATCH_SCHEDULE_UPDATED
 }
 
 model Notification {
@@ -917,6 +954,9 @@ enum AuditAction {
   ANNOUNCEMENT_UPDATED
   ANNOUNCEMENT_DELETED
   WALLET_ADJUSTMENT
+  ACCOUNT_DELETION_REQUESTED
+  ACCOUNT_DELETION_CANCELLED
+  ACCOUNT_DELETION_COMPLETED
 }
 
 model AuditLog {

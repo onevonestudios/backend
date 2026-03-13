@@ -176,4 +176,23 @@ export class EmailService {
 
     await this.sendEmail(email, subject, html);
   }
+
+  async sendMatchScheduleUpdatedEmail(
+    email: string,
+    options: {
+      leagueName: string;
+      opponentName: string;
+      oldDate: string;
+      newDate: string;
+      leagueUrl: string;
+    },
+  ): Promise<void> {
+    const subject = `Match Schedule Updated – oneVone Play`;
+    const html = this.templateService.renderTemplate('match-schedule-updated', {
+      title: subject,
+      ...options,
+    });
+
+    await this.sendEmail(email, subject, html);
+  }
 }

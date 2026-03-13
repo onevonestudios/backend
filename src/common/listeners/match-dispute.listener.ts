@@ -4,6 +4,8 @@ import { MatchDisputeFiledEvent } from '../events';
 import { PrismaService } from '../../database/prisma.service';
 import { EmailService } from '../email/email.service';
 import { ConfigService } from '../../config/config.service';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { NotificationType } from '@prisma/client';
 
 @Injectable()
 export class MatchDisputeListener {
@@ -13,6 +15,7 @@ export class MatchDisputeListener {
     private readonly prisma: PrismaService,
     private readonly emailService: EmailService,
     private readonly configService: ConfigService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   @OnEvent('match.dispute.filed')
@@ -21,8 +24,8 @@ export class MatchDisputeListener {
 
     try {
       const admins = await this.prisma.user.findMany({
-        where: { role: { in: ['ADMIN', 'SUPER_ADMIN'] }, email: { not: null } },
-        select: { email: true },
+        where: { role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
+        select: { id: true, email: true },
       });
 
       const frontendUrl = this.configService.app?.frontendUrl ?? 'https://app.example.com';
@@ -40,12 +43,27 @@ export class MatchDisputeListener {
       `;
 
       for (const admin of admins) {
+        // Email notification
         if (admin.email) {
           try {
             await this.emailService.sendEmail(admin.email, subject, html);
           } catch (err) {
             this.logger.warn(`Failed to send dispute notification to ${admin.email}: ${err?.message}`);
           }
+        }
+
+        // In-app notification
+        try {
+          await this.notificationsService.create({
+            userId: admin.id,
+            type: NotificationType.DISPUTE_FILED,
+            title: 'New Dispute Filed',
+            body: `A new dispute has been filed for match ${event.matchId}.`,
+            linkUrl: '/admin/disputes',
+            metadata: { disputeId: event.disputeId, matchId: event.matchId, filedBy: event.filedBy },
+          });
+        } catch (err) {
+          this.logger.warn(`Failed to create in-app notification for admin ${admin.id}: ${err?.message}`);
         }
       }
 

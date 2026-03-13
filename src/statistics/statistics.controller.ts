@@ -81,6 +81,15 @@ export class StatisticsController {
     return this.statisticsService.getPlayerStatistics(user.id, leagueId, seasonId);
   }
 
+  @Get('players/me/combined')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Get my combined statistics (league + Champions League)' })
+  @ApiResponse({ status: 200, description: 'Combined stats retrieved successfully' })
+  async getMyCombinedStatistics(@CurrentUser() user: any) {
+    return this.statisticsService.getMyCombinedStatistics(user.id);
+  }
+
   @Get('players/me/career')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')

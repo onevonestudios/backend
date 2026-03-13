@@ -61,6 +61,22 @@ export class PaymentService {
     );
   }
 
+  async handleSupportDonationSucceeded(
+    stripePaymentIntentId: string,
+    amountCents: number,
+    userId: string,
+    currency: string = 'usd',
+  ): Promise<void> {
+    await this.prisma.supportDonation.create({
+      data: {
+        userId,
+        amountCents,
+        currency,
+        stripePaymentIntentId,
+      },
+    });
+  }
+
   async createPaymentIntentForLeagueRegistration(
     leagueRegistrationId: string,
     amountCents: number,
@@ -132,6 +148,35 @@ export class PaymentService {
     );
   }
 
+  async createPaymentIntentForDonation(
+    userId: string,
+    amountCents: number,
+    currency: string = 'usd',
+  ): Promise<{ clientSecret: string; paymentIntentId: string }> {
+    if (!this.stripeService.isConfigured()) {
+      throw new Error('Stripe is not configured');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, firstName: true, lastName: true, profile: { select: { displayName: true } } },
+    });
+    const customerName =
+      user?.profile?.displayName ||
+      [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
+      null;
+    const customer = user
+      ? { email: user.email ?? null, name: customerName }
+      : undefined;
+
+    return this.stripeService.createPaymentIntent(
+      amountCents,
+      currency,
+      { userId, purpose: 'platform_support' },
+      customer,
+    );
+  }
+
   async getPaymentByStripePaymentIntentId(stripePaymentIntentId: string) {
     return this.prisma.payment.findUnique({
       where: { stripePaymentIntentId },
@@ -181,5 +226,58 @@ export class PaymentService {
     });
 
     return { updated: true };
+  }
+
+  async getSupportDonationsForAdmin(params: {
+    userId?: string;
+    dateFrom?: Date;
+    dateTo?: Date;
+    limit?: number;
+    offset?: number;
+  }) {
+    const { userId, dateFrom, dateTo, limit = 50, offset = 0 } = params;
+    const where: { userId?: string; createdAt?: { gte?: Date; lte?: Date } } = {};
+    if (userId) {
+      where.userId = userId;
+    }
+    if (dateFrom || dateTo) {
+      where.createdAt = {};
+      if (dateFrom) {
+        where.createdAt.gte = dateFrom;
+      }
+      if (dateTo) {
+        where.createdAt.lte = dateTo;
+      }
+    }
+
+    const [items, total] = await Promise.all([
+      this.prisma.supportDonation.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: Math.min(limit, 100),
+        skip: offset,
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              profile: { select: { displayName: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.supportDonation.count({ where }),
+    ]);
+
+    const totalAmountCents = await this.prisma.supportDonation.aggregate({
+      where,
+      _sum: { amountCents: true },
+    });
+
+    return {
+      items,
+      total,
+      totalAmountCents: totalAmountCents._sum.amountCents ?? 0,
+    };
   }
 }

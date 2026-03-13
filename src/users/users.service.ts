@@ -68,6 +68,13 @@ export class UsersService {
       }
     }
 
+    const deleteRequestedAt = (user as { deleteRequestedAt?: Date | null }).deleteRequestedAt;
+    const deletedAt = (user as { deletedAt?: Date | null }).deletedAt;
+    const pendingDeletion = !!deleteRequestedAt && !deletedAt;
+    const deleteAt = pendingDeletion && deleteRequestedAt
+      ? new Date(deleteRequestedAt.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()
+      : undefined;
+
     return {
       id: user.id,
       email: user.email,
@@ -83,7 +90,45 @@ export class UsersService {
       oauthAccounts: user.oauthAccounts,
       skillTier: user.skillVerifications[0]?.skillTier || null,
       requiresPasswordSetup: user.password === null || user.password === '',
+      ...(pendingDeletion && { pendingDeletion: true, deleteAt }),
     };
+  }
+
+  async requestAccountDeletion(userId: string): Promise<{ deleteAt: string }> {
+    const deleteRequestedAt = new Date();
+    const deleteAt = new Date(deleteRequestedAt.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { deleteRequestedAt },
+    });
+
+    await this.audit.log({
+      actorId: userId,
+      action: AuditAction.ACCOUNT_DELETION_REQUESTED,
+      entityType: 'User',
+      entityId: userId,
+      details: { deleteAt: deleteAt.toISOString() },
+    });
+
+    return { deleteAt: deleteAt.toISOString() };
+  }
+
+  async cancelAccountDeletion(userId: string) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { deleteRequestedAt: null },
+    });
+
+    await this.audit.log({
+      actorId: userId,
+      action: AuditAction.ACCOUNT_DELETION_CANCELLED,
+      entityType: 'User',
+      entityId: userId,
+      details: {},
+    });
+
+    return this.getProfile(userId);
   }
 
   async updateProfile(userId: string, updateProfileDto: UpdateProfileDto) {
@@ -313,7 +358,7 @@ export class UsersService {
       role?: string;
       skillTier?: string;
       search?: string;
-      status?: 'active' | 'disabled';
+      status?: 'active' | 'disabled' | 'pending_deletion' | 'deleted';
       registeredInSeasonId?: string;
     },
   ) {
@@ -342,8 +387,15 @@ export class UsersService {
     }
     if (filters?.status === 'active') {
       where.disabledAt = null;
+      where.deletedAt = null;
     } else if (filters?.status === 'disabled') {
       where.disabledAt = { not: null };
+      where.deletedAt = null;
+    } else if (filters?.status === 'pending_deletion') {
+      where.deleteRequestedAt = { not: null };
+      where.deletedAt = null;
+    } else if (filters?.status === 'deleted') {
+      where.deletedAt = { not: null };
     }
     if (filters?.skillTier) {
       where.skillVerifications = {

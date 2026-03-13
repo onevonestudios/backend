@@ -62,6 +62,18 @@ export class PaymentWebhookController {
             userId,
           );
         }
+      } else if (purpose === 'platform_support') {
+        const userId = paymentIntent.metadata?.userId;
+        const amountCents = paymentIntent.amount;
+        const currency = paymentIntent.currency ?? 'usd';
+        if (userId && amountCents != null) {
+          await this.paymentService.handleSupportDonationSucceeded(
+            paymentIntent.id,
+            amountCents,
+            userId,
+            currency,
+          );
+        }
       }
     }
 

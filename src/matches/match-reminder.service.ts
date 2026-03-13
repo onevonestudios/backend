@@ -69,19 +69,22 @@ export class MatchReminderService {
     isOneHour: boolean,
     frontendUrl: string,
   ) {
-    const matches = await this.prisma.match.findMany({
-      where: {
-        status: MatchStatus.SCHEDULED,
-        scheduledDate: { gte: windowStart, lte: windowEnd },
-        reminderSent: {
-          none: { type },
+    const matches = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe("SET LOCAL timezone = 'UTC'");
+      return tx.match.findMany({
+        where: {
+          status: MatchStatus.SCHEDULED,
+          scheduledDate: { gte: windowStart, lte: windowEnd },
+          reminderSent: {
+            none: { type },
+          },
         },
-      },
-      include: {
-        player1: { include: { profile: true } },
-        player2: { include: { profile: true } },
-        league: true,
-      },
+        include: {
+          player1: { include: { profile: true } },
+          player2: { include: { profile: true } },
+          league: true,
+        },
+      });
     });
 
     for (const match of matches) {
@@ -159,11 +162,15 @@ export class MatchReminderService {
   @Cron(CronSchedule.EVERY_MINUTE)
   async sendKickOffReminders() {
     const now = new Date();
+    this.logger.log(
+      `League kick-off reminders (15/5/1 min): running (now=${now.toISOString()})`,
+    );
     const frontendUrl = this.configService.app.frontendUrl ?? '';
 
+    const WINDOW_HALF_SEC = 30;
     for (const minutes of [15, 5, 1] as const) {
-      const windowStart = new Date(now.getTime() + minutes * ONE_MINUTE_MS);
-      const windowEnd = new Date(now.getTime() + (minutes + 1) * ONE_MINUTE_MS);
+      const windowStart = new Date(Math.floor((now.getTime() + (minutes * 60 - WINDOW_HALF_SEC) * 1000) / 1000) * 1000);
+      const windowEnd = new Date(Math.floor((now.getTime() + (minutes * 60 + WINDOW_HALF_SEC) * 1000) / 1000) * 1000);
       const type =
         minutes === 15
           ? MatchReminderType.FIFTEEN_MINUTES
@@ -182,18 +189,25 @@ export class MatchReminderService {
     minutesBefore: number,
     frontendUrl: string,
   ) {
-    const matches = await this.prisma.match.findMany({
-      where: {
-        status: MatchStatus.SCHEDULED,
-        scheduledDate: { gte: windowStart, lte: windowEnd },
-        reminderSent: { none: { type } },
-      },
-      include: {
-        player1: { include: { profile: true } },
-        player2: { include: { profile: true } },
-        league: true,
-      },
+    const matches = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe("SET LOCAL timezone = 'UTC'");
+      return tx.match.findMany({
+        where: {
+          status: MatchStatus.SCHEDULED,
+          scheduledDate: { gte: windowStart, lt: windowEnd },
+          reminderSent: { none: { type } },
+        },
+        include: {
+          player1: { include: { profile: true } },
+          player2: { include: { profile: true } },
+          league: true,
+        },
+      });
     });
+
+    this.logger.log(
+      `League ${minutesBefore}m window: ${matches.length} match(es) (window [${windowStart.toISOString()}, ${windowEnd.toISOString()}))`,
+    );
 
     for (const match of matches) {
       try {
