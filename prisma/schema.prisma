@@ -616,6 +616,8 @@ model MatchResult {
   confirmedBy          String?
   status               ResultStatus @default(PENDING)
   screenshotUrl        String?
+  ocrDetectedScore     String?      // Score from screenshot OCR e.g. "3-1" for admin display
+  ocrFailureReason     String?      // Reason OCR or parse failed when screenshot was present
   submittedAt          DateTime     @default(now())
   confirmedAt          DateTime?
   statisticsProcessedAt DateTime?  // Track when statistics were last updated for this result

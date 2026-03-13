@@ -5,10 +5,12 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import * as path from 'path';
 import { PrismaService } from '../database/prisma.service';
 import { FileUploadService } from '../common/file-upload/file-upload.service';
 import { ConfigService } from '../config/config.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ScoreScannerService } from '../score-scanner/score-scanner.service';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
 import type { CreateRescheduleRequestDto } from './dto/create-reschedule-request.dto';
@@ -26,11 +28,14 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
 
+const OCR_AUTO_DISPUTE_WINDOW_MS = 60 * 60 * 1000;
+
 @Injectable()
 export class MatchesService {
   constructor(
     private prisma: PrismaService,
     private fileUploadService: FileUploadService,
+    private scoreScannerService: ScoreScannerService,
     private eventEmitter: EventEmitter2,
     private audit: AuditService,
     private configService: ConfigService,
@@ -80,11 +85,16 @@ export class MatchesService {
       result = await this.prisma.matchResult.update({
         where: { id: match.result.id },
         data: {
-          player1Score: isPlayer1 ? player1Score : match.result.player1Score,
-          player2Score: isPlayer1 ? match.result.player2Score : player2Score,
+          player1Score,
+          player2Score,
           screenshotUrl: screenshotUrl || match.result.screenshotUrl,
           submittedBy: userId,
           status: ResultStatus.PENDING,
+          confirmedBy: null,
+          confirmedAt: null,
+          ocrDetectedScore: null,
+          ocrFailureReason: null,
+          submittedAt: new Date(),
           statisticsProcessedAt: null, // Reset processing flag when result is resubmitted
         },
       });
@@ -109,21 +119,83 @@ export class MatchesService {
       });
     }
 
-    this.eventEmitter.emit(
-      'match.result.submitted',
-      new MatchResultSubmittedEvent(
-        matchId,
-        result.id,
-        match.leagueId,
-        match.player1Id,
-        match.player2Id,
-        player1Score,
-        player2Score,
-        userId,
-      ),
-    );
+    if (result.screenshotUrl) {
+      const fullPath = path.join(
+        process.cwd(),
+        this.configService.fileUpload.uploadDest,
+        path.basename(result.screenshotUrl),
+      );
+      const scanResult = await this.scoreScannerService.getScoreFromScreenshot(fullPath);
 
-    return result;
+      if (scanResult === null) {
+        // File missing or not accessible; leave result as-is
+      } else if ('failureReason' in scanResult) {
+        await this.prisma.matchResult.update({
+          where: { id: result.id },
+          data: { ocrFailureReason: scanResult.failureReason, ocrDetectedScore: null },
+        });
+      } else {
+        const { player1Score: ocrP1, player2Score: ocrP2 } = scanResult;
+        const ocrScoreStr = `${ocrP1}-${ocrP2}`;
+        const scoreMatches =
+          ocrP1 === player1Score && ocrP2 === player2Score;
+
+        if (scoreMatches) {
+          const updatedResult = await this.prisma.matchResult.update({
+            where: { id: result.id },
+            data: {
+              status: ResultStatus.CONFIRMED,
+              confirmedBy: userId,
+              confirmedAt: new Date(),
+              ocrDetectedScore: ocrScoreStr,
+              ocrFailureReason: null,
+            },
+          });
+          this.eventEmitter.emit(
+            'match.result.confirmed',
+            new MatchResultConfirmedEvent(
+              matchId,
+              match.leagueId,
+              match.seasonId,
+              match.player1Id,
+              match.player2Id,
+              player1Score,
+              player2Score,
+              userId,
+              true,
+            ),
+          );
+          return updatedResult;
+        }
+
+        await this.prisma.matchResult.update({
+          where: { id: result.id },
+          data: { ocrDetectedScore: ocrScoreStr, ocrFailureReason: null },
+        });
+      }
+    }
+
+    const finalResult = await this.prisma.matchResult.findUnique({
+      where: { id: result.id },
+    });
+
+    const resolvedResult = finalResult ?? result;
+    if (resolvedResult.status === ResultStatus.PENDING) {
+      this.eventEmitter.emit(
+        'match.result.submitted',
+        new MatchResultSubmittedEvent(
+          matchId,
+          result.id,
+          match.leagueId,
+          match.player1Id,
+          match.player2Id,
+          player1Score,
+          player2Score,
+          userId,
+        ),
+      );
+    }
+    return resolvedResult;
   }
 
   async confirmResult(matchResultId: string, userId: string) {
@@ -204,6 +276,20 @@ export class MatchesService {
 
     if (result.dispute && result.dispute.status === DisputeStatus.PENDING) {
       throw new BadRequestException('A dispute has already been filed for this match');
+    }
+
+    if (result.status === ResultStatus.CONFIRMED) {
+      if (!this.isOcrAutoConfirmedResult(result)) {
+        throw new BadRequestException('Only OCR auto-confirmed results can be disputed after confirmation');
+      }
+
+      if (result.submittedBy === userId) {
+        throw new ForbiddenException('Only the other player can dispute an OCR auto-confirmed result');
+      }
+
+      if (!result.confirmedAt || Date.now() - result.confirmedAt.getTime() > OCR_AUTO_DISPUTE_WINDOW_MS) {
+        throw new BadRequestException('The dispute window for this OCR auto-confirmed result has expired');
+      }
     }
 
     let evidenceUrl: string | undefined;
@@ -816,6 +902,27 @@ export class MatchesService {
   }
 
   private readonly RESCHEDULE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+  private isOcrAutoConfirmedResult(result: {
+    status: ResultStatus;
+    screenshotUrl: string | null;
+    submittedBy: string;
+    confirmedBy: string | null;
+    confirmedAt: Date | null;
+    ocrDetectedScore: string | null;
+    player1Score: number;
+    player2Score: number;
+  }): boolean {
+    if (result.status !== ResultStatus.CONFIRMED || !result.screenshotUrl) {
+      return false;
+    }
+
+    if (!result.confirmedBy || result.confirmedBy !== result.submittedBy || !result.confirmedAt) {
+      return false;
+    }
+
+    return result.ocrDetectedScore === `${result.player1Score}-${result.player2Score}`;
+  }
 
   async createRescheduleRequest(matchId: string, userId: string, dto: CreateRescheduleRequestDto) {
     const match = await this.prisma.match.findUnique({

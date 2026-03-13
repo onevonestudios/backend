@@ -49,14 +49,20 @@ export class NotificationListener {
       const recipientId = confirmedBy === player1Id ? player2Id : player1Id;
       const frontendUrl = this.configService.app?.frontendUrl ?? '';
       const linkUrl = `${frontendUrl}/league/${event.leagueId}`;
+      const title = event.autoConfirmedByOcr
+        ? 'Match result auto-confirmed'
+        : 'Match result confirmed';
+      const body = event.autoConfirmedByOcr
+        ? 'The uploaded screenshot matched the reported score, so the result was auto-confirmed and standings have been updated.'
+        : 'Your opponent confirmed the match result. Standings have been updated.';
 
       await this.notificationsService.create({
         userId: recipientId,
         type: NotificationType.MATCH_RESULT_CONFIRMED,
-        title: 'Match result confirmed',
-        body: 'Your opponent confirmed the match result. Standings have been updated.',
+        title,
+        body,
         linkUrl,
-        metadata: { matchId },
+        metadata: { matchId, autoConfirmedByOcr: event.autoConfirmedByOcr },
       });
     } catch (err: unknown) {
       this.logger.error(

@@ -8,10 +8,12 @@ import { FileUploadModule } from '../common/file-upload/file-upload.module';
 import { EmailModule } from '../common/email/email.module';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { ScoreScannerModule } from '../score-scanner/score-scanner.module';
 
 @Module({
   imports: [
     DatabaseModule,
+    ScoreScannerModule,
     FileUploadModule,
     EmailModule,
     AuditModule,
