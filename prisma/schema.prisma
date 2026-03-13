@@ -345,12 +345,14 @@ model Division {
   name        String   @unique
   description String?
   order       Int      // Order for display (1 = Premier, 2 = Conference, etc.)
+  isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   leagues League[]
 
   @@index([order])
+  @@index([isActive])
   @@map("divisions")
 }
 

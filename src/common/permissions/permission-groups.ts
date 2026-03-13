@@ -71,6 +71,8 @@ export const PERMISSION_GROUPS = {
     Permission.MANAGE_GAME_VERSIONS,
   ] as const,
 
+  DIVISIONS: [Permission.VIEW_DIVISIONS, Permission.MANAGE_DIVISIONS] as const,
+
   CHAMPIONS_LEAGUE: [Permission.MANAGE_CHAMPIONS_LEAGUE] as const,
 
   SUPPORT: [Permission.VIEW_SUPPORT] as const,
