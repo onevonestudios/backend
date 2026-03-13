@@ -22,7 +22,8 @@ fi
 cd "$PROJECT_ROOT"
 
 echo ">>> Deploying backend-dev..."
-docker compose build --no-cache backend-dev
+# docker compose build --no-cache backend-dev
+docker compose build backend-dev
 docker compose up -d backend-dev
 
 echo ""
