@@ -170,11 +170,20 @@ export class DiscordOAuthService {
         const existingUser = discordUser.email 
           ? await this.prisma.user.findUnique({
               where: { email: discordUser.email },
-              include: { profile: true },
+              include: { 
+                profile: true,
+                oauthAccounts: {
+                  where: { provider: 'DISCORD' }
+                }
+              },
             })
           : null;
 
         if (existingUser) {
+          if (existingUser.oauthAccounts.length > 0) {
+            throw new BadRequestException('User with this email already has a different Discord account linked.');
+          }
+
           // Link new Discord account to existing user
           oauthAccount = await this.prisma.oAuthAccount.create({
             data: {
