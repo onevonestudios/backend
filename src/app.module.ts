@@ -19,6 +19,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { AuditModule } from './audit/audit.module';
 import { GameVersionModule } from './game-version/game-version.module';
 import { ChampionsLeagueModule } from './champions-league/champions-league.module';
+import { SupportModule } from './support/support.module';
 import { FileUploadModule } from './common/file-upload/file-upload.module';
 import { EmailModule } from './common/email/email.module';
 import { ListenersModule } from './common/listeners/listeners.module';
@@ -46,6 +47,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     AuditModule,
     GameVersionModule,
     ChampionsLeagueModule,
+    SupportModule,
     FileUploadModule,
     EmailModule,
   ],

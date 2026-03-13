@@ -66,4 +66,7 @@ export enum Permission {
 
   // Champions League
   MANAGE_CHAMPIONS_LEAGUE = 'MANAGE_CHAMPIONS_LEAGUE',
+
+  // Support
+  VIEW_SUPPORT = 'VIEW_SUPPORT',
 }

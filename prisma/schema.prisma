@@ -118,6 +118,11 @@ enum DisputeStatus {
   DISMISSED
 }
 
+enum SupportConversationStatus {
+  OPEN
+  CLOSED
+}
+
 enum PromotionType {
   PROMOTION
   RELEGATION
@@ -211,6 +216,8 @@ model User {
   rescheduleRequestsRequested MatchRescheduleRequest[]    @relation("RescheduleRequestedBy")
   rescheduleRequestsResponded  MatchRescheduleRequest[]   @relation("RescheduleRespondedBy")
   supportDonations            SupportDonation[]
+  supportConversation         SupportConversation?
+  supportMessagesSent         SupportMessage[]       @relation("SupportMessageSender")
 
   @@index([email])
   @@index([emailVerified])
@@ -536,6 +543,37 @@ model SupportDonation {
   @@index([createdAt])
   @@index([stripePaymentIntentId])
   @@map("support_donations")
+}
+
+model SupportConversation {
+  id        String                    @id @default(cuid())
+  userId    String
+  status    SupportConversationStatus @default(OPEN)
+  createdAt DateTime                 @default(now())
+  updatedAt DateTime                 @updatedAt
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages SupportMessage[]
+
+  @@unique([userId])
+  @@index([status])
+  @@index([updatedAt])
+  @@map("support_conversations")
+}
+
+model SupportMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  body           String   @db.Text
+  createdAt      DateTime @default(now())
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User                 @relation("SupportMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@index([createdAt])
+  @@map("support_messages")
 }
 
 // Match Models
