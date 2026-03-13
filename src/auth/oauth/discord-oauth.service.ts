@@ -166,35 +166,65 @@ export class DiscordOAuthService {
         });
         user = oauthAccount.user;
       } else {
-        // Create new user and OAuth account
-        user = await this.prisma.user.create({
-          data: {
-            email: discordUser.email,
-            emailVerified: discordUser.verified || false,
-            oauthAccounts: {
-              create: {
-                provider: 'DISCORD',
-                providerId: discordUser.id,
-                email: discordUser.email,
-                username: discordUser.username,
-                displayName,
-                avatarUrl,
-                accessToken: access_token,
-                refreshToken: refresh_token,
-                tokenExpiresAt: expires_in
-                  ? new Date(Date.now() + expires_in * 1000)
-                  : null,
+        // Check if user with this email already exists
+        const existingUser = discordUser.email 
+          ? await this.prisma.user.findUnique({
+              where: { email: discordUser.email },
+              include: { profile: true },
+            })
+          : null;
+
+        if (existingUser) {
+          // Link new Discord account to existing user
+          oauthAccount = await this.prisma.oAuthAccount.create({
+            data: {
+              provider: 'DISCORD',
+              providerId: discordUser.id,
+              userId: existingUser.id, // Link to existing user
+              email: discordUser.email,
+              username: discordUser.username,
+              displayName,
+              avatarUrl,
+              accessToken: access_token,
+              refreshToken: refresh_token,
+              tokenExpiresAt: expires_in
+                ? new Date(Date.now() + expires_in * 1000)
+                : null,
+            },
+            include: { user: { include: { profile: true } } },
+          });
+          user = existingUser;
+        } else {
+          // Create new user and OAuth account
+          user = await this.prisma.user.create({
+            data: {
+              email: discordUser.email,
+              emailVerified: discordUser.verified || false,
+              oauthAccounts: {
+                create: {
+                  provider: 'DISCORD',
+                  providerId: discordUser.id,
+                  email: discordUser.email,
+                  username: discordUser.username,
+                  displayName,
+                  avatarUrl,
+                  accessToken: access_token,
+                  refreshToken: refresh_token,
+                  tokenExpiresAt: expires_in
+                    ? new Date(Date.now() + expires_in * 1000)
+                    : null,
+                },
+              },
+              profile: {
+                create: {
+                  displayName,
+                  avatarUrl,
+                },
               },
             },
-            profile: {
-              create: {
-                displayName,
-                avatarUrl,
-              },
-            },
-          },
-          include: { profile: true },
-        });
+            include: { profile: true },
+          });
+        }
       }
     }
 
