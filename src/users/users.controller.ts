@@ -84,6 +84,17 @@ export class UsersController {
     return response(result, 'Platform unlinked successfully');
   }
 
+  @Delete('me/oauth/:provider')
+  @ApiOperation({ summary: 'Disconnect linked OAuth account (Twitch, Discord, EA, PSN, Steam)' })
+  @ApiResponse({ status: 200, description: 'Account disconnected successfully' })
+  async unlinkOAuth(
+    @CurrentUser() user: any,
+    @Param('provider') provider: string,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.unlinkOAuthAccount(user.id, provider);
+    return response(result, 'Account disconnected successfully');
+  }
+
   @Post('invite')
   @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)

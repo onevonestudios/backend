@@ -48,7 +48,7 @@ export class PSNOAuthService {
     return `${this.authUrl}?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopes.join('+')}&state=${state}`;
   }
 
-  async handleCallback(code: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
+  async handleCallback(code: string, linkUserId?: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
     const { clientId, clientSecret } = this.configService.oauth.psn;
     if (!clientId || !clientSecret) {
       throw new BadRequestException('PSN OAuth is not configured');
@@ -106,7 +106,6 @@ export class PSNOAuthService {
       throw new BadRequestException('Invalid PSN user data');
     }
 
-    // Find or create user
     let oauthAccount = await this.prisma.oAuthAccount.findUnique({
       where: {
         provider_providerId: {
@@ -118,8 +117,54 @@ export class PSNOAuthService {
     });
 
     let user;
-    if (oauthAccount) {
-      // Update existing account
+    if (linkUserId) {
+      if (oauthAccount) {
+        if (oauthAccount.userId !== linkUserId) {
+          throw new BadRequestException('This PlayStation Network account is already linked to another user');
+        }
+        oauthAccount = await this.prisma.oAuthAccount.update({
+          where: { id: oauthAccount.id },
+          data: {
+            email,
+            username: psnUser.onlineId,
+            displayName,
+            avatarUrl,
+            accessToken: access_token,
+            refreshToken: refresh_token,
+            tokenExpiresAt: expires_in
+              ? new Date(Date.now() + expires_in * 1000)
+              : null,
+          },
+          include: { user: { include: { profile: true } } },
+        });
+        user = oauthAccount.user;
+      } else {
+        const linkUser = await this.prisma.user.findUnique({
+          where: { id: linkUserId },
+          include: { profile: true },
+        });
+        if (!linkUser) {
+          throw new UnauthorizedException('User not found');
+        }
+        await this.prisma.oAuthAccount.create({
+          data: {
+            provider: 'PSN',
+            providerId,
+            userId: linkUserId,
+            email,
+            username: psnUser.onlineId,
+            displayName,
+            avatarUrl,
+            accessToken: access_token,
+            refreshToken: refresh_token,
+            tokenExpiresAt: expires_in
+              ? new Date(Date.now() + expires_in * 1000)
+              : null,
+          },
+        });
+        user = linkUser;
+      }
+    } else if (oauthAccount) {
       oauthAccount = await this.prisma.oAuthAccount.update({
         where: { id: oauthAccount.id },
         data: {
@@ -137,7 +182,6 @@ export class PSNOAuthService {
       });
       user = oauthAccount.user;
     } else {
-      // Create new user and OAuth account
       user = await this.prisma.user.create({
         data: {
           email,

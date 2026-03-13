@@ -5,9 +5,10 @@ import { DatabaseModule } from '../database/database.module';
 import { AuditModule } from '../audit/audit.module';
 import { EmailModule } from '../common/email/email.module';
 import { GameVersionModule } from '../game-version/game-version.module';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
-  imports: [DatabaseModule, AuditModule, EmailModule, GameVersionModule],
+  imports: [DatabaseModule, AuditModule, EmailModule, GameVersionModule, AuthModule],
   controllers: [UsersController],
   providers: [UsersService],
   exports: [UsersService],
