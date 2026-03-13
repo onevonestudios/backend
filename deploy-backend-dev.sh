@@ -9,11 +9,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-echo ">>> Checking out dev branch..."
-git checkout dev
-
-echo ">>> Pulling latest changes..."
-git pull
+if git rev-parse --git-dir > /dev/null 2>&1; then
+  echo ">>> Checking out dev branch..."
+  git checkout dev
+  echo ">>> Pulling latest changes..."
+  git pull
+else
+  echo ">>> Not in a git repository, skipping checkout/pull"
+fi
 
 echo ">>> Deploying backend-dev..."
 docker compose build --no-cache backend-dev
