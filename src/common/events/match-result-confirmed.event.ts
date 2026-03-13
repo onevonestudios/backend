@@ -8,6 +8,7 @@ export class MatchResultConfirmedEvent {
     public readonly player1Score: number,
     public readonly player2Score: number,
     public readonly confirmedBy: string,
+    public readonly autoConfirmedByOcr = false,
   ) {}
 }
 

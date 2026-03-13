@@ -345,12 +345,14 @@ model Division {
   name        String   @unique
   description String?
   order       Int      // Order for display (1 = Premier, 2 = Conference, etc.)
+  isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   leagues League[]
 
   @@index([order])
+  @@index([isActive])
   @@map("divisions")
 }
 
@@ -616,6 +618,8 @@ model MatchResult {
   confirmedBy          String?
   status               ResultStatus @default(PENDING)
   screenshotUrl        String?
+  ocrDetectedScore     String?      // Score from screenshot OCR e.g. "3-1" for admin display
+  ocrFailureReason     String?      // Reason OCR or parse failed when screenshot was present
   submittedAt          DateTime     @default(now())
   confirmedAt          DateTime?
   statisticsProcessedAt DateTime?  // Track when statistics were last updated for this result

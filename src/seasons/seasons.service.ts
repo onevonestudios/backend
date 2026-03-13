@@ -26,6 +26,10 @@ const DIVISION_NAME_TO_TIER_TYPE: Record<string, TierType> = {
 
 const SKILL_TIERS: SkillTier[] = ['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER'];
 
+function isDivisionActive(division: { isActive?: boolean }): boolean {
+  return division.isActive !== false;
+}
+
 @Injectable()
 export class SeasonsService {
   constructor(
@@ -80,9 +84,9 @@ export class SeasonsService {
       },
     });
 
-    const divisions = await this.prisma.division.findMany({
+    const divisions = (await this.prisma.division.findMany({
       orderBy: { order: 'asc' },
-    });
+    })).filter((division) => isDivisionActive(division as { isActive?: boolean }));
     const activeGameVersionCodes = await this.gameVersionService.getActiveCodes();
     if (divisions.length === 0 || activeGameVersionCodes.length === 0) {
       return season;
@@ -229,9 +233,11 @@ export class SeasonsService {
   }
 
   async getDivisions() {
-    return this.prisma.division.findMany({
+    const divisions = await this.prisma.division.findMany({
       orderBy: { order: 'asc' },
     });
+
+    return divisions.filter((division) => isDivisionActive(division as { isActive?: boolean }));
   }
 
   /**

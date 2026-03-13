@@ -51,8 +51,8 @@ export class SeasonsController {
   }
 
   @Get('divisions')
-  @ApiOperation({ summary: 'List all divisions' })
-  @ApiResponse({ status: 200, description: 'Divisions retrieved successfully' })
+  @ApiOperation({ summary: 'List active divisions' })
+  @ApiResponse({ status: 200, description: 'Active divisions retrieved successfully' })
   async getDivisions(): Promise<ApiResponseInterface<any>> {
     const data = await this.seasonsService.getDivisions();
     return response(data, 'Divisions retrieved successfully');
