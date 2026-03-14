@@ -17,7 +17,7 @@ import { MatchesService } from './matches.service';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
 import { resolveDisputeSchema } from './dto/resolve-dispute.dto';
-import type { ResolveDisputeDto } from './dto/resolve-dispute.dto';
+import type { ResolveDisputeDtoType } from './dto/resolve-dispute.dto';
 import { createRescheduleRequestSchema } from './dto/create-reschedule-request.dto';
 import type { CreateRescheduleRequestDto } from './dto/create-reschedule-request.dto';
 import { respondRescheduleSchema } from './dto/respond-reschedule.dto';
@@ -106,15 +106,34 @@ export class MatchesController {
   @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @RequirePermissions(Permission.RESOLVE_DISPUTES)
+  @UseInterceptors(FileInterceptor('evidence'))
   @ApiOperation({ summary: 'Resolve or dismiss a dispute (Admin only)' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['RESOLVED', 'DISMISSED'] },
+        player1Score: { type: 'number' },
+        player2Score: { type: 'number' },
+        resolutionNotes: { type: 'string' },
+        evidence: {
+          type: 'string',
+          format: 'binary',
+        },
+      },
+      required: ['status'],
+    },
+  })
   @ApiResponse({ status: 200, description: 'Dispute resolved successfully' })
   async resolveDispute(
     @Param('id') id: string,
     @CurrentUser() user: any,
     @Body() body: unknown,
+    @UploadedFile() file?: Express.Multer.File,
   ) {
-    const dto = resolveDisputeSchema.parse(body) as ResolveDisputeDto;
-    const data = await this.matchesService.resolveDispute(id, user.id, dto);
+    const dto = resolveDisputeSchema.parse(body) as ResolveDisputeDtoType;
+    const data = await this.matchesService.resolveDispute(id, user.id, dto, file);
     return response(data, 'Dispute resolved successfully');
   }
 

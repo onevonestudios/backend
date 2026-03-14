@@ -80,13 +80,19 @@ export class NotificationListener {
       await this.notificationsService.create({
         userId: event.filedBy,
         type: NotificationType.DISPUTE_RESOLVED,
-        title: event.status === 'RESOLVED' ? 'Dispute resolved' : 'Dispute dismissed',
+        title: event.status === 'RESOLVED' ? 'Dispute resolved by admin' : 'Dispute dismissed by admin',
         body:
           event.status === 'RESOLVED'
-            ? 'An admin has resolved your match dispute. The result may have been updated.'
-            : 'An admin has dismissed your match dispute.',
+            ? `An admin finalized the match as ${event.player1Score}-${event.player2Score}. This result is now final.`
+            : `An admin dismissed your dispute and the score ${event.player1Score}-${event.player2Score} remains final.`,
         linkUrl,
-        metadata: { disputeId: event.disputeId, matchId: event.matchId },
+        metadata: {
+          disputeId: event.disputeId,
+          matchId: event.matchId,
+          finalResultStatus: event.finalResultStatus,
+          player1Score: event.player1Score,
+          player2Score: event.player2Score,
+        },
       });
     } catch (err: unknown) {
       this.logger.error(

@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import * as path from 'path';
+import axios from 'axios';
 import { PrismaService } from '../database/prisma.service';
 import { FileUploadService } from '../common/file-upload/file-upload.service';
 import { ConfigService } from '../config/config.service';
@@ -21,12 +21,13 @@ import { Cron } from '@nestjs/schedule';
 import { CronSchedule } from '../common/constants/cron-schedule';
 import {
   MatchResultSubmittedEvent,
-  MatchResultConfirmedEvent,
   MatchDisputeFiledEvent,
   MatchDisputeResolvedEvent,
+  MatchResultConfirmedEvent,
 } from '../common/events';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
+import { StatisticsRecalculationService } from '../statistics/statistics-recalculation.service';
 
 const OCR_AUTO_DISPUTE_WINDOW_MS = 60 * 60 * 1000;
 
@@ -40,6 +41,7 @@ export class MatchesService {
     private audit: AuditService,
     private configService: ConfigService,
     private notificationsService: NotificationsService,
+    private statisticsRecalculationService: StatisticsRecalculationService,
   ) {}
 
   async submitResult(userId: string, submitResultDto: SubmitResultDto, file?: Express.Multer.File) {
@@ -64,8 +66,12 @@ export class MatchesService {
       throw new ForbiddenException('You are not a participant in this match');
     }
 
-    if (match.result && match.result.status === ResultStatus.CONFIRMED) {
-      throw new BadRequestException('Match result has already been confirmed');
+    if (
+      match.result &&
+      (match.result.status === ResultStatus.CONFIRMED ||
+        match.result.status === ResultStatus.ADMIN_OVERRIDE)
+    ) {
+      throw new BadRequestException('Match result has already been finalized');
     }
 
     // Upload screenshot if provided
@@ -120,15 +126,16 @@ export class MatchesService {
     }
 
     if (result.screenshotUrl) {
-      const fullPath = path.join(
-        process.cwd(),
-        this.configService.fileUpload.uploadDest,
-        path.basename(result.screenshotUrl),
-      );
-      const scanResult = await this.scoreScannerService.getScoreFromScreenshot(fullPath);
+      const scanResult = await this.scanSubmittedResultScreenshot(file, result.screenshotUrl);
 
       if (scanResult === null) {
-        // File missing or not accessible; leave result as-is
+        await this.prisma.matchResult.update({
+          where: { id: result.id },
+          data: {
+            ocrFailureReason: 'OCR could not access the stored screenshot',
+            ocrDetectedScore: null,
+          },
+        });
       } else if ('failureReason' in scanResult) {
         await this.prisma.matchResult.update({
           where: { id: result.id },
@@ -223,6 +230,10 @@ export class MatchesService {
       throw new BadRequestException('Result has already been confirmed');
     }
 
+    if (result.status === ResultStatus.ADMIN_OVERRIDE) {
+      throw new BadRequestException('Result has already been finalized by an admin');
+    }
+
     const updatedResult = await this.prisma.matchResult.update({
       where: { id: matchResultId },
       data: {
@@ -290,6 +301,10 @@ export class MatchesService {
       if (!result.confirmedAt || Date.now() - result.confirmedAt.getTime() > OCR_AUTO_DISPUTE_WINDOW_MS) {
         throw new BadRequestException('The dispute window for this OCR auto-confirmed result has expired');
       }
+    }
+
+    if (result.status === ResultStatus.ADMIN_OVERRIDE) {
+      throw new BadRequestException('Admin-overridden results cannot be disputed');
     }
 
     let evidenceUrl: string | undefined;
@@ -497,7 +512,13 @@ export class MatchesService {
   async resolveDispute(
     disputeId: string,
     resolvedBy: string,
-    data: { status: 'RESOLVED' | 'DISMISSED'; resolutionNotes?: string },
+    data: {
+      status: 'RESOLVED' | 'DISMISSED';
+      player1Score?: number;
+      player2Score?: number;
+      resolutionNotes?: string;
+    },
+    file?: Express.Multer.File,
   ) {
     const dispute = await this.prisma.matchDispute.findUnique({
       where: { id: disputeId },
@@ -513,6 +534,22 @@ export class MatchesService {
     }
 
     const status = data.status as DisputeStatus;
+    const resolvedAt = new Date();
+    const replacementEvidenceUrl = file
+      ? await this.fileUploadService.uploadImage(file)
+      : undefined;
+
+    let finalResultStatus: 'CONFIRMED' | 'ADMIN_OVERRIDE';
+    let finalPlayer1Score = dispute.matchResult.player1Score;
+    let finalPlayer2Score = dispute.matchResult.player2Score;
+
+    if (status === DisputeStatus.RESOLVED) {
+      finalResultStatus = ResultStatus.ADMIN_OVERRIDE;
+      finalPlayer1Score = data.player1Score ?? dispute.matchResult.player1Score;
+      finalPlayer2Score = data.player2Score ?? dispute.matchResult.player2Score;
+    } else {
+      finalResultStatus = this.getDismissedResultStatus(dispute.matchResult);
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.matchDispute.update({
@@ -520,26 +557,46 @@ export class MatchesService {
         data: {
           status,
           resolvedBy,
-          resolvedAt: new Date(),
+          resolvedAt,
           resolutionNotes: data.resolutionNotes ?? null,
         },
       });
+
       if (status === DisputeStatus.RESOLVED) {
         await tx.matchResult.update({
           where: { id: dispute.matchResultId },
-          data: { status: ResultStatus.DISPUTED },
+          data: {
+            player1Score: finalPlayer1Score,
+            player2Score: finalPlayer2Score,
+            status: ResultStatus.ADMIN_OVERRIDE,
+            confirmedBy: resolvedBy,
+            confirmedAt: resolvedAt,
+            screenshotUrl: replacementEvidenceUrl ?? dispute.matchResult.screenshotUrl,
+            ocrDetectedScore: null,
+            ocrFailureReason: null,
+            statisticsProcessedAt: null,
+          },
         });
       }
+
       if (status === DisputeStatus.DISMISSED) {
         await tx.matchResult.update({
           where: { id: dispute.matchResultId },
-          data: { status: ResultStatus.PENDING },
+          data: {
+            status: finalResultStatus,
+            confirmedBy: dispute.matchResult.confirmedBy ?? dispute.matchResult.submittedBy,
+            confirmedAt: dispute.matchResult.confirmedAt ?? resolvedAt,
+            statisticsProcessedAt: null,
+          },
         });
       }
     });
 
-    if (status === DisputeStatus.RESOLVED && dispute.matchResult?.match) {
-      await this.revertStatisticsForMatch(dispute.matchResult.match.id);
+    if (
+      (status === DisputeStatus.RESOLVED || status === DisputeStatus.DISMISSED) &&
+      dispute.matchResult?.match
+    ) {
+      await this.statisticsRecalculationService.recalculateMatchStatistics(dispute.matchResult.match.id);
     }
 
     const leagueId = dispute.matchResult?.match?.leagueId;
@@ -552,6 +609,9 @@ export class MatchesService {
           data.status,
           dispute.matchResult!.matchId,
           leagueId,
+          finalResultStatus,
+          finalPlayer1Score,
+          finalPlayer2Score,
         ),
       );
     }
@@ -561,7 +621,15 @@ export class MatchesService {
       action: status === DisputeStatus.RESOLVED ? AuditAction.DISPUTE_RESOLVED : AuditAction.DISPUTE_DISMISSED,
       entityType: 'MatchDispute',
       entityId: disputeId,
-      details: { matchId: dispute.matchResult!.matchId, status: data.status, resolutionNotes: data.resolutionNotes },
+      details: {
+        matchId: dispute.matchResult!.matchId,
+        status: data.status,
+        finalResultStatus,
+        player1Score: finalPlayer1Score,
+        player2Score: finalPlayer2Score,
+        replacementEvidenceUrl,
+        resolutionNotes: data.resolutionNotes,
+      },
     });
 
     return this.prisma.matchDispute.findUnique({
@@ -922,6 +990,69 @@ export class MatchesService {
     }
 
     return result.ocrDetectedScore === `${result.player1Score}-${result.player2Score}`;
+  }
+
+  private getDismissedResultStatus(result: {
+    confirmedBy: string | null;
+    confirmedAt: Date | null;
+  }): 'CONFIRMED' {
+    if (result.confirmedBy && result.confirmedAt) {
+      return ResultStatus.CONFIRMED;
+    }
+
+    return ResultStatus.CONFIRMED;
+  }
+
+  private async scanSubmittedResultScreenshot(
+    file: Express.Multer.File | undefined,
+    screenshotUrl: string,
+  ): Promise<import('../score-scanner/score-scanner.service').ScanResult | null> {
+    if (file?.buffer?.length) {
+      return this.scoreScannerService.getScoreFromScreenshot(file.buffer);
+    }
+
+    const screenshotBuffer = await this.downloadStoredScreenshot(screenshotUrl);
+    if (screenshotBuffer === null) {
+      return {
+        failureReason: `OCR could not access stored screenshot: ${screenshotUrl}`,
+      };
+    }
+
+    return this.scoreScannerService.getScoreFromScreenshot(screenshotBuffer);
+  }
+
+  private async downloadStoredScreenshot(screenshotUrl: string): Promise<Buffer | null> {
+    const candidateUrls = this.getScreenshotFetchCandidates(screenshotUrl);
+
+    for (const candidateUrl of candidateUrls) {
+      try {
+        const response = await axios.get<ArrayBuffer>(candidateUrl, {
+          responseType: 'arraybuffer',
+          timeout: 15_000,
+        });
+        return Buffer.from(response.data);
+      } catch {
+        // Try the next candidate URL
+      }
+    }
+
+    return null;
+  }
+
+  private getScreenshotFetchCandidates(screenshotUrl: string): string[] {
+    if (screenshotUrl.startsWith('http://') || screenshotUrl.startsWith('https://')) {
+      return [screenshotUrl];
+    }
+
+    const normalizedPath = screenshotUrl.startsWith('/') ? screenshotUrl : `/${screenshotUrl}`;
+    const candidates = [
+      this.configService.aws.s3PublicBaseUrl,
+      this.configService.cloudflareR2.publicBaseUrl,
+    ]
+      .filter((value): value is string => !!value)
+      .map((baseUrl) => `${baseUrl.replace(/\/$/, '')}${normalizedPath}`);
+
+    return Array.from(new Set(candidates));
   }
 
   async createRescheduleRequest(matchId: string, userId: string, dto: CreateRescheduleRequestDto) {

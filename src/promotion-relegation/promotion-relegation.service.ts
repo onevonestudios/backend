@@ -113,7 +113,9 @@ export class PromotionRelegationService {
       where: {
         seasonId,
         status: MatchStatus.COMPLETED,
-        result: { status: ResultStatus.CONFIRMED },
+        result: {
+          status: { in: [ResultStatus.CONFIRMED, ResultStatus.ADMIN_OVERRIDE] },
+        },
       },
     });
     if (totalMatches !== matchesReady) {

@@ -9,6 +9,7 @@ import { EmailModule } from '../common/email/email.module';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ScoreScannerModule } from '../score-scanner/score-scanner.module';
+import { StatisticsModule } from '../statistics/statistics.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { ScoreScannerModule } from '../score-scanner/score-scanner.module';
     EmailModule,
     AuditModule,
     NotificationsModule,
+    StatisticsModule,
   ],
   controllers: [MatchesController],
   providers: [MatchesService, MatchLifecycleService, MatchReminderService],

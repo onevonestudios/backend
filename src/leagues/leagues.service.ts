@@ -223,7 +223,10 @@ export class LeaguesService {
         return acc;
       }, {});
       const confirmedRows = await this.prisma.matchResult.findMany({
-        where: { status: ResultStatus.CONFIRMED, match: { leagueId: { in: leagueIds } } },
+        where: {
+          status: { in: [ResultStatus.CONFIRMED, ResultStatus.ADMIN_OVERRIDE] },
+          match: { leagueId: { in: leagueIds } },
+        },
         select: { match: { select: { leagueId: true } } },
       });
       confirmedByLeague = confirmedRows.reduce<Record<string, number>>((acc, r) => {

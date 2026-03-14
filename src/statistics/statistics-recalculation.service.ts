@@ -3,6 +3,11 @@ import { PrismaService } from '../database/prisma.service';
 import { ResultStatus, MatchStatus } from '@prisma/client';
 import { RegistrationStatus } from '@prisma/client';
 
+const FINAL_RESULT_STATUSES: ResultStatus[] = [
+  ResultStatus.CONFIRMED,
+  ResultStatus.ADMIN_OVERRIDE,
+];
+
 @Injectable()
 export class StatisticsRecalculationService {
   private readonly logger = new Logger(StatisticsRecalculationService.name);
@@ -90,13 +95,13 @@ export class StatisticsRecalculationService {
       `Season ${seasonId}: ${allPlayerIdsInSeason.size} players in standings (from approved registrations + fixtures)`,
     );
 
-    // Get all confirmed match results for this season
+    // Get all finalized match results for this season
     const confirmedMatches = await this.prisma.match.findMany({
       where: {
         seasonId,
         status: MatchStatus.COMPLETED,
         result: {
-          status: ResultStatus.CONFIRMED,
+          status: { in: FINAL_RESULT_STATUSES },
         },
       },
       include: {
@@ -104,7 +109,7 @@ export class StatisticsRecalculationService {
       },
     });
 
-    this.logger.log(`Found ${confirmedMatches.length} confirmed matches for season ${seasonId}`);
+    this.logger.log(`Found ${confirmedMatches.length} finalized matches for season ${seasonId}`);
 
     // Build stats map: start with zeros for every player (same source as generateFixtures), then apply confirmed match results
     const statsMap = new Map<string, {
@@ -137,7 +142,7 @@ export class StatisticsRecalculationService {
       });
     }
 
-    // 2) Apply confirmed match results on top (update the zero rows)
+    // 2) Apply finalized match results on top (update the zero rows)
     for (const match of confirmedMatches) {
       if (!match.result) continue;
 
@@ -204,7 +209,7 @@ export class StatisticsRecalculationService {
       this.logger.log(`Created ${statsArray.length} player statistics rows for season ${seasonId}`);
     }
 
-    // Mark all confirmed match results as processed
+    // Mark all finalized match results as processed
     const now = new Date();
     const matchIds = confirmedMatches.map(m => m.id);
     
@@ -213,7 +218,7 @@ export class StatisticsRecalculationService {
       const matchResults = await this.prisma.matchResult.findMany({
         where: {
           matchId: { in: matchIds },
-          status: ResultStatus.CONFIRMED,
+          status: { in: FINAL_RESULT_STATUSES },
         },
         select: { id: true },
       });
@@ -283,8 +288,10 @@ export class StatisticsRecalculationService {
       throw new NotFoundException(`Match ${matchId} not found`);
     }
 
-    if (!match.result || match.result.status !== ResultStatus.CONFIRMED) {
-      throw new BadRequestException('Match result must be confirmed to recalculate statistics');
+    if (!match.result || !FINAL_RESULT_STATUSES.includes(match.result.status)) {
+      throw new BadRequestException(
+        'Match result must be finalized to recalculate statistics',
+      );
     }
 
     // Reverse old statistics if they were processed

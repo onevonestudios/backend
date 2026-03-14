@@ -65,22 +65,27 @@ export class ScoreScannerService {
    * Extracts the match score from an EA FC screenshot using OCR.
    * Preprocesses the score region (grayscale + threshold) so OCR works on in-game text
    * on busy backgrounds (gradients, shadows, custom fonts).
-   * @param imagePath - Absolute path to the screenshot file.
+ * @param imageSource - Absolute path to the screenshot file or an in-memory image buffer.
    * @returns Parsed score in match order (player1, player2) or failure reason.
    */
-  async getScoreFromScreenshot(imagePath: string): Promise<ScanResult | null> {
-    const resolvedPath = path.isAbsolute(imagePath) ? imagePath : path.resolve(imagePath);
-
-    try {
-      await fs.access(resolvedPath);
-    } catch {
-      this.logger.warn(`Score scan skipped: file not found at ${resolvedPath}`);
-      return null;
-    }
-
+  async getScoreFromScreenshot(imageSource: string | Buffer): Promise<ScanResult | null> {
     let scaledBuffer: Buffer;
     try {
-      scaledBuffer = await sharp(resolvedPath)
+      let source: string | Buffer;
+      if (Buffer.isBuffer(imageSource)) {
+        source = imageSource;
+      } else {
+        const resolvedPath = path.isAbsolute(imageSource) ? imageSource : path.resolve(imageSource);
+        try {
+          await fs.access(resolvedPath);
+        } catch {
+          this.logger.warn(`Score scan skipped: file not found at ${resolvedPath}`);
+          return null;
+        }
+        source = resolvedPath;
+      }
+
+      scaledBuffer = await sharp(source)
         .resize(SCALE_TARGET.width, SCALE_TARGET.height, {
           fit: 'cover',
           position: 'centre',
