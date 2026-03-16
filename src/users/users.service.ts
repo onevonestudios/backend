@@ -17,6 +17,24 @@ import { AuditAction } from '@prisma/client';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcrypt';
 
+/** User fields that must never be returned by any API (auth tokens, password hash, etc.) */
+const SENSITIVE_USER_KEYS = [
+  'password',
+  'emailVerificationToken',
+  'passwordResetToken',
+  'passwordResetExpires',
+] as const;
+
+function omitSensitiveUserFields<T extends Record<string, unknown>>(obj: T): Omit<T, (typeof SENSITIVE_USER_KEYS)[number]> {
+  const out = { ...obj };
+  for (const key of SENSITIVE_USER_KEYS) {
+    if (key in out) {
+      delete out[key];
+    }
+  }
+  return out as Omit<T, (typeof SENSITIVE_USER_KEYS)[number]>;
+}
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -348,7 +366,7 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    return user;
+    return omitSensitiveUserFields(user as unknown as Record<string, unknown>);
   }
 
   async getAllUsers(
@@ -465,8 +483,9 @@ export class UsersService {
           : null;
       const lastPromotionRelegation =
         promotionHistory?.length ? (promotionHistory[0] as { type: string }).type : null;
+      const safeRest = omitSensitiveUserFields(rest as unknown as Record<string, unknown>);
       return {
-        ...rest,
+        ...safeRest,
         skillTier,
         nextSeasonEligibility,
         lastPromotionRelegation,
