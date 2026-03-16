@@ -14,6 +14,8 @@ import { WalletService } from './wallet.service';
 import { PaymentService } from './payment.service';
 import { ConfigService } from '../config/config.service';
 import { response } from '../common/utils/response.util';
+import { WithdrawRequestDto } from './dto/withdraw-request.dto';
+import { ConfirmWithdrawalDto } from './dto/confirm-withdrawal.dto';
 
 @ApiTags('Wallet')
 @Controller('wallet')
@@ -52,6 +54,57 @@ export class WalletController {
       offset: Math.max(0, offset),
     });
     return response(result, 'Transactions retrieved');
+  }
+
+  @Post('withdraw/send-otp')
+  @ApiOperation({ summary: 'Send withdrawal verification code to account email' })
+  @ApiResponse({ status: 200, description: 'Verification code sent' })
+  async sendWithdrawalOtp(
+    @CurrentUser() user: { id: string },
+    @Body() dto: WithdrawRequestDto,
+  ) {
+    await this.walletService.sendWithdrawalOtp(
+      user.id,
+      dto.amountCents,
+      dto.method,
+      dto.email,
+    );
+    return response(null, 'Verification code sent to your email');
+  }
+
+  @Post('withdraw/confirm')
+  @ApiOperation({ summary: 'Confirm withdrawal with OTP' })
+  @ApiResponse({ status: 200, description: 'Withdrawal request submitted' })
+  async confirmWithdrawal(
+    @CurrentUser() user: { id: string },
+    @Body() dto: ConfirmWithdrawalDto,
+  ) {
+    const { id, message } = await this.walletService.confirmWithdrawalWithOtp(user.id, dto.otp);
+    return response({ id, message }, message);
+  }
+
+  @Post('withdraw')
+  @ApiOperation({ summary: 'Submit withdrawal request (legacy, prefer send-otp + confirm)' })
+  @ApiResponse({ status: 200, description: 'Withdrawal request submitted' })
+  async withdraw(
+    @CurrentUser() user: { id: string },
+    @Body() dto: WithdrawRequestDto,
+  ) {
+    const { id, message } = await this.walletService.requestWithdrawal(
+      user.id,
+      dto.amountCents,
+      dto.method,
+      dto.email,
+    );
+    return response({ id, message }, message);
+  }
+
+  @Get('withdrawal-requests')
+  @ApiOperation({ summary: 'Get current user withdrawal requests' })
+  @ApiResponse({ status: 200, description: 'List of withdrawal requests' })
+  async getWithdrawalRequests(@CurrentUser() user: { id: string }) {
+    const list = await this.walletService.getWithdrawalRequestsForUser(user.id);
+    return response(list, 'Withdrawal requests retrieved');
   }
 
   @Post('add-funds')

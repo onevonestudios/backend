@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -7,11 +7,12 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { UserRole, NotificationType, WalletTransactionType } from '@prisma/client';
+import { UserRole, NotificationType, WalletTransactionType, WithdrawalStatus } from '@prisma/client';
 import { WalletService } from './wallet.service';
 import { PaymentService } from './payment.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AdminAdjustWalletDto } from './dto/admin-adjust-wallet.dto';
+import { UpdateWithdrawalStatusDto } from './dto/update-withdrawal-status.dto';
 import { response } from '../common/utils/response.util';
 
 @ApiTags('Admin – Wallet')
@@ -78,6 +79,66 @@ export class AdminWalletController {
     });
 
     return response({ balanceCents: result.balanceCents }, 'Wallet adjustment applied');
+  }
+
+  @Get('withdrawals')
+  @ApiOperation({ summary: 'List withdrawal requests (Admin only, paginated)' })
+  @ApiResponse({ status: 200, description: 'Paginated withdrawal requests with user info' })
+  async getWithdrawals(
+    @Query('status') status?: WithdrawalStatus,
+    @Query('userId') userId?: string,
+    @Query('limit') limitStr?: string,
+    @Query('offset') offsetStr?: string,
+  ) {
+    const limit = limitStr != null ? parseInt(limitStr, 10) : undefined;
+    const offset = offsetStr != null ? parseInt(offsetStr, 10) : undefined;
+    const result = await this.walletService.getWithdrawalRequestsForAdmin({
+      status: status || undefined,
+      userId: userId?.trim() || undefined,
+      limit,
+      offset,
+    });
+    return response(result, 'Withdrawal requests retrieved');
+  }
+
+  @Patch('withdrawals/:id')
+  @ApiOperation({ summary: 'Update withdrawal request status (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Status updated' })
+  async updateWithdrawalStatus(
+    @CurrentUser() admin: { id: string },
+    @Param('id') id: string,
+    @Body() dto: UpdateWithdrawalStatusDto,
+  ) {
+    const payload = await this.walletService.updateWithdrawalStatus(
+      id,
+      dto.status as WithdrawalStatus,
+      admin.id,
+      dto.rejectionReason,
+    );
+    if (payload && (dto.status === 'COMPLETED' || dto.status === 'REJECTED')) {
+      const amountDollars = (payload.amountCents / 100).toFixed(2);
+      const rejectBody =
+        payload.rejectionReason?.trim()
+          ? `Your withdrawal request of $${amountDollars} was rejected. Reason: ${payload.rejectionReason.trim()}. The amount has been credited back to your wallet.`
+          : `Your withdrawal request of $${amountDollars} was rejected. The amount has been credited back to your wallet.`;
+      await this.notificationsService.create({
+        userId: payload.userId,
+        type:
+          dto.status === 'COMPLETED'
+            ? NotificationType.WITHDRAWAL_REQUEST_COMPLETED
+            : NotificationType.WITHDRAWAL_REQUEST_REJECTED,
+        title:
+          dto.status === 'COMPLETED'
+            ? 'Withdrawal completed'
+            : 'Withdrawal request rejected',
+        body:
+          dto.status === 'COMPLETED'
+            ? `Your withdrawal of $${amountDollars} has been processed.`
+            : rejectBody,
+        linkUrl: '/wallet',
+      });
+    }
+    return response({ success: true }, 'Withdrawal status updated');
   }
 
   @Get('donations')

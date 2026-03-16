@@ -1,0 +1,5 @@
+-- AlterEnum
+ALTER TYPE "OtpType" ADD VALUE 'WITHDRAWAL_CONFIRMATION';
+
+-- AlterTable
+ALTER TABLE "otps" ADD COLUMN "metadata" JSONB;

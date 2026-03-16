@@ -87,6 +87,16 @@ export class EmailService {
     await this.sendEmail(email, 'Verify your oneVone account', html);
   }
 
+  async sendWithdrawalConfirmationEmail(email: string, otp: string): Promise<void> {
+    const html = this.templateService.renderTemplate('withdrawal-confirmation-email', {
+      title: 'Confirm your withdrawal',
+      otp,
+      email,
+    });
+
+    await this.sendEmail(email, 'Confirm your withdrawal', html);
+  }
+
   async sendPasswordResetEmail(email: string, token: string): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const resetUrl = `${frontendUrl}/reset-password?token=${token}`;

@@ -128,6 +128,13 @@ enum PromotionType {
   RELEGATION
 }
 
+enum WithdrawalStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
 enum WalletTransactionType {
   LEAGUE_ENTRY
   DEPOSIT
@@ -163,6 +170,7 @@ enum OtpType {
   EMAIL_VERIFICATION
   PASSWORD_RESET
   PHONE_VERIFICATION
+  WITHDRAWAL_CONFIRMATION
 }
 
 // User & Profile Models
@@ -205,6 +213,7 @@ model User {
   reviewedVerifications SkillVerification[]  @relation("ReviewedBy")
   wallet                UserWallet?
   walletTransactions    WalletTransaction[]
+  withdrawalRequests     WithdrawalRequest[]
   announcementsCreated   Announcement[]           @relation("AnnouncementCreator")
   announcementDismissals AnnouncementDismissal[]
   notifications         Notification[]
@@ -270,6 +279,7 @@ model Otp {
   email     String?
   code      String   // 6-digit OTP code
   type      OtpType
+  metadata  Json?    // e.g. { amountCents, method, payoutEmail } for WITHDRAWAL_CONFIRMATION
   expiresAt DateTime
   used      Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -511,6 +521,28 @@ model WalletTransaction {
   @@index([createdAt])
   @@index([type])
   @@map("wallet_transactions")
+}
+
+model WithdrawalRequest {
+  id               String            @id @default(cuid())
+  userId           String
+  amountCents      Int
+  method           String            // e.g. paypal, venmo
+  payoutEmail      String
+  status           WithdrawalStatus  @default(PENDING)
+  transactionId   String?           // WalletTransaction id (WITHDRAWAL) for refund on reject
+  rejectionReason  String?           @db.Text // reason shown to user when rejected
+  processedAt      DateTime?
+  processedBy     String?           // admin user id
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("withdrawal_requests")
 }
 
 model Payment {
@@ -953,6 +985,8 @@ enum NotificationType {
   MATCH_RESCHEDULE_APPROVED
   MATCH_RESCHEDULE_REJECTED
   WALLET_ADJUSTED
+  WITHDRAWAL_REQUEST_COMPLETED
+  WITHDRAWAL_REQUEST_REJECTED
   SKILL_VERIFICATION_APPROVED
   SKILL_VERIFICATION_REJECTED
   MATCH_SCHEDULE_UPDATED

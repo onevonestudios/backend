@@ -8,6 +8,7 @@ import {
   SkillVerificationReviewedEvent,
   MatchResultSubmittedEvent,
   PromotionRelegationProcessedEvent,
+  WithdrawalOtpRequestedEvent,
 } from '../events';
 
 @Injectable()
@@ -53,6 +54,17 @@ export class EmailListener {
       } catch (error) {
         this.logger.error(`Failed to send verification email: ${error.message}`);
       }
+    }
+  }
+
+  @OnEvent('withdrawal.otp.requested')
+  async handleWithdrawalOtpRequested(event: WithdrawalOtpRequestedEvent) {
+    this.logger.log(`Handling withdrawal.otp.requested for ${event.email}`);
+    try {
+      await this.emailService.sendWithdrawalConfirmationEmail(event.email, event.otp);
+      this.logger.log(`Withdrawal confirmation email sent to ${event.email}`);
+    } catch (error) {
+      this.logger.error(`Failed to send withdrawal confirmation email: ${error.message}`);
     }
   }
 
