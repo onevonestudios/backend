@@ -1,14 +1,35 @@
-<h1>MATCH <span class="gradient-text">REMINDER</span></h1>
-<p>Your league match is coming up {{#if minutesBefore}}<strong>in {{minutesBefore}} minutes</strong>{{else}}{{#if isOneHour}}<strong>in 1 hour</strong>{{else}}<strong>in 24 hours</strong>{{/if}}{{/if}}.</p>
+<h1 style="font-size: 36px; font-weight: 900; line-height: 1.1; color: #0f172a; text-transform: uppercase; margin: 0 0 16px 0; text-align: center; letter-spacing: -1px;">
+  MATCH <span style="color: #eab308;">REMINDER</span>
+</h1>
+<p style="font-size: 16px; font-weight: 500; line-height: 1.6; color: #475569; margin: 0 0 32px 0; text-align: center;">
+  Your league match is coming up <strong style="color: #eab308;">{{#if minutesBefore}}in {{minutesBefore}} minutes{{else}}{{#if isOneHour}}in 1 hour{{else}}in 24 hours{{/if}}{{/if}}</strong>.
+</p>
 
-<div class="status-card" style="text-align: center;">
-  <p style="font-size: 14px; color: #94a3b8; margin-bottom: 5px;">{{leagueName}}</p>
-  <p style="font-size: 18px; font-weight: 600;">vs {{opponentName}}</p>
-  <p style="font-size: 14px; color: #94a3b8; margin-top: 8px;">{{scheduledAt}}</p>
-</div>
+<table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 32px;">
+  <tr>
+    <td align="center">
+      <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 20px; padding: 32px; width: 100%; box-sizing: border-box; text-align: center;">
+        
+        <div style="display: inline-block; background-color: #e2e8f0; color: #475569; font-size: 12px; font-weight: 900; padding: 6px 12px; border-radius: 8px; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 1px;">{{leagueName}}</div>
+        
+        <div style="font-size: 32px; font-weight: 900; color: #0f172a; margin-bottom: 8px; text-transform: uppercase;">VS {{opponentName}}</div>
+        
+        <div style="font-size: 18px; font-weight: 700; color: #00D195;">{{scheduledAt}}</div>
+      </div>
+    </td>
+  </tr>
+</table>
 
-<p>Be ready to play and submit your result after the match.</p>
+<p style="font-size: 16px; font-weight: 500; color: #475569; margin: 0 0 32px 0; text-align: center;">
+  Be ready to play and submit your result after the match. GLHF!
+</p>
 
-<div style="text-align: center;">
-  <a href="{{leagueUrl}}" class="btn">VIEW LEAGUE</a>
-</div>
+<table width="100%" border="0" cellpadding="0" cellspacing="0">
+  <tr>
+    <td align="center">
+      <a href="{{leagueUrl}}" style="display: inline-block; background-color: #facc15; color: #0f172a; font-size: 16px; font-weight: 900; text-transform: uppercase; letter-spacing: 1.5px; text-decoration: none; padding: 20px 48px; border-radius: 12px; box-shadow: 0 10px 20px -5px rgba(250, 204, 21, 0.4);">
+        VIEW LEAGUE
+      </a>
+    </td>
+  </tr>
+</table>

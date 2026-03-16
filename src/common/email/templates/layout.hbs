@@ -1,302 +1,58 @@
 <!DOCTYPE html>
-<html lang="en">
-
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="x-apple-disable-message-reformatting">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
   <title>{{title}}</title>
-  <!--[if !mso]><!-->
+  <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;700;900&display=swap" rel="stylesheet" media="screen">
   <style>
-    @font-face {
-      font-family: 'Lexend';
-      font-style: normal;
-      font-weight: 300;
-      font-display: swap;
-      src: url(https://fonts.gstatic.com/s/lexend/v26/wlptgwvFAVdoq2_F94zlCfv0bz1WC2UW_LA.ttf) format('truetype');
-    }
-
-    @font-face {
-      font-family: 'Lexend';
-      font-style: normal;
-      font-weight: 400;
-      font-display: swap;
-      src: url(https://fonts.gstatic.com/s/lexend/v26/wlptgwvFAVdoq2_F94zlCfv0bz1WCzsW_LA.ttf) format('truetype');
-    }
-
-    @font-face {
-      font-family: 'Lexend';
-      font-style: normal;
-      font-weight: 500;
-      font-display: swap;
-      src: url(https://fonts.gstatic.com/s/lexend/v26/wlptgwvFAVdoq2_F94zlCfv0bz1WCwkW_LA.ttf) format('truetype');
-    }
-
-    @font-face {
-      font-family: 'Lexend';
-      font-style: normal;
-      font-weight: 600;
-      font-display: swap;
-      src: url(https://fonts.gstatic.com/s/lexend/v26/wlptgwvFAVdoq2_F94zlCfv0bz1WC-UR_LA.ttf) format('truetype');
-    }
-
-    @font-face {
-      font-family: 'Teko';
-      font-style: normal;
-      font-weight: 400;
-      font-display: swap;
-      src: url(https://fonts.gstatic.com/s/teko/v23/LYjYdG7kmE0gV69VVPPdFl06VN8XG7Sy.ttf) format('truetype');
-    }
-
-    @font-face {
-      font-family: 'Teko';
-      font-style: normal;
-      font-weight: 500;
-      font-display: swap;
-      src: url(https://fonts.gstatic.com/s/teko/v23/LYjYdG7kmE0gV69VVPPdFl06VN8lG7Sy.ttf) format('truetype');
-    }
-
-    @font-face {
-      font-family: 'Teko';
-      font-style: normal;
-      font-weight: 600;
-      font-display: swap;
-      src: url(https://fonts.gstatic.com/s/teko/v23/LYjYdG7kmE0gV69VVPPdFl06VN_JHLSy.ttf) format('truetype');
-    }
-
-    @font-face {
-      font-family: 'Teko';
-      font-style: normal;
-      font-weight: 700;
-      font-display: swap;
-      src: url(https://fonts.gstatic.com/s/teko/v23/LYjYdG7kmE0gV69VVPPdFl06VN_wHLSy.ttf) format('truetype');
-    }
-  </style>
-  <!--<![endif]-->
-  <style>
-    /* Reset & Base */
     body {
-      font-family: 'Lexend', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      line-height: 1.6;
-      color: #334155;
-      /* Slate 700 */
-      background-color: #f8fafc;
-      /* Slate 50 */
-      margin: 0;
-      padding: 0;
-      -webkit-font-smoothing: antialiased;
+      margin: 0; padding: 0; width: 100%; word-break: break-word; -webkit-font-smoothing: antialiased; background-color: #f8fafc;
     }
-
-    .wrapper {
-      width: 100%;
-      background-color: #f8fafc;
-      padding: 40px 0;
-    }
-
-    .container {
-      max-width: 600px;
-      margin: 0 auto;
-      background-color: #ffffff;
-      border-radius: 24px;
-      overflow: hidden;
-      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-      border: 1px solid #f1f5f9;
-    }
-
-    /* Header */
-    .header {
-      padding: 30px 40px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid #f8fafc;
-    }
-
-    .logo-container {
-      text-align: left;
-    }
-
-    .brand-logo {
-      font-family: 'Lexend', Impact, 'Arial Narrow', sans-serif;
-      font-size: 28px;
-      font-weight: 700;
-      color: #0f172a;
-      /* Slate 900 */
-      text-transform: uppercase;
-      text-decoration: none;
-      letter-spacing: 1px;
-      display: inline-block;
-    }
-
-    .brand-badge {
-      font-family: 'Lexend', sans-serif;
-      font-size: 10px;
-      font-weight: 700;
-      color: #64748b;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      float: right;
-      padding-top: 10px;
-    }
-
-    /* Content */
-    .content {
-      padding: 40px;
-      text-align: center;
-    }
-
-    h1,
-    h2,
-    h3 {
-      font-family: 'Lexend', Impact, 'Arial Narrow', sans-serif;
-      color: #0f172a;
-      text-transform: uppercase;
-      margin-top: 0;
-      line-height: 1.1;
-    }
-
-    h1 {
-      font-size: 42px;
-      margin-bottom: 10px;
-    }
-
-    h2 {
-      font-size: 28px;
-      margin-bottom: 15px;
-    }
-
-    .gradient-text {
-      background: linear-gradient(90deg, #00D195 0%, #A855F7 50%, #EC4899 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      color: #00D195;
-      /* Fallback */
-    }
-
-    p {
-      margin-bottom: 24px;
-      color: #475569;
-      /* Slate 600 */
-      font-size: 16px;
-    }
-
-    /* Components */
-    .btn {
-      display: inline-block;
-      padding: 16px 48px;
-      background-color: #00D195;
-      color: #ffffff;
-      font-family: 'Lexend', Impact, 'Arial Narrow', sans-serif;
-      font-size: 22px;
-      font-weight: 600;
-      text-decoration: none;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      border-radius: 9999px;
-      /* Pill shape */
-      box-shadow: 0 10px 15px -3px rgba(0, 209, 149, 0.4);
-      margin: 20px 0;
-      transition: transform 0.2s;
-    }
-
-    .otp-box {
-      background-color: #f1f5f9;
-      /* Slate 100 */
-      border-radius: 16px;
-      padding: 30px;
-      margin: 30px 0;
-    }
-
-    .otp-code {
-      font-family: 'Lexend', sans-serif;
-      font-size: 48px;
-      font-weight: 700;
-      letter-spacing: 4px;
-      margin: 0;
-      background: linear-gradient(90deg, #00D195 0%, #0ea5e9 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      color: #00D195;
-    }
-
-    .status-card {
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-radius: 12px;
-      padding: 20px;
-      margin: 20px 0;
-    }
-
-    .link {
-      color: #0ea5e9;
-      text-decoration: none;
-      font-weight: 500;
-    }
-
-    /* Footer */
-    .footer {
-      background-color: #f8fafc;
-      padding: 30px 40px;
-      text-align: center;
-      border-top: 1px solid #f1f5f9;
-    }
-
-    .footer-logo {
-      font-family: 'Lexend', sans-serif;
-      font-size: 20px;
-      font-weight: 700;
-      color: #0f172a;
-      text-transform: uppercase;
-      margin-bottom: 15px;
-      display: block;
-    }
-
-    .footer p {
-      color: #94a3b8;
-      /* Slate 400 */
-      font-size: 12px;
-      margin: 5px 0;
-    }
-
-    .footer-links {
-      margin-bottom: 20px;
-    }
-
-    .footer-link {
-      color: #64748b;
-      text-decoration: none;
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      margin: 0 10px;
-      letter-spacing: 0.5px;
+    .text-gradient {
+      background: linear-gradient(90deg, #00D195 0%, #b652ff 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; color: #00D195;
     }
   </style>
 </head>
-
-<body>
-  <div class="wrapper">
-    <div class="container">
-
-      <div class="content">
-        {{{body}}}
-      </div>
-
-      <div class="footer">
-        <span class="footer-logo">ONEVONE PRO</span>
-        <div class="footer-links">
-          <a href="#" class="footer-link">Leagues</a>
-          <a href="#" class="footer-link">Tournaments</a>
-          <a href="#" class="footer-link">How it Works</a>
-        </div>
-        <p>&copy; {{year}} OneVone Play. All rights reserved.</p>
-        <p>
-          You're receiving this because you signed up for OneVone Pro.
-        </p>
-      </div>
-    </div>
+<body style="background-color: #f8fafc; margin: 0; padding: 0;">
+  <div role="article" aria-roledescription="email" lang="en" style="background-color: #f8fafc; padding: 60px 20px; font-family: 'Lexend', Arial, sans-serif;">
+    <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 24px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 10px 10px -5px rgba(0, 0, 0, 0.02);">
+      <tr>
+        <td height="6" style="background: linear-gradient(90deg, #00D195 0%, #b652ff 100%); line-height: 6px; font-size: 6px;">&nbsp;</td>
+      </tr>
+      <tr>
+        <td style="padding: 48px 40px 16px 40px; text-align: center;">
+          <a href="#" style="text-decoration: none; display: inline-block;">
+            <span style="font-size: 28px; font-weight: 900; letter-spacing: -1px; color: #0f172a; text-transform: uppercase;">oneVone <span class="text-gradient">Studios</span></span>
+          </a>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding: 0 40px 48px 40px;">
+          {{{body}}}
+        </td>
+      </tr>
+      <tr>
+        <td style="background-color: #f8fafc; padding: 40px; text-align: center; border-top: 1px solid #f1f5f9;">
+          <table width="100%" border="0" cellpadding="0" cellspacing="0">
+            <tr>
+              <td style="padding-bottom: 20px;">
+                <span style="font-size: 14px; font-weight: 900; color: #94a3b8; letter-spacing: 2px;">DOMINATE THE PITCH</span>
+              </td>
+            </tr>
+            <tr>
+              <td style="font-size: 12px; color: #64748b; line-height: 1.6; font-weight: 500;">
+                &copy; {{year}} oneVoneStudios. All rights reserved.<br>
+                <a href="#" style="color: #00D195; text-decoration: none;">Privacy Policy</a> &nbsp;&bull;&nbsp; <a href="#" style="color: #00D195; text-decoration: none;">Support</a>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
   </div>
 </body>
-
 </html>

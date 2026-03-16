@@ -98,7 +98,7 @@ export class LeaguesController {
     const lines: string[] = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      'PRODID:-//oneVone Play//EN',
+      'PRODID:-//oneVoneStudios//EN',
       'CALSCALE:GREGORIAN',
     ];
     for (const m of matches) {

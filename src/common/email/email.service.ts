@@ -164,10 +164,10 @@ export class EmailService {
     },
   ): Promise<void> {
     const subject = options.minutesBefore
-      ? `Match in ${options.minutesBefore} minutes – oneVone Play`
+      ? `Match in ${options.minutesBefore} minutes – oneVoneStudios`
       : options.isOneHour
-        ? 'Match in 1 hour – oneVone Play'
-        : 'Match in 24 hours – oneVone Play';
+        ? 'Match in 1 hour – oneVoneStudios'
+        : 'Match in 24 hours – oneVoneStudios';
 
     const html = this.templateService.renderTemplate('match-reminder', {
       title: subject,
@@ -187,7 +187,7 @@ export class EmailService {
       leagueUrl: string;
     },
   ): Promise<void> {
-    const subject = `Match Schedule Updated – oneVone Play`;
+    const subject = `Match Schedule Updated – oneVoneStudios`;
     const html = this.templateService.renderTemplate('match-schedule-updated', {
       title: subject,
       ...options,

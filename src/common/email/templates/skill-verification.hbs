@@ -1,22 +1,49 @@
-<h1>IDENTITY <span class="gradient-text">VERIFICATION</span></h1>
-<p>Your skill verification request has been reviewed.</p>
-
-<div class="status-card" style="text-align: center;">
+<h1 style="font-size: 36px; font-weight: 900; line-height: 1.1; color: #0f172a; text-transform: uppercase; margin: 0 0 16px 0; text-align: center; letter-spacing: -1px;">
+  IDENTITY 
   {{#if (eq status "approved")}}
-  <span style="font-size: 40px; color: #00D195;">✓</span>
-  <h2 style="color: #00D195; margin: 10px 0;">APPROVED</h2>
+    <span style="color: #00D195;">VERIFIED</span>
   {{else}}
-  <span style="font-size: 40px; color: #ef4444;">✕</span>
-  <h2 style="color: #ef4444; margin: 10px 0;">REJECTED</h2>
+    <span style="color: #ef4444;">REJECTED</span>
   {{/if}}
+</h1>
+<p style="font-size: 16px; font-weight: 500; line-height: 1.6; color: #475569; margin: 0 0 32px 0; text-align: center;">
+  Your skill verification request has been reviewed.
+</p>
 
-  {{#if notes}}
-  <p style="margin: 10px 0 0; color: #64748b; font-size: 14px;">"{{notes}}"</p>
-  {{/if}}
-</div>
+<table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 32px;">
+  <tr>
+    <td align="center">
+      {{#if (eq status "approved")}}
+      <div style="background-color: rgba(0, 209, 149, 0.05); border: 1px solid rgba(0, 209, 149, 0.2); border-radius: 20px; padding: 40px; width: 100%; box-sizing: border-box; text-align: center;">
+        <div style="font-size: 48px; color: #00D195; line-height: 1; margin-bottom: 16px;">✓</div>
+        <div style="font-size: 28px; font-weight: 900; color: #00D195; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 12px;">APPROVED</div>
+        {{#if notes}}
+        <p style="font-size: 14px; font-weight: 600; color: #475569; font-style: italic; margin: 0;">"{{notes}}"</p>
+        {{/if}}
+      </div>
+      {{else}}
+      <div style="background-color: rgba(239, 68, 68, 0.05); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 20px; padding: 40px; width: 100%; box-sizing: border-box; text-align: center;">
+        <div style="font-size: 48px; color: #ef4444; line-height: 1; margin-bottom: 16px;">✕</div>
+        <div style="font-size: 28px; font-weight: 900; color: #ef4444; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 12px;">REJECTED</div>
+        {{#if notes}}
+        <p style="font-size: 14px; font-weight: 600; color: #475569; font-style: italic; margin: 0;">"{{notes}}"</p>
+        {{/if}}
+      </div>
+      {{/if}}
+    </td>
+  </tr>
+</table>
 
-<p>Visit your profile to see your updated status.</p>
+<p style="font-size: 16px; font-weight: 500; color: #475569; margin: 0 0 32px 0; text-align: center;">
+  Visit your profile to see your updated status and new unlocked features.
+</p>
 
-<div style="text-align: center;">
-  <a href="{{frontendUrl}}/profile" class="btn">VIEW PROFILE</a>
-</div>
+<table width="100%" border="0" cellpadding="0" cellspacing="0">
+  <tr>
+    <td align="center">
+      <a href="{{frontendUrl}}/profile" style="display: inline-block; background-color: #00D195; color: #ffffff; font-size: 16px; font-weight: 900; text-transform: uppercase; letter-spacing: 1.5px; text-decoration: none; padding: 20px 48px; border-radius: 12px; box-shadow: 0 10px 20px -5px rgba(0, 209, 149, 0.4);">
+        VIEW PROFILE
+      </a>
+    </td>
+  </tr>
+</table>

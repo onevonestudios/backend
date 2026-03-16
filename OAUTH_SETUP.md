@@ -51,7 +51,7 @@ PSN_REDIRECT_URI=http://localhost:3000/api/v1/auth/psn/callback
 2. **Register Your Application**
    - Click "Register Your Application"
    - Fill in:
-     - **Name**: Your application name (e.g., "oneVone Play")
+     - **Name**: Your application name (e.g., "oneVoneStudios")
      - **OAuth Redirect URLs**: `http://localhost:3000/api/v1/auth/twitch/callback` (development)
      - For production: `https://your-api-domain.com/api/v1/auth/twitch/callback`
      - **Category**: Choose appropriate category
