@@ -2,7 +2,7 @@
 set -e
 
 echo "Running database migrations..."
-npx prisma migrate reset
+npx prisma migrate deploy
 
 echo "Running database seed..."
 npx prisma db seed
