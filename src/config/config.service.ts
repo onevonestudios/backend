@@ -112,6 +112,28 @@ export class ConfigService {
     };
   }
 
+  /** Withdrawal limits per wallet best practices (cents) */
+  get withdrawal() {
+    return {
+      dailyLimitUnverifiedCents: parseInt(
+        this.get('WITHDRAWAL_DAILY_LIMIT_UNVERIFIED_CENTS') ?? '50000',
+        10,
+      ),
+      dailyLimitVerifiedCents: parseInt(
+        this.get('WITHDRAWAL_DAILY_LIMIT_VERIFIED_CENTS') ?? '300000',
+        10,
+      ),
+      singleMaxCents: parseInt(
+        this.get('WITHDRAWAL_SINGLE_MAX_CENTS') ?? '500000',
+        10,
+      ),
+      extraVerificationThresholdCents: parseInt(
+        this.get('WITHDRAWAL_EXTRA_VERIFICATION_THRESHOLD_CENTS') ?? '250000',
+        10,
+      ),
+    };
+  }
+
   get oauth() {
     return {
       twitch: {

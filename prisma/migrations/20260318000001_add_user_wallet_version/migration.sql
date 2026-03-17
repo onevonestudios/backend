@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "user_wallets" ADD COLUMN IF NOT EXISTS "version" INTEGER NOT NULL DEFAULT 0;

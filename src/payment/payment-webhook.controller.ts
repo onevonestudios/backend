@@ -54,7 +54,8 @@ export class PaymentWebhookController {
         await this.paymentService.handlePaymentIntentSucceeded(paymentIntent.id);
       } else if (purpose === 'wallet_deposit') {
         const userId = paymentIntent.metadata?.userId;
-        const amountCents = paymentIntent.amount;
+        const amountCents =
+          paymentIntent.amount_received ?? paymentIntent.amount;
         if (userId && amountCents != null) {
           await this.paymentService.handleWalletDepositSucceeded(
             paymentIntent.id,

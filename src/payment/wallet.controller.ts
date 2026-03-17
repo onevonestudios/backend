@@ -5,6 +5,7 @@ import {
   Body,
   Query,
   UseGuards,
+  Headers,
   BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
@@ -84,19 +85,12 @@ export class WalletController {
   }
 
   @Post('withdraw')
-  @ApiOperation({ summary: 'Submit withdrawal request (legacy, prefer send-otp + confirm)' })
-  @ApiResponse({ status: 200, description: 'Withdrawal request submitted' })
-  async withdraw(
-    @CurrentUser() user: { id: string },
-    @Body() dto: WithdrawRequestDto,
-  ) {
-    const { id, message } = await this.walletService.requestWithdrawal(
-      user.id,
-      dto.amountCents,
-      dto.method,
-      dto.email,
+  @ApiOperation({ summary: 'DEPRECATED – Use send-otp + confirm flow instead' })
+  @ApiResponse({ status: 410, description: 'Deprecated' })
+  async withdraw() {
+    throw new BadRequestException(
+      'Legacy withdrawal endpoint is deprecated. Use POST /wallet/withdraw/send-otp and POST /wallet/withdraw/confirm instead.',
     );
-    return response({ id, message }, message);
   }
 
   @Get('withdrawal-requests')
@@ -113,6 +107,7 @@ export class WalletController {
   async addFunds(
     @CurrentUser() user: any,
     @Body() body: { amountCents: number },
+    @Headers('Idempotency-Key') idempotencyKey?: string,
   ) {
     const { amountCents } = body;
     if (amountCents == null || amountCents < 100) {
@@ -126,6 +121,7 @@ export class WalletController {
         user.id,
         amountCents,
         'usd',
+        idempotencyKey,
       );
     return response(
       { clientSecret, paymentIntentId, amountCents },

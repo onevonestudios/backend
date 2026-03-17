@@ -1,14 +1,21 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
+import { ConfigService } from '../config/config.service';
 import { AuditAction, Prisma, WalletTransactionType, WithdrawalStatus } from '@prisma/client';
 import { WithdrawalOtpRequestedEvent } from '../common/events';
+
+/** Default limits per wallet best practices (cents). */
+const DEFAULT_DAILY_LIMIT_UNVERIFIED = 50_000; // $500
+const DEFAULT_DAILY_LIMIT_VERIFIED = 300_000; // $3,000
+const DEFAULT_SINGLE_MAX = 500_000; // $5,000
 
 @Injectable()
 export class WalletService {
   constructor(
     private prisma: PrismaService,
     private eventEmitter: EventEmitter2,
+    private config: ConfigService,
   ) {}
 
   async getOrCreateWallet(userId: string) {
@@ -66,35 +73,48 @@ export class WalletService {
     amountCents: number,
     leagueRegistrationId: string,
   ): Promise<{ balanceCents: number }> {
+    return this.prisma.$transaction(async (tx) => {
+      return this.deductForLeagueEntryInTx(tx, userId, amountCents, leagueRegistrationId);
+    });
+  }
+
+  /**
+   * Deduct wallet balance for league entry. Use within an external transaction.
+   * Call deductForLeagueEntry() for standalone use.
+   */
+  async deductForLeagueEntryInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    amountCents: number,
+    leagueRegistrationId: string,
+  ): Promise<{ balanceCents: number }> {
     if (amountCents <= 0) {
       throw new BadRequestException('amountCents must be positive');
     }
-    return this.prisma.$transaction(async (tx) => {
-      const wallet = await tx.userWallet.findUnique({
-        where: { userId },
-      });
-      const current = wallet?.balanceCents ?? 0;
-      if (current < amountCents) {
-        throw new BadRequestException('Insufficient wallet balance');
-      }
-      const balanceAfter = current - amountCents;
-      await tx.userWallet.upsert({
-        where: { userId },
-        create: { userId, balanceCents: balanceAfter },
-        update: { balanceCents: balanceAfter },
-      });
-      await tx.walletTransaction.create({
-        data: {
-          userId,
-          amountCents: -amountCents,
-          type: 'LEAGUE_ENTRY',
-          referenceType: 'LeagueRegistration',
-          referenceId: leagueRegistrationId,
-          balanceCentsAfter: balanceAfter,
-        },
-      });
-      return { balanceCents: balanceAfter };
+    const wallet = await tx.userWallet.findUnique({
+      where: { userId },
     });
+    const current = wallet?.balanceCents ?? 0;
+    if (current < amountCents) {
+      throw new BadRequestException('Insufficient wallet balance');
+    }
+    const balanceAfter = current - amountCents;
+    await tx.userWallet.upsert({
+      where: { userId },
+      create: { userId, balanceCents: balanceAfter },
+      update: { balanceCents: balanceAfter },
+    });
+    await tx.walletTransaction.create({
+      data: {
+        userId,
+        amountCents: -amountCents,
+        type: 'LEAGUE_ENTRY',
+        referenceType: 'LeagueRegistration',
+        referenceId: leagueRegistrationId,
+        balanceCentsAfter: balanceAfter,
+      },
+    });
+    return { balanceCents: balanceAfter };
   }
 
   async adminAdjust(
@@ -236,6 +256,43 @@ export class WalletService {
     return { items, total };
   }
 
+  private async checkWithdrawalLimits(
+    userId: string,
+    amountCents: number,
+  ): Promise<void> {
+    const limits = this.config.withdrawal;
+    const { singleMaxCents, dailyLimitUnverifiedCents, dailyLimitVerifiedCents } = limits;
+
+    if (amountCents > singleMaxCents) {
+      throw new BadRequestException(
+        `Single withdrawal cannot exceed $${(singleMaxCents / 100).toFixed(2)}`,
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { emailVerified: true },
+    });
+    const dailyLimit = user?.emailVerified ? dailyLimitVerifiedCents : dailyLimitUnverifiedCents;
+
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const sumResult = await this.prisma.withdrawalRequest.aggregate({
+      where: {
+        userId,
+        status: { in: ['PENDING', 'PROCESSING', 'COMPLETED'] },
+        createdAt: { gte: since },
+      },
+      _sum: { amountCents: true },
+    });
+    const dailySum = sumResult._sum.amountCents ?? 0;
+    if (dailySum + amountCents > dailyLimit) {
+      const remaining = Math.max(0, dailyLimit - dailySum);
+      throw new BadRequestException(
+        `Daily withdrawal limit exceeded. You can withdraw up to $${(remaining / 100).toFixed(2)} more today.`,
+      );
+    }
+  }
+
   async sendWithdrawalOtp(
     userId: string,
     amountCents: number,
@@ -245,6 +302,7 @@ export class WalletService {
     if (amountCents < 100) {
       throw new BadRequestException('amountCents must be at least 100 (e.g. $1)');
     }
+    await this.checkWithdrawalLimits(userId, amountCents);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { email: true },
@@ -314,6 +372,7 @@ export class WalletService {
       throw new BadRequestException('Invalid withdrawal data');
     }
     const amountCents = metadata.amountCents;
+    await this.checkWithdrawalLimits(userId, amountCents);
 
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.otp.update({

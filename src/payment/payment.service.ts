@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import {
   PaymentStatus,
@@ -47,11 +52,26 @@ export class PaymentService {
     });
   }
 
+  /**
+   * Credit user wallet for a successful Stripe deposit.
+   * Idempotent: skips if this payment intent was already processed (prevents double credit on webhook retries).
+   * Uses amount_received for partial deposit handling when processor clears a different amount.
+   */
   async handleWalletDepositSucceeded(
     stripePaymentIntentId: string,
     amountCents: number,
     userId: string,
   ): Promise<void> {
+    const existing = await this.prisma.walletTransaction.findFirst({
+      where: {
+        referenceType: 'StripePaymentIntent',
+        referenceId: stripePaymentIntentId,
+      },
+    });
+    if (existing) {
+      return;
+    }
+
     await this.walletService.addFunds(
       userId,
       amountCents,
@@ -123,9 +143,27 @@ export class PaymentService {
     userId: string,
     amountCents: number,
     currency: string = 'usd',
+    idempotencyKey?: string,
   ): Promise<{ clientSecret: string; paymentIntentId: string }> {
     if (!this.stripeService.isConfigured()) {
       throw new Error('Stripe is not configured');
+    }
+
+    if (idempotencyKey?.trim()) {
+      const existing = await this.prisma.idempotencyRecord.findUnique({
+        where: { idempotencyKey: idempotencyKey.trim() },
+      });
+      if (existing) {
+        if (existing.userId !== userId || existing.amountCents !== amountCents) {
+          throw new ConflictException(
+            'Idempotency key was already used for a different request',
+          );
+        }
+        return {
+          clientSecret: existing.clientSecret,
+          paymentIntentId: existing.paymentIntentId,
+        };
+      }
     }
 
     const user = await this.prisma.user.findUnique({
@@ -140,12 +178,47 @@ export class PaymentService {
       ? { email: user.email ?? null, name: customerName }
       : undefined;
 
-    return this.stripeService.createPaymentIntent(
-      amountCents,
-      currency,
-      { userId, purpose: 'wallet_deposit' },
-      customer,
-    );
+    const { clientSecret, paymentIntentId } =
+      await this.stripeService.createPaymentIntent(
+        amountCents,
+        currency,
+        { userId, purpose: 'wallet_deposit' },
+        customer,
+      );
+
+    if (idempotencyKey?.trim()) {
+      try {
+        await this.prisma.idempotencyRecord.create({
+          data: {
+            idempotencyKey: idempotencyKey.trim(),
+            userId,
+            operation: 'wallet_add_funds',
+            amountCents,
+            clientSecret,
+            paymentIntentId,
+          },
+        });
+      } catch (err: unknown) {
+        const prismaErr = err as { code?: string };
+        if (prismaErr.code === 'P2002') {
+          const existing = await this.prisma.idempotencyRecord.findUnique({
+            where: { idempotencyKey: idempotencyKey.trim() },
+          });
+          if (existing && existing.userId === userId && existing.amountCents === amountCents) {
+            return {
+              clientSecret: existing.clientSecret,
+              paymentIntentId: existing.paymentIntentId,
+            };
+          }
+          throw new ConflictException(
+            'Idempotency key was already used for a different request',
+          );
+        }
+        throw err;
+      }
+    }
+
+    return { clientSecret, paymentIntentId };
   }
 
   async createPaymentIntentForDonation(

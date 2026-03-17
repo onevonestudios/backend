@@ -811,34 +811,37 @@ export class LeaguesService {
     if (registerLeagueDto.payWithWallet) {
       const balance = await this.walletService.getBalance(userId);
       if (balance >= entryFeeCents) {
-        const reg = await this.prisma.leagueRegistration.create({
-          data: {
-            leagueId,
+        const registration = await this.prisma.$transaction(async (tx) => {
+          const reg = await tx.leagueRegistration.create({
+            data: {
+              leagueId,
+              userId,
+              status: RegistrationStatus.PENDING,
+            },
+          });
+          await this.walletService.deductForLeagueEntryInTx(
+            tx,
             userId,
-            status: RegistrationStatus.PENDING,
-          },
-        });
-        await this.walletService.deductForLeagueEntry(
-          userId,
-          entryFeeCents,
-          reg.id,
-        );
-        await this.prisma.payment.create({
-          data: {
-            leagueRegistrationId: reg.id,
-            amountCents: entryFeeCents,
-            currency: 'usd',
-            status: 'SUCCEEDED' as const,
-            paidAt: new Date(),
-          },
-        });
-        const registration = await this.prisma.leagueRegistration.update({
-          where: { id: reg.id },
-          data: {
-            status: RegistrationStatus.APPROVED,
-            approvedAt: new Date(),
-          },
-          include: regInclude,
+            entryFeeCents,
+            reg.id,
+          );
+          await tx.payment.create({
+            data: {
+              leagueRegistrationId: reg.id,
+              amountCents: entryFeeCents,
+              currency: 'usd',
+              status: 'SUCCEEDED' as const,
+              paidAt: new Date(),
+            },
+          });
+          return tx.leagueRegistration.update({
+            where: { id: reg.id },
+            data: {
+              status: RegistrationStatus.APPROVED,
+              approvedAt: new Date(),
+            },
+            include: regInclude,
+          });
         });
         return registration;
       }
