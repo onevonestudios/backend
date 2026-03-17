@@ -187,6 +187,7 @@ export class UsersService {
     if (updateProfileDto.displayName !== undefined) profileFields.displayName = updateProfileDto.displayName;
     if (updateProfileDto.bio !== undefined) profileFields.bio = updateProfileDto.bio;
     if (updateProfileDto.avatarUrl !== undefined) profileFields.avatarUrl = updateProfileDto.avatarUrl;
+    if (updateProfileDto.timezone !== undefined) profileFields.timezone = updateProfileDto.timezone;
     if (updateProfileDto.preferredGameVersion !== undefined) {
       const val = updateProfileDto.preferredGameVersion;
       if (val === null || val === '') {

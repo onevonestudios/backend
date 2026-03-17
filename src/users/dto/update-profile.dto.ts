@@ -1,6 +1,15 @@
 import { z } from 'zod';
 import { createZodDto } from 'nestjs-zod';
 
+const isValidTimezone = (value: string) => {
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const updateProfileSchema = z.object({
   firstName: z.string().min(1).max(50).optional(),
   lastName: z.string().min(1).max(50).optional(),
@@ -11,6 +20,7 @@ export const updateProfileSchema = z.object({
   displayName: z.string().min(2).max(50).optional(),
   avatarUrl: z.string().url().optional(),
   preferredGameVersion: z.string().nullable().optional(),
+  timezone: z.string().min(1).refine(isValidTimezone, 'Invalid timezone').optional(),
 }).strict();
 
 export class UpdateProfileDto extends createZodDto(updateProfileSchema) {}

@@ -265,6 +265,7 @@ model Profile {
   avatarUrl             String?
   bio                   String?
   preferredGameVersion  String?   // GameVersion.code; null = all
+  timezone              String?
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
 

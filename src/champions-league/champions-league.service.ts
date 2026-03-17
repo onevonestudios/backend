@@ -25,6 +25,7 @@ import type { CreateRescheduleRequestDto } from '../matches/dto/create-reschedul
 import type { RespondRescheduleDto } from '../matches/dto/respond-reschedule.dto';
 import { ConfigService } from '../config/config.service';
 import { EmailService } from '../common/email/email.service';
+import { formatDateTimeForTimezone } from '../common/utils/timezone.util';
 
 const R16_PAIRINGS: [number, number][] = [
   [0, 15],
@@ -717,26 +718,19 @@ export class ChampionsLeagueService {
       if (newDate) {
         const frontendUrl = this.configService.app.frontendUrl;
         const bracketUrl = `${frontendUrl}/champions-league/bracket?championsLeagueId=${championsLeagueId}`;
-        
-        const formatDate = (d: Date) => d.toLocaleString('en-GB', {
-          weekday: 'short',
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-          timeZone: 'UTC',
-        }) + ' UTC';
-
-        const oldDateStr = oldDate ? formatDate(oldDate) : 'TBD';
-        const newDateStr = formatDate(newDate);
 
         const notifyPlayer = async (
-          player: { id: string; email: string; profile?: { displayName?: string } | null } | null,
+          player: { id: string; email: string; profile?: { displayName?: string; timezone?: string | null } | null } | null,
           opponentName: string,
         ) => {
           if (!player || !player.email) return;
+          const oldDateStr = oldDate
+            ? formatDateTimeForTimezone(oldDate, player.profile?.timezone)
+            : 'TBD';
+          const newDateStr = formatDateTimeForTimezone(
+            newDate,
+            player.profile?.timezone,
+          );
 
           // Email
           await this.emailService.sendMatchScheduleUpdatedEmail(player.email, {

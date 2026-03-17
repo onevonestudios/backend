@@ -6,6 +6,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { Cron } from '@nestjs/schedule';
 import { CronSchedule } from '../common/constants/cron-schedule';
 import { MatchStatus, MatchReminderType, NotificationType } from '@prisma/client';
+import { formatDateTimeForTimezone } from '../common/utils/timezone.util';
 
 const TWENTY_FOUR_HOUR_MS = 24 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -89,17 +90,16 @@ export class MatchReminderService {
 
     for (const match of matches) {
       try {
-        const scheduledAt = match.scheduledDate.toLocaleString('en-GB', {
-          weekday: 'short',
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        });
         const leagueUrl = `${frontendUrl}/league/${match.leagueId}`;
         const leagueName = match.league.name;
+        const scheduledAtPlayer1 = formatDateTimeForTimezone(
+          match.scheduledDate,
+          match.player1.profile?.timezone,
+        );
+        const scheduledAtPlayer2 = formatDateTimeForTimezone(
+          match.scheduledDate,
+          match.player2.profile?.timezone,
+        );
 
         const opponentName1 = match.player2.profile?.displayName ?? match.player2.email ?? 'Opponent';
         const opponentName2 = match.player1.profile?.displayName ?? match.player1.email ?? 'Opponent';
@@ -108,7 +108,7 @@ export class MatchReminderService {
           await this.emailService.sendMatchReminderEmail(match.player1.email, {
             leagueName,
             opponentName: opponentName1,
-            scheduledAt,
+            scheduledAt: scheduledAtPlayer1,
             leagueUrl,
             isOneHour,
           });
@@ -117,7 +117,7 @@ export class MatchReminderService {
           await this.emailService.sendMatchReminderEmail(match.player2.email, {
             leagueName,
             opponentName: opponentName2,
-            scheduledAt,
+            scheduledAt: scheduledAtPlayer2,
             leagueUrl,
             isOneHour,
           });
@@ -130,12 +130,11 @@ export class MatchReminderService {
 
         const notifType = REMINDER_TYPE_TO_NOTIFICATION[type];
         const title = isOneHour ? 'Match in 1 hour' : 'Match in 24 hours';
-        const body = `Your match vs ${opponentName1} in ${leagueName} is at ${scheduledAt}.`;
         await this.notificationsService.create({
           userId: match.player1Id,
           type: notifType,
           title,
-          body,
+          body: `Your match vs ${opponentName1} in ${leagueName} is at ${scheduledAtPlayer1}.`,
           linkUrl: leagueUrl,
           metadata: { matchId: match.id },
         });
@@ -143,7 +142,7 @@ export class MatchReminderService {
           userId: match.player2Id,
           type: notifType,
           title,
-          body: `Your match vs ${opponentName2} in ${leagueName} is at ${scheduledAt}.`,
+          body: `Your match vs ${opponentName2} in ${leagueName} is at ${scheduledAtPlayer2}.`,
           linkUrl: leagueUrl,
           metadata: { matchId: match.id },
         });
@@ -211,17 +210,16 @@ export class MatchReminderService {
 
     for (const match of matches) {
       try {
-        const scheduledAt = match.scheduledDate.toLocaleString('en-GB', {
-          weekday: 'short',
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        });
         const leagueUrl = `${frontendUrl}/league/${match.leagueId}`;
         const leagueName = match.league.name;
+        const scheduledAtPlayer1 = formatDateTimeForTimezone(
+          match.scheduledDate,
+          match.player1.profile?.timezone,
+        );
+        const scheduledAtPlayer2 = formatDateTimeForTimezone(
+          match.scheduledDate,
+          match.player2.profile?.timezone,
+        );
         const opponentName1 =
           match.player2.profile?.displayName ?? match.player2.email ?? 'Opponent';
         const opponentName2 =
@@ -231,7 +229,7 @@ export class MatchReminderService {
           await this.emailService.sendMatchReminderEmail(match.player1.email, {
             leagueName,
             opponentName: opponentName1,
-            scheduledAt,
+            scheduledAt: scheduledAtPlayer1,
             leagueUrl,
             isOneHour: false,
             minutesBefore,
@@ -241,7 +239,7 @@ export class MatchReminderService {
           await this.emailService.sendMatchReminderEmail(match.player2.email, {
             leagueName,
             opponentName: opponentName2,
-            scheduledAt,
+            scheduledAt: scheduledAtPlayer2,
             leagueUrl,
             isOneHour: false,
             minutesBefore,
@@ -250,12 +248,11 @@ export class MatchReminderService {
 
         const notifType = REMINDER_TYPE_TO_NOTIFICATION[type];
         const title = `Match in ${minutesBefore} minutes`;
-        const body = `Your match vs ${opponentName1} in ${leagueName} kicks off at ${scheduledAt}.`;
         await this.notificationsService.create({
           userId: match.player1Id,
           type: notifType,
           title,
-          body,
+          body: `Your match vs ${opponentName1} in ${leagueName} kicks off at ${scheduledAtPlayer1}.`,
           linkUrl: leagueUrl,
           metadata: { matchId: match.id },
         });
@@ -263,7 +260,7 @@ export class MatchReminderService {
           userId: match.player2Id,
           type: notifType,
           title,
-          body: `Your match vs ${opponentName2} in ${leagueName} kicks off at ${scheduledAt}.`,
+          body: `Your match vs ${opponentName2} in ${leagueName} kicks off at ${scheduledAtPlayer2}.`,
           linkUrl: leagueUrl,
           metadata: { matchId: match.id },
         });
