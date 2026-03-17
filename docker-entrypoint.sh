@@ -2,10 +2,10 @@
 set -e
 
 echo "Running database migrations..."
-npx prisma migrate deploy
+bunx prisma migrate reset
 
 echo "Running database seed..."
-npx prisma db seed
+bunx prisma db seed
 
 echo "Starting application..."
 exec "$@"
