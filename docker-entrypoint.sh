@@ -2,7 +2,7 @@
 set -e
 
 echo "Running database migrations..."
-bunx prisma migrate dev
+bunx prisma migrate deploy
 
 echo "Running database seed..."
 bunx prisma db seed
