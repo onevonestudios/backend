@@ -91,14 +91,14 @@ export class LeagueLifecycleService implements OnModuleInit {
             status: RegistrationStatus.APPROVED,
           },
         });
-        if (approvedCount < 2) {
+        if (approvedCount < 10) {
           try {
             await this.leaguesService.updateLeagueStatus(
               league.id,
               LeagueStatus.CANCELLED,
             );
             this.logger.log(
-              `League ${league.id} (${league.name}): set to CANCELLED (fewer than 2 approved players: ${approvedCount})`,
+              `League ${league.id} (${league.name}): set to CANCELLED (fewer than 10 approved players: ${approvedCount})`,
             );
           } catch (error) {
             this.logger.warn(

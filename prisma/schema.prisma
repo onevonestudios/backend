@@ -371,7 +371,7 @@ model Season {
   id        String             @id @default(cuid())
   name      String             // e.g. "2026 Q1"
   year      Int
-  quarter   Int                // 1-6
+  quarter   Int                // 1-12
   startDate DateTime
   endDate   DateTime
   status    SeasonPeriodStatus @default(DRAFT)

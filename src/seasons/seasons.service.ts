@@ -109,7 +109,7 @@ export class SeasonsService {
               seasonStartDate: startDate,
               seasonEndDate: endDate,
               status: LeagueStatus.DRAFT,
-              maxPlayers: 20,
+              maxPlayers: dto.maxPlayersPerLeague ?? 20,
               entryFeeCentsAtCreation: seasonTier.entryFeeCents,
               grandPrizeCentsAtCreation: seasonTier.grandPrizeCents,
               leagueSeasons: {

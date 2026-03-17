@@ -1247,8 +1247,8 @@ export class LeaguesService {
     }
 
     const playerIds = league.registrations.map((r) => r.userId);
-    if (playerIds.length < 2) {
-      throw new BadRequestException('At least 2 approved players are required to generate fixtures');
+    if (playerIds.length < 10) {
+      throw new BadRequestException('At least 10 approved players are required to generate fixtures');
     }
 
     // Use league's season dates (stipulated on league/bulk update) so all fixture times fall within season start–end
