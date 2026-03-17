@@ -2,7 +2,7 @@
 set -e
 
 echo "Running database migrations..."
-bunx prisma migrate reset
+bunx prisma migrate dev
 
 echo "Running database seed..."
 bunx prisma db seed
