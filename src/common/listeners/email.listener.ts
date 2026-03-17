@@ -23,34 +23,14 @@ export class EmailListener {
   @OnEvent('user.created')
   async handleUserCreated(event: UserCreatedEvent) {
     this.logger.log(`Handling user.created event for user ${event.user.id}`);
-    
-    if (event.user.email) {
-      try {
-        // Find the most recent unused EMAIL_VERIFICATION OTP for this user
-        const otpRecord = await this.prisma.otp.findFirst({
-          where: {
-            userId: event.user.id,
-            email: event.user.email,
-            type: 'EMAIL_VERIFICATION',
-            used: false,
-            expiresAt: {
-              gt: new Date(),
-            },
-          },
-          orderBy: {
-            createdAt: 'desc',
-          },
-        });
 
-        if (otpRecord) {
-          await this.emailService.sendVerificationEmail(
-            event.user.email,
-            otpRecord.code,
-          );
-          this.logger.log(`Verification email sent to ${event.user.email}`);
-        } else {
-          this.logger.warn(`No valid OTP found for user ${event.user.id}`);
-        }
+    if (event.user.email && event.otp) {
+      try {
+        await this.emailService.sendVerificationEmail(
+          event.user.email,
+          event.otp,
+        );
+        this.logger.log(`Verification email sent to ${event.user.email}`);
       } catch (error) {
         this.logger.error(`Failed to send verification email: ${error.message}`);
       }

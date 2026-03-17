@@ -4,6 +4,7 @@ import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
 import { AuditAction, Prisma, WalletTransactionType, WithdrawalStatus } from '@prisma/client';
 import { WithdrawalOtpRequestedEvent } from '../common/events';
+import { hashOtp, verifyOtp } from '../common/utils/otp.util';
 
 /** Default limits per wallet best practices (cents). */
 const DEFAULT_DAILY_LIMIT_UNVERIFIED = 50_000; // $500
@@ -317,6 +318,7 @@ export class WalletService {
     }
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const codeHash = await hashOtp(otpCode);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.otp.updateMany({
@@ -331,7 +333,7 @@ export class WalletService {
         data: {
           userId,
           email: user.email,
-          code: otpCode,
+          code: codeHash,
           type: 'WITHDRAWAL_CONFIRMATION',
           metadata: {
             amountCents,
@@ -350,15 +352,22 @@ export class WalletService {
   }
 
   async confirmWithdrawalWithOtp(userId: string, otp: string): Promise<{ id: string; message: string }> {
-    const otpRecord = await this.prisma.otp.findFirst({
+    const otpRecords = await this.prisma.otp.findMany({
       where: {
         userId,
-        code: otp,
         type: 'WITHDRAWAL_CONFIRMATION',
         used: false,
         expiresAt: { gt: new Date() },
       },
+      orderBy: { createdAt: 'desc' },
     });
+    let otpRecord: (typeof otpRecords)[0] | null = null;
+    for (const r of otpRecords) {
+      if (await verifyOtp(otp, r.code)) {
+        otpRecord = r;
+        break;
+      }
+    }
     if (!otpRecord) {
       throw new BadRequestException('Invalid or expired code');
     }

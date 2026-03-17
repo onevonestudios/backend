@@ -22,6 +22,7 @@ import {
   UserCreatedEvent,
   PasswordResetRequestedEvent,
 } from '../common/events';
+import { hashOtp, verifyOtp } from '../common/utils/otp.util';
 import { SkillTier } from '@prisma/client';
 
 @Injectable()
@@ -85,21 +86,22 @@ export class AuthService {
       },
     });
 
-    // Create OTP record
+    // Create OTP record (store hashed code for security)
+    const codeHash = await hashOtp(otpCode);
     await this.prisma.otp.create({
       data: {
         userId: user.id,
         email: user.email || undefined,
-        code: otpCode,
+        code: codeHash,
         type: 'EMAIL_VERIFICATION',
         expiresAt,
       },
     });
 
-    // Emit user created event
+    // Emit user created event (pass plaintext OTP for email - not stored)
     this.eventEmitter.emit(
       'user.created',
-      new UserCreatedEvent(user),
+      new UserCreatedEvent(user, otpCode),
     );
 
     return {
@@ -187,19 +189,27 @@ export class AuthService {
       throw new BadRequestException('Invalid email address');
     }
 
-    // Find valid, unused OTP for this user and email
-    const otpRecord = await this.prisma.otp.findFirst({
+    // Find valid, unused OTP records for this user and email (code is hashed, so we verify separately)
+    const otpRecords = await this.prisma.otp.findMany({
       where: {
         userId: user.id,
         email: email,
-        code: otp,
         type: 'EMAIL_VERIFICATION',
         used: false,
         expiresAt: {
           gt: new Date(),
         },
       },
+      orderBy: { createdAt: 'desc' },
     });
+
+    let otpRecord: (typeof otpRecords)[0] | null = null;
+    for (const r of otpRecords) {
+      if (await verifyOtp(otp, r.code)) {
+        otpRecord = r;
+        break;
+      }
+    }
 
     if (!otpRecord) {
       throw new BadRequestException('Invalid or expired OTP code');
@@ -270,21 +280,22 @@ export class AuthService {
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
 
-    // Create new OTP record
+    // Create new OTP record (store hashed code for security)
+    const codeHash = await hashOtp(otpCode);
     await this.prisma.otp.create({
       data: {
         userId: user.id,
         email: user.email || undefined,
-        code: otpCode,
+        code: codeHash,
         type: 'EMAIL_VERIFICATION',
         expiresAt,
       },
     });
 
-    // Emit user created event to trigger email sending
+    // Emit event to trigger email sending (pass plaintext OTP - not stored)
     this.eventEmitter.emit(
       'user.created',
-      new UserCreatedEvent(user),
+      new UserCreatedEvent(user, otpCode),
     );
 
     return null;

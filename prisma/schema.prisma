@@ -277,7 +277,7 @@ model Otp {
   id        String   @id @default(cuid())
   userId    String?
   email     String?
-  code      String   // 6-digit OTP code
+  code      String   // bcrypt hash of 6-digit OTP (plaintext never stored)
   type      OtpType
   metadata  Json?    // e.g. { amountCents, method, payoutEmail } for WITHDRAWAL_CONFIRMATION
   expiresAt DateTime

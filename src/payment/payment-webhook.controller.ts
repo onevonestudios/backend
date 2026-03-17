@@ -35,12 +35,15 @@ export class PaymentWebhookController {
     }
 
     let event: Stripe.Event;
+    const cryptoProvider = Stripe.createSubtleCryptoProvider();
     try {
-      event = Stripe.webhooks.constructEvent(
+      event = (await Stripe.webhooks.constructEventAsync(
         rawBody,
         signature!,
         webhookSecret,
-      ) as Stripe.Event;
+        undefined,
+        cryptoProvider,
+      )) as Stripe.Event;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       throw new BadRequestException(`Webhook signature verification failed: ${message}`);
