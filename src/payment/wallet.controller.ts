@@ -9,6 +9,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { WalletService } from './wallet.service';
@@ -20,6 +21,7 @@ import { ConfirmWithdrawalDto } from './dto/confirm-withdrawal.dto';
 
 @ApiTags('Wallet')
 @Controller('wallet')
+@SkipThrottle()
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('JWT-auth')
 export class WalletController {
