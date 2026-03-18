@@ -1,0 +1,70 @@
+/**
+ * Creates the test database (if missing) and runs migrations.
+ * Run: npm run db:test:setup
+ * Run: npm run db:test:reset  (drops, recreates, and migrates - use if schema is stuck)
+ *
+ * Loads .env.test (or .env) and uses DATABASE_URL from it.
+ */
+import { config } from 'dotenv';
+import { existsSync } from 'fs';
+import { execSync } from 'child_process';
+import { join } from 'path';
+import { Client } from 'pg';
+
+// Load .env.test first, fallback to .env
+const envTest = join(__dirname, '../.env.test');
+const envDefault = join(__dirname, '../.env');
+if (existsSync(envTest)) config({ path: envTest });
+else if (existsSync(envDefault)) config({ path: envDefault });
+
+function getDbNameFromUrl(url: string): string {
+  const match = url.match(/\/\/([^/]+@)?[^/]+\/([^?]+)/);
+  return match ? match[2] : 'onevone_test';
+}
+
+async function main() {
+  const reset = process.argv.includes('--reset');
+  const baseUrl = process.env.DATABASE_URL || 'postgresql://postgres:root@localhost:5433/onevone_test';
+  const dbName = getDbNameFromUrl(baseUrl);
+  const connectionUrl = baseUrl.replace(/\/[^/]+(\?.*)?$/, '/postgres$1');
+
+  const client = new Client({ connectionString: connectionUrl });
+
+  try {
+    await client.connect();
+
+    const { rows } = await client.query(
+      `SELECT 1 FROM pg_database WHERE datname = $1`,
+      [dbName]
+    );
+
+    if (rows.length > 0) {
+      if (reset) {
+        await client.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`, [dbName]);
+        await client.query(`DROP DATABASE "${dbName}"`);
+        console.log(`Dropped database "${dbName}".`);
+        await client.query(`CREATE DATABASE "${dbName}"`);
+        console.log(`Created database "${dbName}".`);
+      } else {
+        console.log(`Database "${dbName}" already exists.`);
+      }
+    } else {
+      await client.query(`CREATE DATABASE "${dbName}"`);
+      console.log(`Created database "${dbName}".`);
+    }
+  } catch (err) {
+    console.error('Failed to create test database:', err);
+    process.exit(1);
+  } finally {
+    await client.end();
+  }
+
+  // Run migrations against the test DB (DATABASE_URL already set from .env.test)
+  console.log('Running migrations...');
+  execSync('npx prisma migrate deploy', {
+    stdio: 'inherit',
+    env: { ...process.env, DATABASE_URL: baseUrl },
+  });
+}
+
+main();

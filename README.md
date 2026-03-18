@@ -152,11 +152,20 @@ src/
 - `pnpm prisma:seed:full` - Run full season seeder (game versions, divisions, one season, all tiers/leagues, users, fixtures, results, standings)
 - `pnpm prisma:studio` - Open Prisma Studio
 - `pnpm test` - Run tests
+- `pnpm test:e2e` - Run backend e2e/feature tests
+- `pnpm test:e2e:ci` - Run e2e/feature tests using `.env.test`
+- `pnpm db:test:setup` - Create test DB and run migrations (run once before first e2e run)
+- `pnpm db:test:reset` - Drop, recreate, and migrate test DB (use if schema is stuck)
 - `pnpm lint` - Run linter
 
 ## Environment Variables
-
 See `.env.example` for all available environment variables.
+
+For e2e tests:
+- Create `backend/.env.test` (recommended) based on `backend/.env.test.example`
+- Set `DATABASE_URL` in `.env.test` to a dedicated test database (e.g. `onevone_test`)
+- Run `npm run db:test:setup` once to create the test DB and apply migrations
+- The test runner will fall back to `backend/.env` if `.env.test` does not exist
 
 ## License
 

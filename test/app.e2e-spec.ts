@@ -1,25 +1,25 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import * as request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import request from 'supertest';
+import { createTestApp } from './test-helpers/app.factory';
 
-describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
+describe('Health (e2e)', () => {
+  const healthPath = '/api/v1/health';
 
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+  let appInstance: any = null;
 
-    app = moduleFixture.createNestApplication();
-    await app.init();
+  beforeAll(async () => {
+    appInstance = await createTestApp();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  afterAll(async () => {
+    await appInstance?.app.close();
+  });
+
+  it(`${healthPath} returns ok`, async () => {
+    const res = await request(appInstance!.app.getHttpServer())
+      .get(healthPath)
+      .expect(200);
+
+    expect(res.body.status).toBe('ok');
+    expect(res.body.timestamp).toBeDefined();
   });
 });

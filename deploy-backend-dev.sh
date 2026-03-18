@@ -19,6 +19,11 @@ else
   echo ">>> Not in a git repository, skipping checkout/pull"
 fi
 
+cd "$SCRIPT_DIR"
+echo ">>> Running e2e tests..."
+bun run db:test:setup
+bun run test:e2e:ci
+bun run db:test:reset
 cd "$PROJECT_ROOT"
 
 echo ">>> Deploying backend-dev..."
