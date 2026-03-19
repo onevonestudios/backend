@@ -26,6 +26,9 @@ cleanup_test_db() {
 }
 trap cleanup_test_db EXIT
 
+echo ">>> Generating Prisma client..."
+bun run prisma:generate
+
 bun run db:test:reset
 bun run test:e2e:ci
 trap - EXIT
