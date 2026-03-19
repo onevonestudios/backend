@@ -96,7 +96,7 @@ export class MatchesService {
           screenshotUrl: screenshotUrl || match.result.screenshotUrl,
           submittedBy: userId,
           status: ResultStatus.PENDING,
-          confirmedBy: null,
+          confirmer: { disconnect: true },
           confirmedAt: null,
           ocrDetectedScore: null,
           ocrDetectedPlayer1: null,
@@ -176,7 +176,7 @@ export class MatchesService {
             where: { id: result.id },
             data: {
               status: ResultStatus.CONFIRMED,
-              confirmedBy: userId,
+              confirmer: { connect: { id: userId } },
               confirmedAt: new Date(),
               ocrDetectedScore: ocrScoreStr,
               ocrDetectedPlayer1: player1UsernameMatched ?? null,
@@ -269,7 +269,7 @@ export class MatchesService {
       where: { id: matchResultId },
       data: {
         status: ResultStatus.CONFIRMED,
-        confirmedBy: userId,
+        confirmer: { connect: { id: userId } },
         confirmedAt: new Date(),
       },
     });
@@ -600,7 +600,7 @@ export class MatchesService {
             player1Score: finalPlayer1Score,
             player2Score: finalPlayer2Score,
             status: ResultStatus.ADMIN_OVERRIDE,
-            confirmedBy: resolvedBy,
+            confirmer: { connect: { id: resolvedBy } },
             confirmedAt: resolvedAt,
             screenshotUrl: replacementEvidenceUrl ?? dispute.matchResult.screenshotUrl,
             ocrDetectedScore: null,
@@ -617,7 +617,9 @@ export class MatchesService {
           where: { id: dispute.matchResultId },
           data: {
             status: finalResultStatus,
-            confirmedBy: dispute.matchResult.confirmedBy ?? dispute.matchResult.submittedBy,
+            confirmer: {
+              connect: { id: dispute.matchResult.confirmedBy ?? dispute.matchResult.submittedBy },
+            },
             confirmedAt: dispute.matchResult.confirmedAt ?? resolvedAt,
             statisticsProcessedAt: null,
           },
@@ -980,7 +982,7 @@ export class MatchesService {
         where: { id: result.id },
         data: {
           status: ResultStatus.CONFIRMED,
-          confirmedBy: result.submittedBy,
+          confirmer: { connect: { id: result.submittedBy } },
           confirmedAt: new Date(),
         },
       });
