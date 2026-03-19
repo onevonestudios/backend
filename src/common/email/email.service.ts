@@ -35,7 +35,7 @@ export class EmailService {
     private templateService: TemplateService,
   ) {
     const emailConfig: EmailConfig = this.configService.email;
-    this.provider = (emailConfig.provider || 'smtp') as EmailProvider;
+    this.provider = (emailConfig.provider || 'resend') as EmailProvider;
     this.fromEmail = emailConfig.from || 'noreply@touchlinehq.com';
     this.fromName = emailConfig.fromName;
 
@@ -44,14 +44,14 @@ export class EmailService {
 
   private createEmailProvider(emailConfig: EmailConfig): IEmailProvider {
     switch (this.provider) {
+      case 'resend':
+        return new ResendEmailProvider(emailConfig.resendApiKey || '');
       case 'aws-ses':
         return new AwsSesEmailProvider(
           emailConfig.awsSesRegion || 'us-east-1',
           emailConfig.awsSesAccessKeyId || '',
           emailConfig.awsSesSecretAccessKey || '',
         );
-      case 'resend':
-        return new ResendEmailProvider(emailConfig.resendApiKey || '');
       case 'smtp':
       default:
         return new SmtpEmailProvider(

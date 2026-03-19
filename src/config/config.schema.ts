@@ -20,8 +20,8 @@ export const configSchema = z.object({
   JWT_EXPIRATION: z.string().default('1h'),
   JWT_REFRESH_EXPIRATION: z.string().default('7d'),
 
-  // Email Configuration
-  EMAIL_PROVIDER: z.enum(['smtp', 'aws-ses', 'resend']).default('smtp'),
+  // Email Configuration (Resend is default/prioritized)
+  EMAIL_PROVIDER: z.enum(['smtp', 'aws-ses', 'resend']).default('resend'),
   EMAIL_FROM: z.string().email().optional(),
   EMAIL_FROM_NAME: z.string().optional(),
 
@@ -36,7 +36,7 @@ export const configSchema = z.object({
   AWS_SES_ACCESS_KEY_ID: z.string().optional(),
   AWS_SES_SECRET_ACCESS_KEY: z.string().optional(),
 
-  // Resend Configuration (for EMAIL_PROVIDER=resend)
+  // Resend Configuration (for EMAIL_PROVIDER=resend, default)
   RESEND_API_KEY: z.string().optional(),
 
   // AWS S3 Configuration (file uploads: bucket onevonestudios, paths dev/ or prod/)

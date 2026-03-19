@@ -18,7 +18,7 @@ export class AwsSesEmailProvider implements IEmailProvider {
   private initialize() {
     if (this.accessKeyId && this.secretAccessKey) {
       this.sesClient = new SESClient({
-        region: this.region || 'us-east-1',
+        region: this.region,
         credentials: {
           accessKeyId: this.accessKeyId,
           secretAccessKey: this.secretAccessKey,
