@@ -21,9 +21,15 @@ fi
 
 cd "$SCRIPT_DIR"
 echo ">>> Running e2e tests..."
-bun run db:test:setup
-bun run test:e2e:ci
+cleanup_test_db() {
+  bun run db:test:reset || true
+}
+trap cleanup_test_db EXIT
+
 bun run db:test:reset
+bun run test:e2e:ci
+trap - EXIT
+cleanup_test_db
 cd "$PROJECT_ROOT"
 
 echo ">>> Deploying backend-dev..."

@@ -24,7 +24,10 @@ function getDbNameFromUrl(url: string): string {
 
 async function main() {
   const reset = process.argv.includes('--reset');
-  const baseUrl = process.env.DATABASE_URL || 'postgresql://postgres:root@localhost:5433/onevone_test';
+  const baseUrl =
+    process.env.DATABASE_URL_TEST ||
+    process.env.DATABASE_URL ||
+    'postgresql://postgres:root@localhost:5433/onevone_test';
   const dbName = getDbNameFromUrl(baseUrl);
   const connectionUrl = baseUrl.replace(/\/[^/]+(\?.*)?$/, '/postgres$1');
 
