@@ -1,7 +1,14 @@
 import request from 'supertest';
 import { createTestApp } from './test-helpers/app.factory';
-import { cleanDatabase, createLeagueForRegistration, seedCoreForLeaguesAndSeasons } from './test-helpers/db.helper';
-import { createAdminUserAndLogin, createVerifiedUserAndLogin } from './test-helpers/auth.helper';
+import {
+  cleanDatabase,
+  createLeagueForRegistration,
+  seedCoreForLeaguesAndSeasons,
+} from './test-helpers/db.helper';
+import {
+  createAdminUserAndLogin,
+  createVerifiedUserAndLogin,
+} from './test-helpers/auth.helper';
 
 async function waitFor<T>(
   getter: () => Promise<T> | T,
@@ -37,18 +44,29 @@ describe('Matches (e2e)', () => {
   });
 
   it('submit-result then confirm', async () => {
-    const p1 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
-      email: `e2e+match-p1-${Date.now()}@example.com`,
-      password: 'Password!123',
-      displayName: 'Player 1',
-    });
-    const p2 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
-      email: `e2e+match-p2-${Date.now()}@example.com`,
-      password: 'Password!123',
-      displayName: 'Player 2',
-    });
+    const p1 = await createVerifiedUserAndLogin(
+      appInstance.app,
+      appInstance.prisma,
+      {
+        email: `e2e+match-p1-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Player 1',
+      },
+    );
+    const p2 = await createVerifiedUserAndLogin(
+      appInstance.app,
+      appInstance.prisma,
+      {
+        email: `e2e+match-p2-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Player 2',
+      },
+    );
 
-    const league = await createLeagueForRegistration(appInstance.prisma, 'BEGINNER');
+    const league = await createLeagueForRegistration(
+      appInstance.prisma,
+      'BEGINNER',
+    );
     const season = league.leagueSeasons[0];
     expect(season).toBeDefined();
 
@@ -96,18 +114,29 @@ describe('Matches (e2e)', () => {
   });
 
   it('can file dispute after OCR auto-confirmed result', async () => {
-    const p1 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
-      email: `e2e+ocr-p1-${Date.now()}@example.com`,
-      password: 'Password!123',
-      displayName: 'OCR P1',
-    });
-    const p2 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
-      email: `e2e+ocr-p2-${Date.now()}@example.com`,
-      password: 'Password!123',
-      displayName: 'OCR P2',
-    });
+    const p1 = await createVerifiedUserAndLogin(
+      appInstance.app,
+      appInstance.prisma,
+      {
+        email: `e2e+ocr-p1-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'OCR P1',
+      },
+    );
+    const p2 = await createVerifiedUserAndLogin(
+      appInstance.app,
+      appInstance.prisma,
+      {
+        email: `e2e+ocr-p2-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'OCR P2',
+      },
+    );
 
-    const league = await createLeagueForRegistration(appInstance.prisma, 'BEGINNER');
+    const league = await createLeagueForRegistration(
+      appInstance.prisma,
+      'BEGINNER',
+    );
     const season = league.leagueSeasons[0];
 
     const match = await appInstance.prisma.match.create({
@@ -121,7 +150,10 @@ describe('Matches (e2e)', () => {
       },
     });
 
-    appInstance.scoreScannerState.nextScanResult = { player1Score: 3, player2Score: 1 };
+    appInstance.scoreScannerState.nextScanResult = {
+      player1Score: 3,
+      player2Score: 1,
+    };
 
     const screenshotBuffer = Buffer.from('fake-ocr-image');
 
@@ -131,7 +163,10 @@ describe('Matches (e2e)', () => {
       .field('matchId', match.id)
       .field('player1Score', '3')
       .field('player2Score', '1')
-      .attach('screenshot', screenshotBuffer, { filename: 'score.png', contentType: 'image/png' })
+      .attach('screenshot', screenshotBuffer, {
+        filename: 'score.png',
+        contentType: 'image/png',
+      })
       .expect(201);
 
     expect(submitRes.body.status).toBe('CONFIRMED');
@@ -159,11 +194,15 @@ describe('Matches (e2e)', () => {
 
     expect(disputeRes.body.status).toBe('PENDING');
 
-    const adminLogin = await createAdminUserAndLogin(appInstance.app, appInstance.prisma, {
-      email: `e2e+match-admin-${Date.now()}@example.com`,
-      password: 'Password!123',
-      displayName: 'OCR Admin',
-    });
+    const adminLogin = await createAdminUserAndLogin(
+      appInstance.app,
+      appInstance.prisma,
+      {
+        email: `e2e+match-admin-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'OCR Admin',
+      },
+    );
 
     const disputesListRes = await request(appInstance.app.getHttpServer())
       .get('/api/v1/matches/disputes')
@@ -176,18 +215,29 @@ describe('Matches (e2e)', () => {
   });
 
   it('stores OCR detected usernames for screenshot submissions', async () => {
-    const p1 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
-      email: `e2e+ocr-usernames-p1-${Date.now()}@example.com`,
-      password: 'Password!123',
-      displayName: 'Alpha Player',
-    });
-    const p2 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
-      email: `e2e+ocr-usernames-p2-${Date.now()}@example.com`,
-      password: 'Password!123',
-      displayName: 'Beta Player',
-    });
+    const p1 = await createVerifiedUserAndLogin(
+      appInstance.app,
+      appInstance.prisma,
+      {
+        email: `e2e+ocr-usernames-p1-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Alpha Player',
+      },
+    );
+    const p2 = await createVerifiedUserAndLogin(
+      appInstance.app,
+      appInstance.prisma,
+      {
+        email: `e2e+ocr-usernames-p2-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Beta Player',
+      },
+    );
 
-    const league = await createLeagueForRegistration(appInstance.prisma, 'BEGINNER');
+    const league = await createLeagueForRegistration(
+      appInstance.prisma,
+      'BEGINNER',
+    );
     const season = league.leagueSeasons[0];
 
     const match = await appInstance.prisma.match.create({
@@ -216,7 +266,10 @@ describe('Matches (e2e)', () => {
       .field('matchId', match.id)
       .field('player1Score', '4')
       .field('player2Score', '2')
-      .attach('screenshot', screenshotBuffer, { filename: 'score.png', contentType: 'image/png' })
+      .attach('screenshot', screenshotBuffer, {
+        filename: 'score.png',
+        contentType: 'image/png',
+      })
       .expect(201);
 
     expect(submitRes.body.status).toBe('CONFIRMED');
