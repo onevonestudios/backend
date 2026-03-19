@@ -1,6 +1,12 @@
 import * as path from 'path';
 import * as fs from 'fs';
 import * as dotenv from 'dotenv';
+import { webcrypto } from 'node:crypto';
+
+// Polyfill for environments (e.g. older Node / prod) where globalThis.crypto is missing
+if (typeof globalThis.crypto === 'undefined') {
+  (globalThis as any).crypto = webcrypto;
+}
 
 function loadDotEnv() {
   // Prefer a dedicated test env, but fall back to the default backend .env.
