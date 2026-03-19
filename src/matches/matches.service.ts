@@ -52,8 +52,8 @@ export class MatchesService {
     const match = await this.prisma.match.findUnique({
       where: { id: matchId },
       include: {
-        player1: { include: { profile: true } },
-        player2: { include: { profile: true } },
+        player1: { include: { profile: true, gamingPlatformLinks: true } },
+        player2: { include: { profile: true, gamingPlatformLinks: true } },
         result: true,
       },
     });
@@ -99,6 +99,8 @@ export class MatchesService {
           confirmedBy: null,
           confirmedAt: null,
           ocrDetectedScore: null,
+          ocrDetectedPlayer1: null,
+          ocrDetectedPlayer2: null,
           ocrFailureReason: null,
           submittedAt: new Date(),
           statisticsProcessedAt: null, // Reset processing flag when result is resubmitted
@@ -126,7 +128,22 @@ export class MatchesService {
     }
 
     if (result.screenshotUrl) {
-      const scanResult = await this.scanSubmittedResultScreenshot(file, result.screenshotUrl);
+      const player1Usernames = [
+        match.player1.profile?.displayName,
+        ...match.player1.gamingPlatformLinks.map((link) => link.platformId),
+      ].filter((name): name is string => !!name);
+
+      const player2Usernames = [
+        match.player2.profile?.displayName,
+        ...match.player2.gamingPlatformLinks.map((link) => link.platformId),
+      ].filter((name): name is string => !!name);
+
+      const scanResult = await this.scanSubmittedResultScreenshot(
+        file,
+        result.screenshotUrl,
+        player1Usernames,
+        player2Usernames,
+      );
 
       if (scanResult === null) {
         await this.prisma.matchResult.update({
@@ -137,12 +154,19 @@ export class MatchesService {
           },
         });
       } else if ('failureReason' in scanResult) {
+        // If it failed but we have partial data (e.g. from verifyUsernames returning failure but containing matched usernames)
+        const partialData = scanResult as any;
         await this.prisma.matchResult.update({
           where: { id: result.id },
-          data: { ocrFailureReason: scanResult.failureReason, ocrDetectedScore: null },
+          data: { 
+            ocrFailureReason: scanResult.failureReason, 
+            ocrDetectedScore: null,
+            ocrDetectedPlayer1: partialData.player1UsernameMatched ?? null,
+            ocrDetectedPlayer2: partialData.player2UsernameMatched ?? null,
+          },
         });
       } else {
-        const { player1Score: ocrP1, player2Score: ocrP2 } = scanResult;
+        const { player1Score: ocrP1, player2Score: ocrP2, player1UsernameMatched, player2UsernameMatched } = scanResult;
         const ocrScoreStr = `${ocrP1}-${ocrP2}`;
         const scoreMatches =
           ocrP1 === player1Score && ocrP2 === player2Score;
@@ -155,6 +179,8 @@ export class MatchesService {
               confirmedBy: userId,
               confirmedAt: new Date(),
               ocrDetectedScore: ocrScoreStr,
+              ocrDetectedPlayer1: player1UsernameMatched ?? null,
+              ocrDetectedPlayer2: player2UsernameMatched ?? null,
               ocrFailureReason: null,
             },
           });
@@ -177,7 +203,12 @@ export class MatchesService {
 
         await this.prisma.matchResult.update({
           where: { id: result.id },
-          data: { ocrDetectedScore: ocrScoreStr, ocrFailureReason: null },
+          data: { 
+            ocrDetectedScore: ocrScoreStr, 
+            ocrDetectedPlayer1: player1UsernameMatched ?? null,
+            ocrDetectedPlayer2: player2UsernameMatched ?? null,
+            ocrFailureReason: null 
+          },
         });
       }
     }
@@ -573,6 +604,8 @@ export class MatchesService {
             confirmedAt: resolvedAt,
             screenshotUrl: replacementEvidenceUrl ?? dispute.matchResult.screenshotUrl,
             ocrDetectedScore: null,
+            ocrDetectedPlayer1: null,
+            ocrDetectedPlayer2: null,
             ocrFailureReason: null,
             statisticsProcessedAt: null,
           },
@@ -1006,9 +1039,11 @@ export class MatchesService {
   private async scanSubmittedResultScreenshot(
     file: Express.Multer.File | undefined,
     screenshotUrl: string,
+    player1Usernames: string[],
+    player2Usernames: string[],
   ): Promise<import('../score-scanner/score-scanner.service').ScanResult | null> {
     if (file?.buffer?.length) {
-      return this.scoreScannerService.getScoreFromScreenshot(file.buffer);
+      return this.scoreScannerService.getScoreFromScreenshot(file.buffer, player1Usernames, player2Usernames);
     }
 
     const screenshotBuffer = await this.downloadStoredScreenshot(screenshotUrl);
@@ -1018,7 +1053,7 @@ export class MatchesService {
       };
     }
 
-    return this.scoreScannerService.getScoreFromScreenshot(screenshotBuffer);
+    return this.scoreScannerService.getScoreFromScreenshot(screenshotBuffer, player1Usernames, player2Usernames);
   }
 
   private async downloadStoredScreenshot(screenshotUrl: string): Promise<Buffer | null> {

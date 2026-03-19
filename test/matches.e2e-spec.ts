@@ -174,5 +174,73 @@ describe('Matches (e2e)', () => {
     expect(disputesListRes.body.status).toBe(true);
     expect(Array.isArray(disputesListRes.body.data)).toBe(true);
   });
-});
 
+  it('stores OCR detected usernames for screenshot submissions', async () => {
+    const p1 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
+      email: `e2e+ocr-usernames-p1-${Date.now()}@example.com`,
+      password: 'Password!123',
+      displayName: 'Alpha Player',
+    });
+    const p2 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
+      email: `e2e+ocr-usernames-p2-${Date.now()}@example.com`,
+      password: 'Password!123',
+      displayName: 'Beta Player',
+    });
+
+    const league = await createLeagueForRegistration(appInstance.prisma, 'BEGINNER');
+    const season = league.leagueSeasons[0];
+
+    const match = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: season.id,
+        player1Id: p1.user.id,
+        player2Id: p2.user.id,
+        scheduledDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+        status: 'SCHEDULED',
+      },
+    });
+
+    appInstance.scoreScannerState.nextScanResult = {
+      player1Score: 4,
+      player2Score: 2,
+      player1UsernameMatched: 'Alpha Player',
+      player2UsernameMatched: 'Beta Player',
+    };
+
+    const screenshotBuffer = Buffer.from('fake-ocr-username-image');
+
+    const submitRes = await request(appInstance.app.getHttpServer())
+      .post('/api/v1/matches/submit-result')
+      .set({ Authorization: `Bearer ${p1.accessToken}` })
+      .field('matchId', match.id)
+      .field('player1Score', '4')
+      .field('player2Score', '2')
+      .attach('screenshot', screenshotBuffer, { filename: 'score.png', contentType: 'image/png' })
+      .expect(201);
+
+    expect(submitRes.body.status).toBe('CONFIRMED');
+    expect(submitRes.body.ocrDetectedScore).toBe('4-2');
+    expect(submitRes.body.ocrDetectedPlayer1).toBe('Alpha Player');
+    expect(submitRes.body.ocrDetectedPlayer2).toBe('Beta Player');
+    expect(submitRes.body.ocrFailureReason).toBeNull();
+
+    const savedResult = await appInstance.prisma.matchResult.findUnique({
+      where: { id: submitRes.body.id },
+    });
+
+    expect(savedResult).toBeDefined();
+    expect(savedResult?.ocrDetectedScore).toBe('4-2');
+    expect(savedResult?.ocrDetectedPlayer1).toBe('Alpha Player');
+    expect(savedResult?.ocrDetectedPlayer2).toBe('Beta Player');
+    expect(savedResult?.ocrFailureReason).toBeNull();
+
+    await waitFor(
+      () =>
+        appInstance.prisma.matchResult.findUnique({
+          where: { id: submitRes.body.id },
+        }),
+      (result) => Boolean(result?.statisticsProcessedAt),
+    );
+  });
+});

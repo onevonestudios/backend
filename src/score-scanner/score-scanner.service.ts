@@ -3,9 +3,19 @@ import { createWorker } from 'tesseract.js';
 import sharp from 'sharp';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import * as levenshtein from 'fast-levenshtein';
 
-export type ScanSuccess = { player1Score: number; player2Score: number };
-export type ScanFailure = { failureReason: string };
+export type ScanSuccess = {
+  player1Score: number;
+  player2Score: number;
+  player1UsernameMatched?: string;
+  player2UsernameMatched?: string;
+};
+export type ScanFailure = { 
+  failureReason: string;
+  player1UsernameMatched?: string;
+  player2UsernameMatched?: string;
+};
 export type ScanResult = ScanSuccess | ScanFailure;
 
 /** Reference resolution (EA FC 1080p). */
@@ -27,6 +37,11 @@ const SCORE_REGION_CANDIDATES: Array<{
 
 const FULL_TIME_LAYOUT_REGION = { left: 560, top: 780, width: 820, height: 240 };
 const TOP_SCOREBOARD_REGION = { left: 380, top: 0, width: 1180, height: 260 };
+const USERNAME_REGION_CANDIDATES = [
+  { left: 220, top: 470, width: 620, height: 120 },
+  { left: 820, top: 470, width: 620, height: 120 },
+  { left: 180, top: 450, width: 1560, height: 180 },
+];
 
 const SCALE_TARGET = { width: REFERENCE_WIDTH, height: REFERENCE_HEIGHT };
 
@@ -57,6 +72,12 @@ type OcrWord = {
   };
 };
 
+type UsernameMatch = {
+  expectedUsername: string;
+  matchedText: string;
+  confidence: number;
+};
+
 @Injectable()
 export class ScoreScannerService {
   private readonly logger = new Logger(ScoreScannerService.name);
@@ -68,7 +89,11 @@ export class ScoreScannerService {
  * @param imageSource - Absolute path to the screenshot file or an in-memory image buffer.
    * @returns Parsed score in match order (player1, player2) or failure reason.
    */
-  async getScoreFromScreenshot(imageSource: string | Buffer): Promise<ScanResult | null> {
+  async getScoreFromScreenshot(
+    imageSource: string | Buffer,
+    player1Usernames: string[] = [],
+    player2Usernames: string[] = [],
+  ): Promise<ScanResult | null> {
     let scaledBuffer: Buffer;
     try {
       let source: string | Buffer;
@@ -98,9 +123,14 @@ export class ScoreScannerService {
       return { failureReason: `Image preprocessing failed: ${message}` };
     }
 
-    const scanFindResult = await this.scanAndFindScore(scaledBuffer);
+    const accumulatedText: string[] = [];
+
+    const scanFindResult = await this.scanAndFindScore(scaledBuffer, accumulatedText);
     if (scanFindResult) {
-      return scanFindResult;
+      if ('failureReason' in scanFindResult) {
+        return scanFindResult;
+      }
+      return this.verifyUsernames(scaledBuffer, scanFindResult, player1Usernames, player2Usernames, accumulatedText);
     }
 
     let worker;
@@ -129,7 +159,13 @@ export class ScoreScannerService {
         const parsed = this.parseScoreText(text?.trim() ?? '');
         if (parsed) {
           await worker.terminate();
-          return { player1Score: parsed[0], player2Score: parsed[1] };
+          return this.verifyUsernames(
+            scaledBuffer,
+            { player1Score: parsed[0], player2Score: parsed[1] },
+            player1Usernames,
+            player2Usernames,
+            accumulatedText
+          );
         }
         lastFailureReason = `OCR could not parse score from text: "${text?.trim() ?? ''}"`;
       }
@@ -156,13 +192,13 @@ export class ScoreScannerService {
    * Use when fixed regions miss the score (e.g. TV photos, different layouts).
    * Returns a valid score if regex finds "N - N" / "N N" / "N/N" in raw text and it passes validation.
    */
-  private async scanAndFindScore(scaledBuffer: Buffer): Promise<ScanResult | null> {
-    const topScoreboardResult = await this.scanTopScoreboardWindow(scaledBuffer);
+  private async scanAndFindScore(scaledBuffer: Buffer, accumulatedText: string[]): Promise<ScanResult | null> {
+    const topScoreboardResult = await this.scanTopScoreboardWindow(scaledBuffer, accumulatedText);
     if (topScoreboardResult) {
       return topScoreboardResult;
     }
 
-    const focusedFullTimeResult = await this.scanFocusedFullTimeWindow(scaledBuffer);
+    const focusedFullTimeResult = await this.scanFocusedFullTimeWindow(scaledBuffer, accumulatedText);
     if (focusedFullTimeResult) {
       return focusedFullTimeResult;
     }
@@ -186,13 +222,14 @@ export class ScoreScannerService {
       worker = undefined;
 
       const raw = (data.text ?? '').trim();
+      if (raw) {
+        accumulatedText.push(raw);
+        this.logger.debug(`Scan-and-find raw OCR: ${raw.slice(0, 200)}`);
+      }
+
       const anchoredScore = this.findScoreBelowFullTime(data.words ?? []);
       if (anchoredScore) {
         return { player1Score: anchoredScore[0], player2Score: anchoredScore[1] };
-      }
-
-      if (raw) {
-        this.logger.debug(`Scan-and-find raw OCR: ${raw.slice(0, 200)}`);
       }
 
       const contextualScore = this.findScoreNearContext(raw);
@@ -215,7 +252,7 @@ export class ScoreScannerService {
    * Some post-match screens keep the score in a top-center scoreboard instead of
    * the lower FULL-TIME banner. This pass targets that layout first.
    */
-  private async scanTopScoreboardWindow(scaledBuffer: Buffer): Promise<ScanResult | null> {
+  private async scanTopScoreboardWindow(scaledBuffer: Buffer, accumulatedText: string[]): Promise<ScanResult | null> {
     const variants = [
       async () =>
         sharp(scaledBuffer)
@@ -248,6 +285,9 @@ export class ScoreScannerService {
         worker = undefined;
 
         const raw = (data.text ?? '').trim();
+        if (raw) {
+          accumulatedText.push(raw);
+        }
         if (!this.isTopScoreboardLayoutText(raw)) {
           continue;
         }
@@ -275,7 +315,7 @@ export class ScoreScannerService {
    * Focus on the bottom-center FULL-TIME overlay first. This is much less noisy
    * than OCRing the entire stadium scene and works well for TV/phone photos.
    */
-  private async scanFocusedFullTimeWindow(scaledBuffer: Buffer): Promise<ScanResult | null> {
+  private async scanFocusedFullTimeWindow(scaledBuffer: Buffer, accumulatedText: string[]): Promise<ScanResult | null> {
     let cropBuffer: Buffer;
     try {
       cropBuffer = await sharp(scaledBuffer)
@@ -296,6 +336,9 @@ export class ScoreScannerService {
       worker = undefined;
 
       const raw = (data.text ?? '').trim();
+      if (raw) {
+        accumulatedText.push(raw);
+      }
       const focusedScore = this.findScoreInFocusedWindow(data.words ?? []);
       if (focusedScore) {
         return { player1Score: focusedScore[0], player2Score: focusedScore[1] };
@@ -580,6 +623,102 @@ export class ScoreScannerService {
     return null;
   }
 
+  private async verifyUsernames(
+    scaledBuffer: Buffer,
+    scanResult: ScanSuccess,
+    player1Usernames: string[],
+    player2Usernames: string[],
+    accumulatedText: string[],
+  ): Promise<ScanResult> {
+    if (player1Usernames.length === 0 && player2Usernames.length === 0) {
+      return scanResult;
+    }
+
+    const fullText = accumulatedText.join(' ');
+    let p1Match = player1Usernames.length === 0 ? null : this.matchesAnyUsername(fullText, player1Usernames);
+    let p2Match = player2Usernames.length === 0 ? null : this.matchesAnyUsername(fullText, player2Usernames);
+
+    if ((p1Match || player1Usernames.length === 0) && (p2Match || player2Usernames.length === 0)) {
+      return {
+        ...scanResult,
+        player1UsernameMatched: p1Match?.matchedText,
+        player2UsernameMatched: p2Match?.matchedText,
+      };
+    }
+
+    const usernameRegionTexts = await this.scanUsernameRegions(scaledBuffer);
+    if (usernameRegionTexts.length > 0) {
+      const regionText = usernameRegionTexts.join(' ');
+      if (!p1Match && player1Usernames.length > 0) {
+        p1Match = this.matchesAnyUsername(regionText, player1Usernames);
+      }
+      if (!p2Match && player2Usernames.length > 0) {
+        p2Match = this.matchesAnyUsername(regionText, player2Usernames);
+      }
+    }
+
+    if ((p1Match || player1Usernames.length === 0) && (p2Match || player2Usernames.length === 0)) {
+      return {
+        ...scanResult,
+        player1UsernameMatched: p1Match?.matchedText,
+        player2UsernameMatched: p2Match?.matchedText,
+      };
+    }
+
+    // If not found in accumulated text, do a full image OCR pass without whitelists
+    let worker;
+    try {
+      worker = await createWorker('eng');
+      
+      let cleanedBuffer: Buffer;
+      try {
+        cleanedBuffer = await sharp(scaledBuffer)
+          .greyscale()
+          .linear(SCAN_FIND_CONTRAST, 128 * (1 - SCAN_FIND_CONTRAST))
+          .sharpen()
+          .toBuffer();
+      } catch {
+        cleanedBuffer = scaledBuffer;
+      }
+
+      const { data } = await worker.recognize(cleanedBuffer);
+      await worker.terminate();
+      worker = undefined;
+      
+      const raw = (data.text ?? '').trim();
+      if (raw) {
+        if (!p1Match && player1Usernames.length > 0) p1Match = this.matchesAnyUsername(raw, player1Usernames);
+        if (!p2Match && player2Usernames.length > 0) p2Match = this.matchesAnyUsername(raw, player2Usernames);
+      }
+    } catch (err) {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    if ((p1Match || player1Usernames.length === 0) && (p2Match || player2Usernames.length === 0)) {
+      return {
+        ...scanResult,
+        player1UsernameMatched: p1Match?.matchedText,
+        player2UsernameMatched: p2Match?.matchedText,
+      };
+    }
+
+    const missing: string[] = [];
+    if (!p1Match && player1Usernames.length > 0) missing.push('Player 1');
+    if (!p2Match && player2Usernames.length > 0) missing.push('Player 2');
+
+    return {
+      failureReason: `Score matched but could not verify ${missing.join(' and ')} username(s) in the screenshot`,
+      player1UsernameMatched: p1Match?.matchedText,
+      player2UsernameMatched: p2Match?.matchedText,
+    };
+  }
+
   private parseScorePatternMatch(text: string): [number, number] | null {
     const match = text.match(SCORE_PATTERN);
     if (!match) {
@@ -634,5 +773,169 @@ export class ScoreScannerService {
     }
 
     return null;
+  }
+
+  private async scanUsernameRegions(scaledBuffer: Buffer): Promise<string[]> {
+    const collectedTexts: string[] = [];
+
+    for (const region of USERNAME_REGION_CANDIDATES) {
+      const variants = [
+        async () =>
+          sharp(scaledBuffer)
+            .extract(region)
+            .greyscale()
+            .linear(2.1, 128 * (1 - 2.1))
+            .sharpen()
+            .toBuffer(),
+        async () =>
+          sharp(scaledBuffer)
+            .extract(region)
+            .greyscale()
+            .threshold(150)
+            .toBuffer(),
+      ];
+
+      for (const createCropBuffer of variants) {
+        let cropBuffer: Buffer;
+        try {
+          cropBuffer = await createCropBuffer();
+        } catch {
+          continue;
+        }
+
+        let worker;
+        try {
+          worker = await createWorker('eng');
+          await worker.setParameters({
+            tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
+          });
+          const { data } = await worker.recognize(cropBuffer);
+          await worker.terminate();
+          worker = undefined;
+
+          const raw = (data.text ?? '').trim();
+          if (raw) {
+            collectedTexts.push(raw);
+          }
+        } catch {
+          if (worker) {
+            try {
+              await worker.terminate();
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+    }
+
+    return collectedTexts;
+  }
+
+  private normalizeUsernameValue(value: string): string {
+    return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  private normalizeConfusableUsernameValue(value: string): string {
+    return this.normalizeUsernameValue(value).replace(/[ol]/g, (char) => {
+      if (char === 'o') {
+        return '0';
+      }
+
+      return '1';
+    });
+  }
+
+  private extractUsernameCandidates(text: string): string[] {
+    if (!text.trim()) {
+      return [];
+    }
+
+    const candidates = new Set<string>();
+    const lines = text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    for (const line of lines) {
+      const tokens = line.match(/[A-Za-z0-9]+/g) ?? [];
+
+      for (const token of tokens) {
+        if (token.length >= 4) {
+          candidates.add(token);
+        }
+      }
+
+      for (let i = 0; i < tokens.length - 1; i += 1) {
+        const combined = `${tokens[i]}${tokens[i + 1]}`;
+        if (combined.length >= 6) {
+          candidates.add(combined);
+        }
+      }
+    }
+
+    return Array.from(candidates);
+  }
+
+  private scoreUsernameCandidate(candidate: string, expectedUsername: string): UsernameMatch | null {
+    const normalizedCandidate = this.normalizeUsernameValue(candidate);
+    const normalizedExpected = this.normalizeUsernameValue(expectedUsername);
+
+    if (!normalizedCandidate || !normalizedExpected) {
+      return null;
+    }
+
+    const minCandidateLength = Math.max(6, Math.ceil(normalizedExpected.length * 0.7));
+    if (normalizedCandidate.length < minCandidateLength) {
+      return null;
+    }
+
+    const maxCandidateLength = Math.ceil(normalizedExpected.length * 1.3);
+    if (normalizedCandidate.length > maxCandidateLength) {
+      return null;
+    }
+
+    const distance = levenshtein.get(normalizedCandidate, normalizedExpected);
+    const similarity = 1 - distance / Math.max(normalizedCandidate.length, normalizedExpected.length);
+    const confusableCandidate = this.normalizeConfusableUsernameValue(candidate);
+    const confusableExpected = this.normalizeConfusableUsernameValue(expectedUsername);
+    const confusableDistance = levenshtein.get(confusableCandidate, confusableExpected);
+    const confusableSimilarity =
+      1 - confusableDistance / Math.max(confusableCandidate.length, confusableExpected.length);
+    const bestSimilarity = Math.max(similarity, confusableSimilarity);
+
+    if (bestSimilarity < 0.75) {
+      return null;
+    }
+
+    return {
+      expectedUsername,
+      matchedText: candidate,
+      confidence: bestSimilarity,
+    };
+  }
+
+  private matchesAnyUsername(text: string, usernames: string[]): UsernameMatch | null {
+    if (!text || usernames.length === 0) {
+      return null;
+    }
+
+    const candidates = this.extractUsernameCandidates(text);
+    let bestMatch: UsernameMatch | null = null;
+
+    for (const username of usernames) {
+      for (const candidate of candidates) {
+        const scored = this.scoreUsernameCandidate(candidate, username);
+        if (!scored) {
+          continue;
+        }
+
+        if (!bestMatch || scored.confidence > bestMatch.confidence) {
+          bestMatch = scored;
+        }
+      }
+    }
+
+    return bestMatch;
   }
 }
