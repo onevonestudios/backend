@@ -16,7 +16,7 @@ describe('Seasons (e2e)', () => {
   });
 
   afterAll(async () => {
-    await appInstance.app.close();
+    await appInstance?.app?.close();
   });
 
   it('GET /seasons returns 200', async () => {

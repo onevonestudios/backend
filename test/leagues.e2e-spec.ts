@@ -23,7 +23,7 @@ describe('Leagues (e2e)', () => {
   });
 
   afterAll(async () => {
-    await appInstance.app.close();
+    await appInstance?.app?.close();
   });
 
   it('admin can create league, open registration, and player can register', async () => {

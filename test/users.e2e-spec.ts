@@ -15,7 +15,7 @@ describe('Users (e2e)', () => {
   });
 
   afterAll(async () => {
-    await appInstance.app.close();
+    await appInstance?.app?.close();
   });
 
   it('GET /users/me requires JWT', async () => {

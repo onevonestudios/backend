@@ -15,7 +15,7 @@ describe('Wallet/Payments (e2e)', () => {
   });
 
   afterAll(async () => {
-    await appInstance.app.close();
+    await appInstance?.app?.close();
   });
 
   it('GET /wallet returns balance', async () => {

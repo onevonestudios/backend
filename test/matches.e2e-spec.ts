@@ -33,7 +33,7 @@ describe('Matches (e2e)', () => {
   });
 
   afterAll(async () => {
-    await appInstance.app.close();
+    await appInstance?.app?.close();
   });
 
   it('submit-result then confirm', async () => {

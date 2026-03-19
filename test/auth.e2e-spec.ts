@@ -36,7 +36,7 @@ describe('Auth (e2e)', () => {
   });
 
   afterAll(async () => {
-    await appInstance.app.close();
+    await appInstance?.app?.close();
   });
 
   it('register -> verify-email -> login', async () => {

@@ -37,7 +37,7 @@ describe('Statistics (e2e)', () => {
   });
 
   afterAll(async () => {
-    await appInstance.app.close();
+    await appInstance?.app?.close();
   });
 
   it('standings and players/me reflect confirmed match results', async () => {
