@@ -16,6 +16,7 @@ import { CreateLeagueDto } from './dto/create-league.dto';
 import { UpdateLeagueDto } from './dto/update-league.dto';
 import { BulkUpdateStatusDto, bulkUpdateStatusSchema } from './dto/bulk-update-status.dto';
 import { bulkUpdateLeagueSchema } from './dto/bulk-update-league.dto';
+import { BulkRegenerateFixturesDto, bulkRegenerateFixturesSchema } from './dto/bulk-regenerate-fixtures.dto';
 import { RegisterLeagueDto } from './dto/register-league.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -247,6 +248,21 @@ export class LeaguesController {
   async regenerateFixtures(@Param('id') id: string): Promise<ApiResponseInterface<{ matchCount: number; playerCount: number }>> {
     const result = await this.leaguesService.regenerateFixtures(id);
     return response(result, 'Fixtures regenerated successfully');
+  }
+
+  @Post('bulk-regenerate-fixtures')
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.GENERATE_FIXTURES)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Bulk regenerate fixtures for multiple leagues (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Fixtures regeneration completed' })
+  async bulkRegenerateFixtures(
+    @Body() body: unknown,
+  ): Promise<ApiResponseInterface<{ successCount: number; failCount: number; results: Array<{ leagueId: string; success: boolean; matchCount?: number; playerCount?: number; error?: string }> }>> {
+    const dto = bulkRegenerateFixturesSchema.parse(body) as BulkRegenerateFixturesDto;
+    const result = await this.leaguesService.bulkRegenerateFixtures(dto.leagueIds);
+    return response(result, `Regenerated fixtures for ${result.successCount} league(s), ${result.failCount} failed`);
   }
 
   @Patch('bulk-status')

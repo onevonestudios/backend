@@ -23,7 +23,6 @@ import {
   PasswordResetRequestedEvent,
 } from '../common/events';
 import { hashOtp, verifyOtp } from '../common/utils/otp.util';
-import { SkillTier } from '@prisma/client';
 
 @Injectable()
 export class AuthService {
@@ -226,30 +225,6 @@ export class AuthService {
         data: { emailVerified: true },
       }),
     ]);
-
-    // Assign default BEGINNER skill tier so user is not unranked (only if they have none yet)
-    const hasTier = await this.prisma.skillVerification.findFirst({
-      where: { userId: user.id, status: 'APPROVED', skillTier: { not: null } },
-      select: { id: true },
-    });
-    if (!hasTier) {
-      const activeGameVersion = await this.prisma.gameVersion.findFirst({
-        where: { isActive: true },
-        orderBy: { order: 'asc' },
-      });
-      const gameVersion = activeGameVersion?.code ?? 'FC25';
-      await this.prisma.skillVerification.create({
-        data: {
-          userId: user.id,
-          gameVersion,
-          screenshotUrl: 'default-beginner',
-          status: 'APPROVED',
-          skillTier: SkillTier.BEGINNER,
-          adminNotes: 'Default tier for verified users.',
-          reviewedAt: new Date(),
-        },
-      });
-    }
 
     // Email verified successfully - no data to return
     return null;

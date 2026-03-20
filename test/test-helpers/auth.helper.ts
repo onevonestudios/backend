@@ -4,6 +4,13 @@ import { PrismaService } from '../../src/database/prisma.service';
 import { SkillTier, UserRole } from '@prisma/client';
 import request from 'supertest';
 
+const TIER_FLOORS: Record<SkillTier, number> = {
+  BEGINNER: 0,
+  INTERMEDIATE: 201,
+  ADVANCED: 501,
+  ELITE: 1501,
+};
+
 export async function createVerifiedUserAndLogin(
   app: INestApplication,
   prisma: PrismaService,
@@ -56,21 +63,12 @@ export async function createUserWithSkillTier(
       password: passwordHash,
       emailVerified: true,
       role: 'USER',
+      skillTier,
+      rankPointsTotal: TIER_FLOORS[skillTier],
+      rankPointsAdjustment: TIER_FLOORS[skillTier],
       profile: { create: { displayName } },
     },
     include: { profile: true },
-  });
-
-  await prisma.skillVerification.create({
-    data: {
-      userId: user.id,
-      gameVersion: gameVersion ?? 'FC25',
-      screenshotUrl: 'default-skill',
-      status: 'APPROVED',
-      skillTier,
-      adminNotes: 'E2E test approved',
-      reviewedAt: new Date(),
-    },
   });
 
   return user;

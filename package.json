@@ -25,6 +25,7 @@
     "prisma:studio": "prisma studio",
     "prisma:seed": "ts-node prisma/seed.ts",
     "prisma:seed:full": "ts-node prisma/seed-full.ts",
+    "prisma:seed:active-regs": "ts-node prisma/seed-active-season-regs.ts",
     "db:reset": "prisma migrate reset --force --schema=prisma/schema.prisma",
     "db:test:setup": "ts-node scripts/setup-test-db.ts",
     "db:test:reset": "ts-node scripts/setup-test-db.ts --reset",

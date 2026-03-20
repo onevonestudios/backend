@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   ConflictException,
@@ -37,6 +38,8 @@ function tierTypeFromDivisionName(divisionName: string | undefined): TierType | 
 
 @Injectable()
 export class LeaguesService {
+  private readonly logger = new Logger(LeaguesService.name);
+
   constructor(
     private prisma: PrismaService,
     private skillVerificationService: SkillVerificationService,
@@ -55,6 +58,13 @@ export class LeaguesService {
     const out = new Date(d);
     out.setUTCHours(23, 59, 59, 999);
     return out;
+  }
+
+  /**
+   * Last instant (UTC) of the registration end calendar day. Matches {@link registerForLeague} deadline checks.
+   */
+  static getRegistrationCloseCutoff(registrationEndDate: Date): Date {
+    return LeaguesService.endOfDay(new Date(registrationEndDate));
   }
 
   /**
@@ -1278,25 +1288,105 @@ export class LeaguesService {
     }
 
     const matchCount = pairs.length;
+    const MIN_GAP_MINUTES = 30; // Minimum gap between matches for same user (30-45 mins)
+    const userScheduledTimes = new Map<string, Date[]>();
+
+    // Helper to check if a time conflicts with existing matches for a user
+    const hasConflict = (userId: string, proposedTime: Date): boolean => {
+      const existingTimes = userScheduledTimes.get(userId) || [];
+      const gapMs = MIN_GAP_MINUTES * 60 * 1000;
+      return existingTimes.some(
+        (existing) => Math.abs(existing.getTime() - proposedTime.getTime()) < gapMs,
+      );
+    };
+
+    // Helper to find a non-conflicting time slot
+    const findAvailableTime = (
+      player1Id: string,
+      player2Id: string,
+      baseDayOffset: number,
+      maxAttempts: number = 20,
+    ): Date | null => {
+      const availableMinutes = [0, 15, 30, 45];
+      const availableHours = Array.from(
+        { length: maxHourUtc - minHourUtc + 1 },
+        (_, i) => minHourUtc + i,
+      );
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const dayOffset =
+          attempt < 3
+            ? baseDayOffset
+            : Math.min(
+                baseDayOffset + Math.floor(attempt / 3),
+                totalDays - 1,
+              );
+
+        const hour =
+          availableHours[Math.floor(Math.random() * availableHours.length)];
+        const minute =
+          availableMinutes[
+            Math.floor(Math.random() * availableMinutes.length)
+          ];
+
+        const candidateTime = new Date(
+          Date.UTC(
+            windowStart.getUTCFullYear(),
+            windowStart.getUTCMonth(),
+            windowStart.getUTCDate() + dayOffset,
+            hour,
+            minute,
+            0,
+            0,
+          ),
+        );
+
+        if (candidateTime.getTime() > windowEnd.getTime()) {
+          continue;
+        }
+
+        if (
+          !hasConflict(player1Id, candidateTime) &&
+          !hasConflict(player2Id, candidateTime)
+        ) {
+          return candidateTime;
+        }
+      }
+
+      return null;
+    };
 
     for (let idx = 0; idx < pairs.length; idx++) {
       const [player1Id, player2Id] = pairs[idx];
-      const dayOffset = totalDays <= 1 ? 0 : Math.floor((idx / Math.max(1, matchCount - 1)) * (totalDays - 1));
-      const matchTimeUtcHours = minHourUtc + Math.floor(Math.random() * (maxHourUtc - minHourUtc + 1));
-      // Build date from calendar day (UTC) then set hour 18–23; clamp to season window
-      let scheduledDate = new Date(
-        Date.UTC(
-          windowStart.getUTCFullYear(),
-          windowStart.getUTCMonth(),
-          windowStart.getUTCDate() + dayOffset,
-          matchTimeUtcHours,
-          0,
-          0,
-          0,
-        ),
+      const baseDayOffset =
+        totalDays <= 1
+          ? 0
+          : Math.floor((idx / Math.max(1, matchCount - 1)) * (totalDays - 1));
+
+      let scheduledDate = findAvailableTime(
+        player1Id,
+        player2Id,
+        baseDayOffset,
       );
-      if (scheduledDate.getTime() > windowEnd.getTime()) {
-        scheduledDate = new Date(windowEnd.getTime());
+
+      if (!scheduledDate) {
+        this.logger.warn(
+          `Could not find conflict-free time for match ${idx + 1}/${matchCount} (${player1Id} vs ${player2Id}), using fallback`,
+        );
+        scheduledDate = new Date(
+          Date.UTC(
+            windowStart.getUTCFullYear(),
+            windowStart.getUTCMonth(),
+            windowStart.getUTCDate() + baseDayOffset,
+            minHourUtc + Math.floor(Math.random() * (maxHourUtc - minHourUtc + 1)),
+            0,
+            0,
+            0,
+          ),
+        );
+        if (scheduledDate.getTime() > windowEnd.getTime()) {
+          scheduledDate = new Date(windowEnd.getTime());
+        }
       }
 
       await this.prisma.match.create({
@@ -1309,6 +1399,15 @@ export class LeaguesService {
           status: MatchStatus.SCHEDULED,
         },
       });
+
+      if (!userScheduledTimes.has(player1Id)) {
+        userScheduledTimes.set(player1Id, []);
+      }
+      if (!userScheduledTimes.has(player2Id)) {
+        userScheduledTimes.set(player2Id, []);
+      }
+      userScheduledTimes.get(player1Id)!.push(scheduledDate);
+      userScheduledTimes.get(player2Id)!.push(scheduledDate);
     }
 
     for (const userId of playerIds) {
@@ -1394,6 +1493,61 @@ export class LeaguesService {
     });
 
     return this.generateFixtures(leagueId);
+  }
+
+  async bulkRegenerateFixtures(leagueIds: string[]): Promise<{
+    successCount: number;
+    failCount: number;
+    results: Array<{
+      leagueId: string;
+      success: boolean;
+      matchCount?: number;
+      playerCount?: number;
+      error?: string;
+    }>;
+  }> {
+    const results: Array<{
+      leagueId: string;
+      success: boolean;
+      matchCount?: number;
+      playerCount?: number;
+      error?: string;
+    }> = [];
+
+    let successCount = 0;
+    let failCount = 0;
+
+    for (const leagueId of leagueIds) {
+      try {
+        const result = await this.regenerateFixtures(leagueId);
+        results.push({
+          leagueId,
+          success: true,
+          matchCount: result.matchCount,
+          playerCount: result.playerCount,
+        });
+        successCount++;
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : typeof error === 'object' && error !== null && 'message' in error
+              ? String(error.message)
+              : 'Unknown error';
+        results.push({
+          leagueId,
+          success: false,
+          error: errorMessage,
+        });
+        failCount++;
+      }
+    }
+
+    return {
+      successCount,
+      failCount,
+      results,
+    };
   }
 
   async updateLeagueStatus(leagueId: string, status: LeagueStatus, actorId?: string) {

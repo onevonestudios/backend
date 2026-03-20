@@ -16,14 +16,48 @@ export class LeagueLifecycleService implements OnModuleInit {
 
   onModuleInit() {
     this.logger.log(
-      'LeagueLifecycleService initialized; crons: closeRegistration every 30m, startSeasonAndGenerateFixtures every 5m, completeLeagues every 20m',
+      'LeagueLifecycleService initialized; crons: openRegistration every 30m, closeRegistration every 30m, startSeasonAndGenerateFixtures every 5m, completeLeagues every 20m',
     );
+  }
+
+  /**
+   * Open registration for DRAFT leagues whose registrationStartDate has arrived.
+   */
+  @Cron(CronSchedule.EVERY_20_MINUTES)
+  async openRegistrationByDate() {
+    const now = new Date();
+
+    const leagues = await this.prisma.league.findMany({
+      where: {
+        status: LeagueStatus.DRAFT,
+        registrationStartDate: {
+          not: null,
+          lte: now,
+        },
+      },
+    });
+
+    for (const league of leagues) {
+      try {
+        await this.leaguesService.updateLeagueStatus(
+          league.id,
+          LeagueStatus.REGISTRATION_OPEN,
+        );
+        this.logger.log(
+          `League ${league.id} (${league.name}): registration opened by date`,
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Failed to open registration for league ${league.id}: ${error?.message}`,
+        );
+      }
+    }
   }
 
   /**
    * Close registration for leagues whose registrationEndDate has passed.
    */
-  @Cron(CronSchedule.EVERY_30_MINUTES)
+  @Cron(CronSchedule.EVERY_20_MINUTES)
   async closeRegistrationByDate() {
     const now = new Date();
 

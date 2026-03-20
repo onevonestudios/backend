@@ -26,6 +26,7 @@ import type { RespondRescheduleDto } from '../matches/dto/respond-reschedule.dto
 import { ConfigService } from '../config/config.service';
 import { EmailService } from '../common/email/email.service';
 import { formatDateTimeForTimezone } from '../common/utils/timezone.util';
+import { RankingService } from '../ranking/ranking.service';
 
 const R16_PAIRINGS: [number, number][] = [
   [0, 15],
@@ -69,6 +70,7 @@ export class ChampionsLeagueService {
     private readonly notificationsService: NotificationsService,
     private readonly configService: ConfigService,
     private readonly emailService: EmailService,
+    private readonly rankingService: RankingService,
   ) {}
 
   async getMyChampionsLeagues(userId: string) {
@@ -823,6 +825,10 @@ export class ChampionsLeagueService {
             : { player2Id: dto.winnerId },
       });
     }
+
+    await this.rankingService.recalculateUsersFromCompetition(
+      [match.player1Id, match.player2Id].filter((value): value is string => Boolean(value)),
+    );
 
     return this.findById(championsLeagueId);
   }

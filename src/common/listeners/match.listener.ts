@@ -3,6 +3,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { PrismaService } from '../../database/prisma.service';
 import { EmailService } from '../email/email.service';
 import { MatchResultSubmittedEvent, MatchResultConfirmedEvent } from '../events';
+import { RankingService } from '../../ranking/ranking.service';
 
 @Injectable()
 export class MatchListener {
@@ -11,6 +12,7 @@ export class MatchListener {
   constructor(
     private readonly prisma: PrismaService,
     private readonly emailService: EmailService,
+    private readonly rankingService: RankingService,
   ) {}
 
   @OnEvent('match.result.submitted')
@@ -133,6 +135,11 @@ export class MatchListener {
         where: { matchId: event.matchId },
         data: { statisticsProcessedAt: new Date() },
       });
+
+      await this.rankingService.recalculateUsersFromCompetition([
+        event.player1Id,
+        event.player2Id,
+      ]);
 
       this.logger.log(`Statistics updated for match ${event.matchId}`);
     } catch (error) {

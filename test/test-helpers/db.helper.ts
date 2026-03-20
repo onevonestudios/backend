@@ -2,6 +2,13 @@ import { PrismaService } from '../../src/database/prisma.service';
 import { SkillTier, LeagueStatus, SeasonStatus, VerificationStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 
+const TIER_FLOORS: Record<SkillTier, number> = {
+  BEGINNER: 0,
+  INTERMEDIATE: 201,
+  ADVANCED: 501,
+  ELITE: 1501,
+};
+
 function futureDate(daysFromNow: number) {
   return new Date(Date.now() + daysFromNow * 24 * 60 * 60 * 1000);
 }
@@ -94,22 +101,12 @@ export async function createUsersWithSkillTier(
         password: await passwordHash(u.password),
         emailVerified: true,
         role: 'USER',
+        skillTier: u.skillTier,
+        rankPointsTotal: TIER_FLOORS[u.skillTier],
+        rankPointsAdjustment: TIER_FLOORS[u.skillTier],
         profile: { create: { displayName: u.displayName } },
       },
       include: { profile: true },
-    });
-
-    // Ensure required approved skill verification record exists.
-    await prisma.skillVerification.create({
-      data: {
-        userId: user.id,
-        gameVersion: 'FC25',
-        screenshotUrl: 'default-skill',
-        status: VerificationStatus.APPROVED,
-        skillTier: u.skillTier,
-        adminNotes: 'E2E approved',
-        reviewedAt: new Date(),
-      },
     });
 
     created.push(user);

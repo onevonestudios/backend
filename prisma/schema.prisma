@@ -43,6 +43,12 @@ enum VerificationStatus {
   REJECTED
 }
 
+enum SkillVerificationSource {
+  USER_SUBMISSION
+  SYSTEM_DEFAULT
+  ADMIN_OVERRIDE
+}
+
 enum LeagueStatus {
   DRAFT
   REGISTRATION_OPEN
@@ -184,6 +190,10 @@ model User {
   dob                    DateTime?
   gender                 Gender?
   role                   UserRole  @default(USER)
+  skillTier              SkillTier @default(BEGINNER)
+  rankPointsTotal        Int       @default(0)
+  rankPointsCompetitive  Int       @default(0)
+  rankPointsAdjustment   Int       @default(0)
   emailVerified          Boolean   @default(false)
   disabledAt             DateTime? // When set, user cannot log in
   deleteRequestedAt      DateTime? // When set, account will be anonymized after 7 days
@@ -230,6 +240,8 @@ model User {
 
   @@index([email])
   @@index([emailVerified])
+  @@index([skillTier])
+  @@index([rankPointsTotal])
   @@index([deleteRequestedAt])
   @@map("users")
 }
@@ -319,6 +331,7 @@ model SkillVerification {
   userId        String
   gameVersion   String   // GameVersion.code
   screenshotUrl String
+  source        SkillVerificationSource @default(USER_SUBMISSION)
   status        VerificationStatus @default(PENDING)
   skillTier     SkillTier?
   adminNotes    String?
@@ -332,8 +345,21 @@ model SkillVerification {
 
   @@index([userId])
   @@index([status])
+  @@index([source])
   @@index([gameVersion])
   @@map("skill_verifications")
+}
+
+model RankThreshold {
+  id        String    @id @default(cuid())
+  tier      SkillTier @unique
+  minPoints Int
+  maxPoints Int?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([minPoints])
+  @@map("rank_thresholds")
 }
 
 // Game Version (manageable; code stored in League, Profile, etc.)

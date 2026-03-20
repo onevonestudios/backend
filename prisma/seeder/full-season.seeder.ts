@@ -23,7 +23,7 @@ const DIVISIONS = [
 ];
 
 /** Display names for seeded users (need at least 16 for ELITE × 4 divisions, plus others) */
-const DISPLAY_NAMES = [
+export const FULL_SEASON_DISPLAY_NAMES = [
   'AlexM', 'JordanS', 'TaylorJ', 'MorganW', 'CaseyB', 'RileyD', 'QuinnM', 'SageW',
   'BlakeM', 'CameronT', 'DakotaA', 'EmeryT', 'FinleyJ', 'HarperW', 'HaydenH', 'JamieM',
   'KendallT', 'LoganG', 'ParkerM', 'ReeseR', 'SkylerB', 'RiverK', 'PhoenixL', 'DrewM',
@@ -180,8 +180,8 @@ export async function seedFullSeason(prisma: PrismaClient) {
   // 5) Users (with profile)
   const passwordHash = await bcrypt.hash('Password123!', 12);
   const userIds: string[] = [];
-  for (let i = 0; i < DISPLAY_NAMES.length; i++) {
-    const displayName = DISPLAY_NAMES[i];
+  for (let i = 0; i < FULL_SEASON_DISPLAY_NAMES.length; i++) {
+    const displayName = FULL_SEASON_DISPLAY_NAMES[i];
     const email = `seed.${displayName.toLowerCase()}@example.com`;
     const existing = await prisma.user.findFirst({
       where: { profile: { displayName } },

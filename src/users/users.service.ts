@@ -9,8 +9,9 @@ import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
 import { BulkSetUserSkillTierDto } from './dto/bulk-set-skill-tier.dto';
 import { InviteAdminDto } from './dto/invite-admin.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { RankingService } from '../ranking/ranking.service';
 import { Prisma, User } from '@prisma/client';
-import { OAuthProvider, VerificationStatus } from '@prisma/client';
+import { OAuthProvider } from '@prisma/client';
 import { GameVersionService } from '../game-version/game-version.service';
 import { SeasonPeriodStatus, UserRole } from '@prisma/client';
 import { AuditAction } from '@prisma/client';
@@ -43,6 +44,7 @@ export class UsersService {
     private emailService: EmailService,
     private gameVersionService: GameVersionService,
     private twitchOAuthService: TwitchOAuthService,
+    private rankingService: RankingService,
   ) {}
 
   async getProfile(userId: string) {
@@ -61,15 +63,6 @@ export class UsersService {
             email: true,
             createdAt: true,
           },
-        },
-        skillVerifications: {
-          where: {
-            status: 'APPROVED',
-          },
-          orderBy: {
-            createdAt: 'desc',
-          },
-          take: 1,
         },
       },
     });
@@ -106,7 +99,10 @@ export class UsersService {
       profile,
       gamingPlatformLinks: user.gamingPlatformLinks,
       oauthAccounts: user.oauthAccounts,
-      skillTier: user.skillVerifications[0]?.skillTier || null,
+      skillTier: user.skillTier,
+      rankPoints: user.rankPointsTotal,
+      rankPointsCompetitive: user.rankPointsCompetitive,
+      rankPointsAdjustment: user.rankPointsAdjustment,
       requiresPasswordSetup: user.password === null || user.password === '',
       ...(pendingDeletion && { pendingDeletion: true, deleteAt }),
     };
@@ -417,12 +413,7 @@ export class UsersService {
       where.deletedAt = { not: null };
     }
     if (filters?.skillTier) {
-      where.skillVerifications = {
-        some: {
-          status: VerificationStatus.APPROVED,
-          skillTier: filters.skillTier as 'ELITE' | 'ADVANCED' | 'INTERMEDIATE' | 'BEGINNER',
-        },
-      };
+      where.skillTier = filters.skillTier as 'ELITE' | 'ADVANCED' | 'INTERMEDIATE' | 'BEGINNER';
     }
     if (filters?.search?.trim()) {
       const term = filters.search.trim();
@@ -447,11 +438,6 @@ export class UsersService {
         take: limit,
         include: {
           profile: true,
-          skillVerifications: {
-            where: { status: VerificationStatus.APPROVED },
-            orderBy: { reviewedAt: 'desc' },
-            take: 1,
-          },
           seasonEligibilities: nextSeason
             ? { where: { forSeasonId: nextSeason.id } }
             : false,
@@ -469,10 +455,9 @@ export class UsersService {
     ]);
 
     const data = users.map((u) => {
-      const { skillVerifications, promotionHistory, ...rest } = u;
+      const { promotionHistory, ...rest } = u;
       const seasonEligibilities = (u as { seasonEligibilities?: { skillTier: string; allowedTierTypes: string[] }[] })
         .seasonEligibilities;
-      const skillTier = skillVerifications[0]?.skillTier ?? null;
       const nextSeasonEligibility =
         nextSeason && seasonEligibilities?.length
           ? {
@@ -487,7 +472,10 @@ export class UsersService {
       const safeRest = omitSensitiveUserFields(rest as unknown as Record<string, unknown>);
       return {
         ...safeRest,
-        skillTier,
+        skillTier: u.skillTier,
+        rankPoints: u.rankPointsTotal,
+        rankPointsCompetitive: u.rankPointsCompetitive,
+        rankPointsAdjustment: u.rankPointsAdjustment,
         nextSeasonEligibility,
         lastPromotionRelegation,
       };
@@ -509,29 +497,9 @@ export class UsersService {
     adminId: string,
     dto: SetUserSkillTierDto,
   ) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
-
-    const activeCodes = await this.gameVersionService.getActiveCodes();
-    const gameVersion = dto.gameVersion && activeCodes.includes(dto.gameVersion)
-      ? dto.gameVersion
-      : (activeCodes[0] ?? 'FC25');
-
-    await this.prisma.skillVerification.create({
-      data: {
-        userId,
-        gameVersion,
-        screenshotUrl: 'admin-override',
-        status: VerificationStatus.APPROVED,
-        skillTier: dto.skillTier,
-        reviewedBy: adminId,
-        reviewedAt: new Date(),
-      },
+    const updatedUser = await this.rankingService.setUserRankPoints(userId, {
+      skillTier: dto.skillTier,
+      rankPoints: dto.rankPoints,
     });
 
     await this.audit.log({
@@ -539,51 +507,29 @@ export class UsersService {
       action: AuditAction.USER_SKILL_TIER_SET,
       entityType: 'User',
       entityId: userId,
-      details: { skillTier: dto.skillTier, gameVersion },
+      details: {
+        skillTier: updatedUser.skillTier,
+        rankPoints: updatedUser.rankPointsTotal,
+      },
     });
 
     return this.getProfile(userId);
   }
 
   async setBulkUserSkillTier(adminId: string, dto: BulkSetUserSkillTierDto) {
-    const activeCodes = await this.gameVersionService.getActiveCodes();
-    const gameVersion = dto.gameVersion && activeCodes.includes(dto.gameVersion)
-      ? dto.gameVersion
-      : (activeCodes[0] ?? 'FC25');
+    const result = await this.rankingService.setBulkUserRankTier(dto.userIds, dto.skillTier);
 
-    const updatedIds: string[] = [];
-    await this.prisma.$transaction(async (tx) => {
-      for (const userId of dto.userIds) {
-        const user = await tx.user.findUnique({ where: { id: userId } });
-        if (!user) {
-          continue;
-        }
-        await tx.skillVerification.create({
-          data: {
-            userId,
-            gameVersion,
-            screenshotUrl: 'admin-override',
-            status: VerificationStatus.APPROVED,
-            skillTier: dto.skillTier,
-            reviewedBy: adminId,
-            reviewedAt: new Date(),
-          },
-        });
-        updatedIds.push(userId);
-      }
-    });
-
-    for (const userId of updatedIds) {
+    for (const userId of dto.userIds) {
       await this.audit.log({
         actorId: adminId,
         action: AuditAction.USER_SKILL_TIER_SET,
         entityType: 'User',
         entityId: userId,
-        details: { skillTier: dto.skillTier, gameVersion },
+        details: { skillTier: dto.skillTier },
       });
     }
 
-    return { updatedCount: updatedIds.length };
+    return result;
   }
 
   /**

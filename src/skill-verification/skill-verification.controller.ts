@@ -84,6 +84,17 @@ export class SkillVerificationController {
     return response(result, 'Pending verifications retrieved successfully');
   }
 
+  @Get('processed-today-count')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_SKILL_VERIFICATION)
+  @ApiOperation({ summary: 'Count verifications you processed today (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Count retrieved successfully' })
+  async getProcessedTodayCount(@CurrentUser() reviewer: any): Promise<ApiResponseInterface<{ count: number }>> {
+    const count = await this.skillVerificationService.countProcessedTodayByReviewer(reviewer.id);
+    return response({ count }, 'Processed today count retrieved successfully');
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get verification by ID' })
   @ApiResponse({ status: 200, description: 'Verification retrieved successfully' })

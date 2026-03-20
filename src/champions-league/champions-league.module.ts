@@ -7,9 +7,10 @@ import { DatabaseModule } from '../database/database.module';
 import { GameVersionModule } from '../game-version/game-version.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { EmailModule } from '../common/email/email.module';
+import { RankingModule } from '../ranking/ranking.module';
 
 @Module({
-  imports: [DatabaseModule, GameVersionModule, NotificationsModule, EmailModule],
+  imports: [DatabaseModule, GameVersionModule, NotificationsModule, EmailModule, RankingModule],
   controllers: [ChampionsLeagueController],
   providers: [ChampionsLeagueService, ChampionsLeagueLifecycleService, ChampionsLeagueReminderService],
   exports: [ChampionsLeagueService],

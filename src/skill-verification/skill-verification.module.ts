@@ -7,9 +7,10 @@ import { EmailModule } from '../common/email/email.module';
 import { GameVersionModule } from '../game-version/game-version.module';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { RankingModule } from '../ranking/ranking.module';
 
 @Module({
-  imports: [DatabaseModule, FileUploadModule, EmailModule, GameVersionModule, AuditModule, NotificationsModule],
+  imports: [DatabaseModule, FileUploadModule, EmailModule, GameVersionModule, AuditModule, NotificationsModule, RankingModule],
   controllers: [SkillVerificationController],
   providers: [SkillVerificationService],
   exports: [SkillVerificationService],

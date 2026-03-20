@@ -4,9 +4,10 @@ import { PrismaService } from '../database/prisma.service';
 import { FileUploadService } from '../common/file-upload/file-upload.service';
 import { GameVersionService } from '../game-version/game-version.service';
 import { AuditService } from '../audit/audit.service';
+import { RankingService } from '../ranking/ranking.service';
 import { SubmitVerificationDto } from './dto/submit-verification.dto';
 import { ReviewVerificationDto } from './dto/review-verification.dto';
-import { VerificationStatus, SkillTier, AuditAction, NotificationType } from '@prisma/client';
+import { VerificationStatus, SkillTier, AuditAction, NotificationType, SkillVerificationSource } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   SkillVerificationSubmittedEvent,
@@ -22,6 +23,7 @@ export class SkillVerificationService {
     private eventEmitter: EventEmitter2,
     private auditService: AuditService,
     private notificationsService: NotificationsService,
+    private rankingService: RankingService,
   ) {}
 
   async submitVerification(
@@ -36,6 +38,18 @@ export class SkillVerificationService {
       throw new BadRequestException(`Game version "${gameVersion}" is not active or does not exist`);
     }
 
+    const existingLifetimeRequest = await this.prisma.skillVerification.findFirst({
+      where: {
+        userId,
+        source: SkillVerificationSource.USER_SUBMISSION,
+      },
+      select: { id: true },
+    });
+
+    if (existingLifetimeRequest) {
+      throw new BadRequestException('You can only submit a skill verification request once');
+    }
+
     if (!file) {
       throw new BadRequestException('Screenshot is required');
     }
@@ -43,25 +57,13 @@ export class SkillVerificationService {
     // Upload screenshot
     const screenshotUrl = await this.fileUploadService.uploadImage(file);
 
-    // Check if user has pending verification
-    const pendingVerification = await this.prisma.skillVerification.findFirst({
-      where: {
-        userId,
-        gameVersion,
-        status: VerificationStatus.PENDING,
-      },
-    });
-
-    if (pendingVerification) {
-      throw new BadRequestException('You already have a pending verification for this game version');
-    }
-
     // Create verification
     const verification = await this.prisma.skillVerification.create({
       data: {
         userId,
         gameVersion,
         screenshotUrl,
+        source: SkillVerificationSource.USER_SUBMISSION,
         status: VerificationStatus.PENDING,
       },
       include: {
@@ -133,12 +135,30 @@ export class SkillVerificationService {
     return verifications;
   }
 
+  /**
+   * Verifications this admin approved or rejected today (server local calendar day).
+   */
+  async countProcessedTodayByReviewer(reviewerId: string): Promise<number> {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+
+    return this.prisma.skillVerification.count({
+      where: {
+        reviewedBy: reviewerId,
+        reviewedAt: { gte: start, lte: end },
+        status: { in: [VerificationStatus.APPROVED, VerificationStatus.REJECTED] },
+      },
+    });
+  }
+
   async reviewVerification(
     verificationId: string,
     reviewerId: string,
     reviewVerificationDto: ReviewVerificationDto,
   ) {
-    const { status, skillTier, adminNotes } = reviewVerificationDto;
+    const { status, skillTier, rankPoints, adminNotes } = reviewVerificationDto;
 
     const verification = await this.prisma.skillVerification.findUnique({
       where: { id: verificationId },
@@ -177,6 +197,13 @@ export class SkillVerificationService {
       },
     });
 
+    if (status === VerificationStatus.APPROVED && skillTier) {
+      await this.rankingService.setUserRankPoints(verification.userId, {
+        skillTier,
+        rankPoints,
+      });
+    }
+
     await this.auditService.log({
       actorId: reviewerId,
       action: status === VerificationStatus.APPROVED ? AuditAction.SKILL_VERIFICATION_APPROVED : AuditAction.SKILL_VERIFICATION_REJECTED,
@@ -197,7 +224,7 @@ export class SkillVerificationService {
       body:
         status === VerificationStatus.APPROVED
           ? (skillTier != null ? `Your ${verification.gameVersion} verification was approved. Tier assigned: ${skillTier}.` : 'Your skill verification was approved.')
-          : (adminNotes?.trim() ? `Your ${verification.gameVersion} verification was rejected. ${adminNotes.trim()}` : `Your ${verification.gameVersion} verification was rejected. You can submit again from your profile.`),
+          : (adminNotes?.trim() ? `Your ${verification.gameVersion} verification was rejected. ${adminNotes.trim()}` : `Your ${verification.gameVersion} verification was rejected.`),
       linkUrl: '/profile/verify',
     });
 
@@ -223,14 +250,7 @@ export class SkillVerificationService {
    * Uses the same query as UsersService.getProfile so the tier matches what the profile shows.
    */
   async getUserSkillTier(userId: string, _gameVersion?: string) {
-    const verification = await this.prisma.skillVerification.findFirst({
-      where: {
-        userId,
-        status: VerificationStatus.APPROVED,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    return verification?.skillTier ?? null;
+    return this.rankingService.getUserSkillTier(userId);
   }
 }
 

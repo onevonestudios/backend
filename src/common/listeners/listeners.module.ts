@@ -7,9 +7,10 @@ import { NotificationListener } from './notification.listener';
 import { DatabaseModule } from '../../database/database.module';
 import { EmailModule } from '../email/email.module';
 import { NotificationsModule } from '../../notifications/notifications.module';
+import { RankingModule } from '../../ranking/ranking.module';
 
 @Module({
-  imports: [DatabaseModule, EmailModule, NotificationsModule],
+  imports: [DatabaseModule, EmailModule, NotificationsModule, RankingModule],
   providers: [
     EmailListener,
     MatchListener,
