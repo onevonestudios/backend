@@ -485,19 +485,31 @@ export class MatchesService {
       const leagueName = m.league.name;
       const scheduledDate = m.scheduledDate;
 
-      if (!m.result) {
+      // Case 2: No result yet - user needs to submit
+      // Explicitly check if result exists and has required fields
+      const hasResult = m.result && m.result.id && m.result.status;
+      
+      if (!hasResult) {
+        // No result record exists - user needs to submit
         toSubmit.push({ matchId: m.id, leagueId, leagueName, opponentName, scheduledDate });
         continue;
       }
+
+      // Result exists - check its status
+      // Skip if result is already confirmed or has admin override
       if (m.result.status !== ResultStatus.PENDING) {
         continue;
       }
+
+      // Case 1: User submitted, waiting for opponent confirmation
       if (m.result.submittedBy === userId) {
         pendingApproval.push({ matchId: m.id, leagueId, leagueName, opponentName, scheduledDate });
-      } else {
-        const score = `${m.result.player1Score}–${m.result.player2Score}`;
-        toConfirm.push({ matchId: m.id, resultId: m.result.id, leagueId, leagueName, opponentName, scheduledDate, score });
+        continue;
       }
+
+      // Opponent submitted, user needs to confirm
+      const score = `${m.result.player1Score}–${m.result.player2Score}`;
+      toConfirm.push({ matchId: m.id, resultId: m.result.id, leagueId, leagueName, opponentName, scheduledDate, score });
     }
 
     return { toSubmit, pendingApproval, toConfirm };
