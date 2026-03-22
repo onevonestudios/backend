@@ -25,6 +25,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
 import { UserRole, LeagueStatus } from '@prisma/client';
 import { SkipThrottle } from '@nestjs/throttler';
 import { response } from '../common/utils/response.util';
@@ -51,6 +52,7 @@ export class LeaguesController {
   }
 
   @SkipThrottle()
+  @Public()
   @Get()
   @ApiOperation({ summary: 'Get all leagues' })
   @ApiResponse({ status: 200, description: 'Leagues retrieved successfully' })
@@ -75,6 +77,18 @@ export class LeaguesController {
       limit ? parseInt(limit, 10) : 6,
     );
     return response(result, 'Leagues retrieved successfully');
+  }
+
+  @SkipThrottle()
+  @Public()
+  @Get('scores/season')
+  @ApiOperation({ summary: 'Get active-season scores grouped by league and date' })
+  @ApiResponse({ status: 200, description: 'Active-season scores retrieved successfully' })
+  async getActiveSeasonScores(
+    @Query('date') date?: string,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.leaguesService.getActiveSeasonScores(date);
+    return response(result, 'Active-season scores retrieved successfully');
   }
 
   @SkipThrottle()
@@ -135,6 +149,7 @@ export class LeaguesController {
   }
 
   @SkipThrottle()
+  @Public()
   @Get(':id')
   @ApiOperation({ summary: 'Get league by ID' })
   @ApiResponse({ status: 200, description: 'League retrieved successfully' })

@@ -153,4 +153,93 @@ describe('Ranking (e2e)', () => {
     expect(rankedUser?.skillTier).toBe('INTERMEDIATE');
     expect(rankedUser?.rankPointsTotal).toBe(3);
   });
+
+  it('preserves admin rank adjustment when competitive points are recalculated', async () => {
+    const admin = await createAdminUserAndLogin(appInstance.app, appInstance.prisma, {
+      email: `e2e+ranking-adjust-admin-${Date.now()}@example.com`,
+      password: 'Password!123',
+      displayName: 'Adjustment Admin',
+    });
+    const p1 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
+      email: `e2e+ranking-adjust-p1-${Date.now()}@example.com`,
+      password: 'Password!123',
+      displayName: 'Adjustment P1',
+    });
+    const p2 = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
+      email: `e2e+ranking-adjust-p2-${Date.now()}@example.com`,
+      password: 'Password!123',
+      displayName: 'Adjustment P2',
+    });
+
+    await request(appInstance.app.getHttpServer())
+      .put('/api/v1/ranking/thresholds')
+      .set({ Authorization: `Bearer ${admin.accessToken}` })
+      .send({
+        thresholds: [
+          { tier: 'BEGINNER', minPoints: 0, maxPoints: 2 },
+          { tier: 'INTERMEDIATE', minPoints: 3, maxPoints: 5 },
+          { tier: 'ADVANCED', minPoints: 6, maxPoints: 8 },
+          { tier: 'ELITE', minPoints: 9, maxPoints: null },
+        ],
+      })
+      .expect(200);
+
+    await request(appInstance.app.getHttpServer())
+      .put(`/api/v1/users/${p1.user.id}/skill-tier`)
+      .set({ Authorization: `Bearer ${admin.accessToken}` })
+      .send({ rankPoints: 6 })
+      .expect(200);
+
+    const league = await createLeagueForRegistration(appInstance.prisma, 'BEGINNER');
+    const season = league.leagueSeasons[0];
+
+    const match = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: season.id,
+        player1Id: p1.user.id,
+        player2Id: p2.user.id,
+        scheduledDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+        status: 'SCHEDULED',
+      },
+    });
+
+    const submitRes = await request(appInstance.app.getHttpServer())
+      .post('/api/v1/matches/submit-result')
+      .set({ Authorization: `Bearer ${p1.accessToken}` })
+      .send({
+        matchId: match.id,
+        player1Score: 1,
+        player2Score: 0,
+      })
+      .expect(201);
+
+    await request(appInstance.app.getHttpServer())
+      .put(`/api/v1/matches/results/${submitRes.body.id}/confirm`)
+      .set({ Authorization: `Bearer ${p1.accessToken}` })
+      .expect(200);
+
+    const rankedUser = await waitFor(
+      () =>
+        appInstance.prisma.user.findUnique({
+          where: { id: p1.user.id },
+          select: {
+            skillTier: true,
+            rankPointsCompetitive: true,
+            rankPointsAdjustment: true,
+            rankPointsTotal: true,
+          },
+        }),
+      (value) =>
+        value?.skillTier === 'ELITE' &&
+        value.rankPointsCompetitive === 3 &&
+        value.rankPointsAdjustment === 6 &&
+        value.rankPointsTotal === 9,
+    );
+
+    expect(rankedUser?.rankPointsCompetitive).toBe(3);
+    expect(rankedUser?.rankPointsAdjustment).toBe(6);
+    expect(rankedUser?.rankPointsTotal).toBe(9);
+    expect(rankedUser?.skillTier).toBe('ELITE');
+  });
 });

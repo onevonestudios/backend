@@ -275,6 +275,180 @@ export class LeaguesService {
     };
   }
 
+  async getActiveSeasonScores(date?: string) {
+    const activeSeason = await this.prisma.season.findFirst({
+      where: { status: 'ACTIVE' },
+      orderBy: [{ year: 'desc' }, { quarter: 'desc' }],
+      select: {
+        id: true,
+        name: true,
+        year: true,
+        quarter: true,
+        startDate: true,
+        endDate: true,
+      },
+    });
+
+    if (!activeSeason) {
+      throw new NotFoundException('No active season found');
+    }
+
+    const seasonMatchDates = await this.prisma.match.findMany({
+      where: {
+        status: {
+          in: [
+            MatchStatus.SCHEDULED,
+            MatchStatus.IN_PROGRESS,
+            MatchStatus.COMPLETED,
+          ],
+        },
+        league: {
+          seasonId: activeSeason.id,
+          status: { not: LeagueStatus.DRAFT },
+        },
+      },
+      select: {
+        scheduledDate: true,
+      },
+      orderBy: [{ scheduledDate: 'asc' }],
+    });
+
+    let selectedDateObj = date ? new Date(`${date}T00:00:00.000Z`) : new Date();
+    if (Number.isNaN(selectedDateObj.getTime())) {
+      throw new BadRequestException('Invalid date format. Use YYYY-MM-DD');
+    }
+
+    if (!date && seasonMatchDates.length > 0) {
+      const firstMatchDate = seasonMatchDates[0].scheduledDate;
+      const lastMatchDate = seasonMatchDates[seasonMatchDates.length - 1].scheduledDate;
+      if (selectedDateObj < firstMatchDate) {
+        selectedDateObj = firstMatchDate;
+      } else if (selectedDateObj > lastMatchDate) {
+        selectedDateObj = lastMatchDate;
+      }
+    }
+
+    const dayStart = LeaguesService.startOfDay(selectedDateObj);
+    const dayEnd = LeaguesService.endOfDay(selectedDateObj);
+
+    const matches = await this.prisma.match.findMany({
+      where: {
+        scheduledDate: {
+          gte: dayStart,
+          lte: dayEnd,
+        },
+        status: {
+          in: [
+            MatchStatus.SCHEDULED,
+            MatchStatus.IN_PROGRESS,
+            MatchStatus.COMPLETED,
+          ],
+        },
+        league: {
+          seasonId: activeSeason.id,
+          status: { not: LeagueStatus.DRAFT },
+        },
+      },
+      include: {
+        league: {
+          include: {
+            division: true,
+            seasonTier: {
+              include: {
+                season: true,
+              },
+            },
+            season: true,
+          },
+        },
+        player1: {
+          include: {
+            profile: true,
+          },
+        },
+        player2: {
+          include: {
+            profile: true,
+          },
+        },
+        result: true,
+      },
+      orderBy: [{ scheduledDate: 'asc' }],
+    });
+
+    const groupsMap = new Map<
+      string,
+      {
+        league: (typeof matches)[number]['league'];
+        matches: Array<{
+          id: string;
+          scheduledDate: Date;
+          status: MatchStatus;
+          player1Id: string;
+          player2Id: string;
+          player1: (typeof matches)[number]['player1'];
+          player2: (typeof matches)[number]['player2'];
+          result: (typeof matches)[number]['result'];
+        }>;
+        counts: { scheduled: number; live: number; completed: number };
+      }
+    >();
+
+    for (const match of matches) {
+      const existing = groupsMap.get(match.leagueId);
+      if (!existing) {
+        groupsMap.set(match.leagueId, {
+          league: match.league,
+          matches: [],
+          counts: { scheduled: 0, live: 0, completed: 0 },
+        });
+      }
+
+      const group = groupsMap.get(match.leagueId)!;
+      group.matches.push({
+        id: match.id,
+        scheduledDate: match.scheduledDate,
+        status: match.status,
+        player1Id: match.player1Id,
+        player2Id: match.player2Id,
+        player1: match.player1,
+        player2: match.player2,
+        result: match.result,
+      });
+
+      if (match.status === MatchStatus.SCHEDULED) {
+        group.counts.scheduled += 1;
+      } else if (match.status === MatchStatus.IN_PROGRESS) {
+        group.counts.live += 1;
+      } else if (match.status === MatchStatus.COMPLETED) {
+        group.counts.completed += 1;
+      }
+    }
+
+    let availableDates: string[] = [];
+    if (seasonMatchDates.length > 0) {
+      const firstDate = LeaguesService.startOfDay(seasonMatchDates[0].scheduledDate);
+      const lastDate = LeaguesService.startOfDay(seasonMatchDates[seasonMatchDates.length - 1].scheduledDate);
+      
+      let current = firstDate;
+      while (current <= lastDate) {
+        availableDates.push(current.toISOString().slice(0, 10));
+        current = new Date(current.getTime() + 24 * 60 * 60 * 1000);
+      }
+    } else {
+      availableDates = [dayStart.toISOString().slice(0, 10)];
+    }
+
+    return {
+      season: activeSeason,
+      selectedDate: dayStart.toISOString().slice(0, 10),
+      availableDates,
+      groups: Array.from(groupsMap.values()).sort((a, b) =>
+        a.league.name.localeCompare(b.league.name),
+      ),
+    };
+  }
+
   async getMyLeaguesWithUpcomingMatches(userId: string) {
     const now = new Date();
     const registrations = await this.prisma.leagueRegistration.findMany({

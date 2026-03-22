@@ -1,0 +1,247 @@
+import request from 'supertest';
+import {
+  LeagueStatus,
+  MatchStatus,
+  ResultStatus,
+  SeasonPeriodStatus,
+  SeasonStatus,
+  SkillTier,
+} from '@prisma/client';
+import { createTestApp } from './test-helpers/app.factory';
+import {
+  cleanDatabase,
+  createUsersWithSkillTier,
+  seedCoreForLeaguesAndSeasons,
+} from './test-helpers/db.helper';
+
+describe('Scores (e2e)', () => {
+  let appInstance: any;
+
+  beforeAll(async () => {
+    appInstance = await createTestApp();
+  });
+
+  beforeEach(async () => {
+    await cleanDatabase(appInstance.prisma);
+    await seedCoreForLeaguesAndSeasons(appInstance.prisma);
+  });
+
+  afterAll(async () => {
+    await appInstance?.app?.close();
+  });
+
+  it('GET /leagues/scores/season returns grouped active-season matches for the selected day', async () => {
+    const gameVersion = await appInstance.prisma.gameVersion.findUnique({
+      where: { code: 'FC25' },
+    });
+    const division = await appInstance.prisma.division.findUnique({
+      where: { name: 'Conference' },
+    });
+
+    expect(gameVersion).toBeTruthy();
+    expect(division).toBeTruthy();
+
+    const activeSeason = await appInstance.prisma.season.create({
+      data: {
+        name: '2026 Q1',
+        year: 2026,
+        quarter: 1,
+        startDate: new Date('2026-01-01T00:00:00.000Z'),
+        endDate: new Date('2026-03-31T23:59:59.999Z'),
+        status: SeasonPeriodStatus.ACTIVE,
+      },
+    });
+
+    const league = await appInstance.prisma.league.create({
+      data: {
+        name: 'Scores Public League',
+        divisionId: division!.id,
+        seasonId: activeSeason.id,
+        tiers: [SkillTier.ELITE],
+        gameVersion: gameVersion!.code,
+        seasonStartDate: new Date('2026-01-05T00:00:00.000Z'),
+        seasonEndDate: new Date('2026-03-15T00:00:00.000Z'),
+        status: LeagueStatus.IN_PROGRESS,
+        maxPlayers: 20,
+        entryFeeCentsAtCreation: 0,
+        grandPrizeCentsAtCreation: 0,
+        description: 'Public scores league',
+        leagueSeasons: {
+          create: {
+            name: '2026 Q1 League Season',
+            startDate: new Date('2026-01-05T00:00:00.000Z'),
+            endDate: new Date('2026-03-15T00:00:00.000Z'),
+            status: SeasonStatus.IN_PROGRESS,
+          },
+        },
+      } as any,
+      include: { leagueSeasons: true },
+    });
+
+    const excludedDraftLeague = await appInstance.prisma.league.create({
+      data: {
+        name: 'Scores Draft League',
+        divisionId: division!.id,
+        seasonId: activeSeason.id,
+        tiers: [SkillTier.ELITE],
+        gameVersion: gameVersion!.code,
+        seasonStartDate: new Date('2026-01-05T00:00:00.000Z'),
+        seasonEndDate: new Date('2026-03-15T00:00:00.000Z'),
+        status: LeagueStatus.DRAFT,
+        maxPlayers: 20,
+        entryFeeCentsAtCreation: 0,
+        grandPrizeCentsAtCreation: 0,
+        description: 'Excluded draft league',
+        leagueSeasons: {
+          create: {
+            name: '2026 Q1 Draft Season',
+            startDate: new Date('2026-01-05T00:00:00.000Z'),
+            endDate: new Date('2026-03-15T00:00:00.000Z'),
+            status: SeasonStatus.UPCOMING,
+          },
+        },
+      } as any,
+      include: { leagueSeasons: true },
+    });
+
+    const [player1, player2, player3, player4] = await createUsersWithSkillTier(
+      appInstance.prisma,
+      [
+        {
+          email: `e2e+scores-p1-${Date.now()}@example.com`,
+          password: 'Password!123',
+          displayName: 'Scores P1',
+          skillTier: SkillTier.ELITE,
+        },
+        {
+          email: `e2e+scores-p2-${Date.now()}@example.com`,
+          password: 'Password!123',
+          displayName: 'Scores P2',
+          skillTier: SkillTier.ELITE,
+        },
+        {
+          email: `e2e+scores-p3-${Date.now()}@example.com`,
+          password: 'Password!123',
+          displayName: 'Scores P3',
+          skillTier: SkillTier.ELITE,
+        },
+        {
+          email: `e2e+scores-p4-${Date.now()}@example.com`,
+          password: 'Password!123',
+          displayName: 'Scores P4',
+          skillTier: SkillTier.ELITE,
+        },
+      ],
+    );
+
+    const selectedDate = '2026-02-14';
+    const nextDate = '2026-02-15';
+    const leagueSeason = league.leagueSeasons[0];
+    const excludedLeagueSeason = excludedDraftLeague.leagueSeasons[0];
+
+    const scheduledMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player1.id,
+        player2Id: player2.id,
+        scheduledDate: new Date(`${selectedDate}T13:00:00.000Z`),
+        status: MatchStatus.SCHEDULED,
+      },
+    });
+
+    const liveMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player3.id,
+        player2Id: player4.id,
+        scheduledDate: new Date(`${selectedDate}T14:00:00.000Z`),
+        status: MatchStatus.IN_PROGRESS,
+      },
+    });
+
+    const completedMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player1.id,
+        player2Id: player3.id,
+        scheduledDate: new Date(`${selectedDate}T15:00:00.000Z`),
+        status: MatchStatus.COMPLETED,
+      },
+    });
+
+    const completedResult = await appInstance.prisma.matchResult.create({
+      data: {
+        matchId: completedMatch.id,
+        player1Score: 2,
+        player2Score: 1,
+        submittedBy: player1.id,
+        confirmedBy: player3.id,
+        status: ResultStatus.CONFIRMED,
+      },
+    });
+
+    await appInstance.prisma.match.update({
+      where: { id: completedMatch.id },
+      data: { resultId: completedResult.id },
+    });
+
+    await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player2.id,
+        player2Id: player4.id,
+        scheduledDate: new Date(`${nextDate}T12:00:00.000Z`),
+        status: MatchStatus.SCHEDULED,
+      },
+    });
+
+    const excludedDraftMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: excludedDraftLeague.id,
+        seasonId: excludedLeagueSeason.id,
+        player1Id: player2.id,
+        player2Id: player3.id,
+        scheduledDate: new Date(`${selectedDate}T16:00:00.000Z`),
+        status: MatchStatus.SCHEDULED,
+      },
+    });
+
+    const res = await request(appInstance.app.getHttpServer())
+      .get('/api/v1/leagues/scores/season')
+      .query({ date: selectedDate })
+      .expect(200);
+
+    expect(res.body.status).toBe(true);
+    expect(res.body.data.selectedDate).toBe(selectedDate);
+    expect(res.body.data.season.id).toBe(activeSeason.id);
+    expect(res.body.data.availableDates).toEqual([selectedDate, nextDate]);
+
+    expect(res.body.data.groups).toHaveLength(1);
+    const [group] = res.body.data.groups;
+
+    expect(group.league.id).toBe(league.id);
+    expect(group.league.name).toBe('Scores Public League');
+    expect(group.counts).toEqual({
+      scheduled: 1,
+      live: 1,
+      completed: 1,
+    });
+
+    expect(group.matches.map((match: { id: string }) => match.id)).toEqual([
+      scheduledMatch.id,
+      liveMatch.id,
+      completedMatch.id,
+    ]);
+    expect(group.matches.some((match: { id: string }) => match.id === excludedDraftMatch.id)).toBe(false);
+    expect(group.matches[2].result).toMatchObject({
+      id: completedResult.id,
+      player1Score: 2,
+      player2Score: 1,
+      status: ResultStatus.CONFIRMED,
+    });
+  });
+});

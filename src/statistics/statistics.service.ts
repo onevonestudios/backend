@@ -36,14 +36,29 @@ export class StatisticsService {
           include: { profile: true },
         },
       },
-      orderBy: [
-        { points: 'desc' },
-        { goalsFor: 'desc' },
-        { goalsAgainst: 'asc' },
-      ],
+      orderBy: [{ points: 'desc' }, { goalsFor: 'desc' }, { goalsAgainst: 'asc' }],
     });
 
-    const standings = statistics.map((stat, index) => {
+    const sortedStatistics = [...statistics].sort((a, b) => {
+      if (b.points !== a.points) {
+        return b.points - a.points;
+      }
+
+      const goalDifferenceA = a.goalsFor - a.goalsAgainst;
+      const goalDifferenceB = b.goalsFor - b.goalsAgainst;
+      if (goalDifferenceB !== goalDifferenceA) {
+        return goalDifferenceB - goalDifferenceA;
+      }
+
+      if (b.goalsFor !== a.goalsFor) {
+        return b.goalsFor - a.goalsFor;
+      }
+
+      return a.user.profile?.displayName
+        ?.localeCompare(b.user.profile?.displayName ?? 'Unknown') ?? 0;
+    });
+
+    const standings = sortedStatistics.map((stat, index) => {
       const goalDifference = stat.goalsFor - stat.goalsAgainst;
       return {
         position: index + 1,
@@ -61,7 +76,7 @@ export class StatisticsService {
         goalDifference,
         points: stat.points,
         isPromotionZone: index < 3,
-        isRelegationZone: index >= statistics.length - 3,
+        isRelegationZone: index >= sortedStatistics.length - 3,
       };
     });
 
@@ -157,7 +172,7 @@ export class StatisticsService {
     return combined.slice(0, limit);
   }
 
-  async getHeadToHead(userId: string, opponentId: string) {
+  private async buildHeadToHead(userId: string, opponentId: string) {
     const [leagueMatches, clMatches] = await Promise.all([
       this.prisma.matchHistory.findMany({
         where: { userId, opponentId },
@@ -207,6 +222,14 @@ export class StatisticsService {
       losses: matches.filter((m) => m.result === 'loss').length,
       matches,
     };
+  }
+
+  async getHeadToHead(userId: string, opponentId: string) {
+    return this.buildHeadToHead(userId, opponentId);
+  }
+
+  async getPublicHeadToHead(player1Id: string, player2Id: string) {
+    return this.buildHeadToHead(player1Id, player2Id);
   }
 
   async getSeasonStatistics(seasonId: string) {

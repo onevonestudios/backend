@@ -9,6 +9,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
 import { UserRole } from '@prisma/client';
 import { response } from '../common/utils/response.util';
 
@@ -59,6 +60,7 @@ export class StatisticsController {
   }
 
   @Get('leagues/:leagueId/standings')
+  @Public()
   @ApiOperation({ summary: 'Get league standings' })
   @ApiResponse({ status: 200, description: 'Standings retrieved successfully' })
   async getLeagueStandings(
@@ -139,6 +141,17 @@ export class StatisticsController {
   @ApiResponse({ status: 200, description: 'Head-to-head record retrieved successfully' })
   async getHeadToHead(@CurrentUser() user: any, @Param('opponentId') opponentId: string) {
     return this.statisticsService.getHeadToHead(user.id, opponentId);
+  }
+
+  @Get('head-to-head/public/:player1Id/:player2Id')
+  @Public()
+  @ApiOperation({ summary: 'Get public head-to-head record between two players' })
+  @ApiResponse({ status: 200, description: 'Public head-to-head record retrieved successfully' })
+  async getPublicHeadToHead(
+    @Param('player1Id') player1Id: string,
+    @Param('player2Id') player2Id: string,
+  ) {
+    return this.statisticsService.getPublicHeadToHead(player1Id, player2Id);
   }
 
   @Get('seasons/:seasonId')

@@ -40,6 +40,32 @@ export async function seedCoreForLeaguesAndSeasons(prisma: PrismaService) {
     create: { code: 'FC25', name: 'FC 25', isActive: true, order: 1 },
     update: { isActive: true, name: 'FC 25' },
   });
+  await prisma.gameVersion.upsert({
+    where: { code: 'FC26' },
+    create: { code: 'FC26', name: 'FC 26', isActive: true, order: 2 },
+    update: { isActive: true, name: 'FC 26' },
+  });
+
+  await prisma.rankThreshold.upsert({
+    where: { tier: SkillTier.BEGINNER },
+    create: { tier: SkillTier.BEGINNER, minPoints: 0, maxPoints: 200 },
+    update: { minPoints: 0, maxPoints: 200 },
+  });
+  await prisma.rankThreshold.upsert({
+    where: { tier: SkillTier.INTERMEDIATE },
+    create: { tier: SkillTier.INTERMEDIATE, minPoints: 201, maxPoints: 500 },
+    update: { minPoints: 201, maxPoints: 500 },
+  });
+  await prisma.rankThreshold.upsert({
+    where: { tier: SkillTier.ADVANCED },
+    create: { tier: SkillTier.ADVANCED, minPoints: 501, maxPoints: 1500 },
+    update: { minPoints: 501, maxPoints: 1500 },
+  });
+  await prisma.rankThreshold.upsert({
+    where: { tier: SkillTier.ELITE },
+    create: { tier: SkillTier.ELITE, minPoints: 1501, maxPoints: null },
+    update: { minPoints: 1501, maxPoints: null },
+  });
 
   // Division required by season creation.
   await prisma.division.upsert({
