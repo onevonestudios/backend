@@ -26,6 +26,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
 import { UserRole } from '@prisma/client';
 import { RolePermissions } from '../common/permissions/role-permissions';
 import { response } from '../common/utils/response.util';
@@ -180,6 +181,17 @@ export class UsersController {
   ): Promise<ApiResponseInterface<any>> {
     const result = await this.usersService.updateUser(admin.id, admin.role, id, dto);
     return response(result, 'User updated successfully');
+  }
+
+  @Public()
+  @Get(':id/public')
+  @ApiOperation({ summary: 'Get public user profile by ID' })
+  @ApiResponse({ status: 200, description: 'Public user profile retrieved successfully' })
+  async getPublicUserById(
+    @Param('id') id: string,
+  ): Promise<ApiResponseInterface<unknown>> {
+    const result = await this.usersService.getPublicProfile(id);
+    return response(result, 'Public user profile retrieved successfully');
   }
 
   @Get(':id')

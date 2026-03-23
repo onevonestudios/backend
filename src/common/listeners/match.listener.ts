@@ -4,6 +4,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { EmailService } from '../email/email.service';
 import { MatchResultSubmittedEvent, MatchResultConfirmedEvent } from '../events';
 import { RankingService } from '../../ranking/ranking.service';
+import { AchievementsService } from '../../achievements/achievements.service';
 
 @Injectable()
 export class MatchListener {
@@ -13,6 +14,7 @@ export class MatchListener {
     private readonly prisma: PrismaService,
     private readonly emailService: EmailService,
     private readonly rankingService: RankingService,
+    private readonly achievementsService: AchievementsService,
   ) {}
 
   @OnEvent('match.result.submitted')
@@ -139,6 +141,11 @@ export class MatchListener {
       await this.rankingService.recalculateUsersFromCompetition([
         event.player1Id,
         event.player2Id,
+      ]);
+
+      await Promise.all([
+        this.achievementsService.evaluate(event.player1Id),
+        this.achievementsService.evaluate(event.player2Id),
       ]);
 
       this.logger.log(`Statistics updated for match ${event.matchId}`);

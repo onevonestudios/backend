@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { FollowsService } from '../follows/follows.service';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { AnnouncementScope, AuditAction, NotificationType, RegistrationStatus } from '@prisma/client';
@@ -12,6 +13,7 @@ export class AnnouncementsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly followsService: FollowsService,
   ) {}
 
   async create(dto: CreateAnnouncementDto, createdById: string) {
@@ -64,10 +66,15 @@ export class AnnouncementsService {
       });
 
       if (league) {
+        const followerIds = await this.followsService.getFollowerIdsForLeague(dto.leagueId);
+        const recipientIds = Array.from(
+          new Set([...registrations.map((reg) => reg.userId), ...followerIds]),
+        );
+
         await Promise.all(
-          registrations.map((reg) =>
+          recipientIds.map((userId) =>
             this.notifications.create({
-              userId: reg.userId,
+              userId,
               type: NotificationType.ANNOUNCEMENT,
               title: `New Announcement: ${league.name}`,
               body: dto.title,

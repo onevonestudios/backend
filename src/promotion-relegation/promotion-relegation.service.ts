@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import { LeagueStatus, MatchStatus, PromotionType, ResultStatus, SeasonStatus, SkillTier, TierType } from '@prisma/client';
 import { PromotionRelegationProcessedEvent } from '../common/events';
+import { AchievementsService } from '../achievements/achievements.service';
 
 const TIER_TYPE_ORDER: TierType[] = ['ACADEMY', 'REGIONAL', 'CONFERENCE', 'PREMIER'];
 const SKILL_TIER_ORDER: SkillTier[] = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ELITE'];
@@ -48,6 +49,7 @@ export class PromotionRelegationService {
   constructor(
     private prisma: PrismaService,
     private eventEmitter: EventEmitter2,
+    private readonly achievementsService: AchievementsService,
   ) {}
 
   private async getNextSeasonId(currentSeasonId: string | null): Promise<string | null> {
@@ -289,6 +291,8 @@ export class PromotionRelegationService {
         ),
       );
     }
+
+    await this.achievementsService.evaluate(userId);
   }
 
   private async processRelegation(userId: string, currentLeagueId: string, seasonId: string) {
