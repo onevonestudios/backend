@@ -22,6 +22,9 @@ import { DivisionModule } from './division/division.module';
 import { ChampionsLeagueModule } from './champions-league/champions-league.module';
 import { SupportModule } from './support/support.module';
 import { RankingModule } from './ranking/ranking.module';
+import { FollowsModule } from './follows/follows.module';
+import { FeedModule } from './feed/feed.module';
+import { AchievementsModule } from './achievements/achievements.module';
 import { FileUploadModule } from './common/file-upload/file-upload.module';
 import { EmailModule } from './common/email/email.module';
 import { ListenersModule } from './common/listeners/listeners.module';
@@ -52,6 +55,9 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     ChampionsLeagueModule,
     SupportModule,
     RankingModule,
+    FollowsModule,
+    FeedModule,
+    AchievementsModule,
     FileUploadModule,
     EmailModule,
   ],

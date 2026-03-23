@@ -101,7 +101,16 @@ export class StatisticsController {
     return this.statisticsService.getCareerTotals(user.id);
   }
 
+  @Get('players/:userId/combined')
+  @Public()
+  @ApiOperation({ summary: 'Get public combined player statistics (league + Champions League)' })
+  @ApiResponse({ status: 200, description: 'Combined stats retrieved successfully' })
+  async getPlayerCombinedStatistics(@Param('userId') userId: string) {
+    return this.statisticsService.getMyCombinedStatistics(userId);
+  }
+
   @Get('players/:userId')
+  @Public()
   @ApiOperation({ summary: 'Get player statistics by user ID' })
   @ApiResponse({ status: 200, description: 'Statistics retrieved successfully' })
   async getPlayerStatistics(
@@ -125,6 +134,7 @@ export class StatisticsController {
   }
 
   @Get('players/:userId/history')
+  @Public()
   @ApiOperation({ summary: 'Get player match history' })
   @ApiResponse({ status: 200, description: 'Match history retrieved successfully' })
   async getPlayerMatchHistory(

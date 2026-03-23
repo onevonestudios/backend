@@ -227,6 +227,10 @@ model User {
   announcementsCreated   Announcement[]           @relation("AnnouncementCreator")
   announcementDismissals AnnouncementDismissal[]
   notifications         Notification[]
+  followedPlayers       UserFollowPlayer[]       @relation("UserFollowPlayerFollower")
+  followerPlayers       UserFollowPlayer[]       @relation("UserFollowPlayerFollowed")
+  followedLeagues       UserFollowLeague[]
+  achievements          UserAchievement[]
   auditLogs             AuditLog[]
   championsLeagueParticipations ChampionsLeagueParticipant[]
   championsLeagueMatchesAsPlayer1 ChampionsLeagueMatch[] @relation("CLMatchPlayer1")
@@ -466,6 +470,7 @@ model League {
   promotionHistoryFrom  PromotionHistory[]   @relation("FromLeague")
   promotionHistoryTo    PromotionHistory[]   @relation("ToLeague")
   announcements        Announcement[]
+  followers            UserFollowLeague[]
 
   @@index([divisionId])
   @@index([seasonTierId])
@@ -978,6 +983,60 @@ model AnnouncementDismissal {
   @@map("announcement_dismissals")
 }
 
+enum AchievementCode {
+  WIN_STREAK_5
+  GOALS_50
+  PROMOTION_ACHIEVED
+  CLEAN_SHEETS_10
+}
+
+model UserFollowPlayer {
+  id             String   @id @default(cuid())
+  followerUserId String
+  followedUserId String
+  createdAt      DateTime @default(now())
+
+  follower User @relation("UserFollowPlayerFollower", fields: [followerUserId], references: [id], onDelete: Cascade)
+  followed User @relation("UserFollowPlayerFollowed", fields: [followedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([followerUserId, followedUserId])
+  @@index([followerUserId])
+  @@index([followedUserId])
+  @@map("user_follow_players")
+}
+
+model UserFollowLeague {
+  id             String   @id @default(cuid())
+  followerUserId String
+  leagueId       String
+  createdAt      DateTime @default(now())
+
+  follower User   @relation(fields: [followerUserId], references: [id], onDelete: Cascade)
+  league   League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+
+  @@unique([followerUserId, leagueId])
+  @@index([followerUserId])
+  @@index([leagueId])
+  @@map("user_follow_leagues")
+}
+
+model UserAchievement {
+  id         String          @id @default(cuid())
+  userId     String
+  code       AchievementCode
+  unlockedAt DateTime        @default(now())
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, code])
+  @@index([userId])
+  @@index([code])
+  @@index([unlockedAt])
+  @@map("user_achievements")
+}
+
 // Track match reminder emails sent to avoid duplicates
 enum MatchReminderType {
   TWENTY_FOUR_HOUR
@@ -1017,6 +1076,9 @@ model ChampionsLeagueReminderSent {
 enum NotificationType {
   MATCH_RESULT_CONFIRMED
   MATCH_RESULT_SUBMITTED
+  FOLLOWED_PLAYER_MATCH
+  FOLLOWED_PLAYER_RESULT
+  ACHIEVEMENT_UNLOCKED
   DISPUTE_RESOLVED
   DISPUTE_FILED
   LEAGUE_STARTING

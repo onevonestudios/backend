@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { PrismaService } from '../database/prisma.service';
 import { ResultStatus, MatchStatus } from '@prisma/client';
 import { RegistrationStatus } from '@prisma/client';
+import { AchievementsService } from '../achievements/achievements.service';
 
 const FINAL_RESULT_STATUSES: ResultStatus[] = [
   ResultStatus.CONFIRMED,
@@ -12,7 +13,10 @@ const FINAL_RESULT_STATUSES: ResultStatus[] = [
 export class StatisticsRecalculationService {
   private readonly logger = new Logger(StatisticsRecalculationService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly achievementsService: AchievementsService,
+  ) {}
 
   /**
    * Recalculate statistics. Accepts either:
@@ -236,6 +240,12 @@ export class StatisticsRecalculationService {
     }
 
     this.logger.log(`Successfully recalculated statistics for ${statsArray.length} players in season ${seasonId}`);
+
+    await Promise.all(
+      Array.from(allPlayerIdsInSeason).map((userId) =>
+        this.achievementsService.evaluate(userId),
+      ),
+    );
   }
 
   /**

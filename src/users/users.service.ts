@@ -366,6 +366,55 @@ export class UsersService {
     return omitSensitiveUserFields(user as unknown as Record<string, unknown>);
   }
 
+  async getPublicProfile(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        profile: true,
+        gamingPlatformLinks: {
+          select: {
+            platform: true,
+            gameVersion: true,
+            verified: true,
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const [followersCount, followingPlayersCount, followingLeaguesCount, achievementsCount] =
+      await Promise.all([
+        this.prisma.userFollowPlayer.count({
+          where: { followedUserId: userId },
+        }),
+        this.prisma.userFollowPlayer.count({
+          where: { followerUserId: userId },
+        }),
+        this.prisma.userFollowLeague.count({
+          where: { followerUserId: userId },
+        }),
+        this.prisma.userAchievement.count({
+          where: { userId },
+        }),
+      ]);
+
+    return {
+      id: user.id,
+      profile: user.profile,
+      skillTier: user.skillTier,
+      rankPoints: user.rankPointsTotal,
+      rankPointsCompetitive: user.rankPointsCompetitive,
+      gamingPlatformLinks: user.gamingPlatformLinks,
+      followersCount,
+      followingPlayersCount,
+      followingLeaguesCount,
+      achievementsCount,
+    };
+  }
+
   async getAllUsers(
     page: number = 1,
     limit: number = 20,

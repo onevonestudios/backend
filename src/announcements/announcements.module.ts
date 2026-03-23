@@ -4,9 +4,10 @@ import { AnnouncementsController } from './announcements.controller';
 import { DatabaseModule } from '../database/database.module';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { FollowsModule } from '../follows/follows.module';
 
 @Module({
-  imports: [DatabaseModule, AuditModule, NotificationsModule],
+  imports: [DatabaseModule, AuditModule, NotificationsModule, FollowsModule],
   controllers: [AnnouncementsController],
   providers: [AnnouncementsService],
   exports: [AnnouncementsService],
