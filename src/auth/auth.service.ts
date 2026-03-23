@@ -23,6 +23,7 @@ import {
   PasswordResetRequestedEvent,
 } from '../common/events';
 import { hashOtp, verifyOtp } from '../common/utils/otp.util';
+import { emailWhereInsensitive, normalizeAuthEmail } from './auth-email.util';
 
 @Injectable()
 export class AuthService {
@@ -42,10 +43,11 @@ export class AuthService {
    */
   async register(registerDto: RegisterDto): Promise<{ user: { id: string; email: string | null; displayName: string | null; emailVerified: boolean } }> {
     const { email, password, displayName } = registerDto;
+    const normalizedEmail = normalizeAuthEmail(email);
 
     // Check if user already exists
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email },
+    const existingUser = await this.prisma.user.findFirst({
+      where: { email: emailWhereInsensitive(email) },
     });
 
     if (existingUser) {
@@ -72,7 +74,7 @@ export class AuthService {
     // Create user and profile
     const user = await this.prisma.user.create({
       data: {
-        email,
+        email: normalizedEmail,
         password: passwordHash,
         profile: {
           create: {
@@ -123,8 +125,8 @@ export class AuthService {
   async login(loginDto: LoginDto): Promise<{ accessToken: string; refreshToken: string; user: any }> {
     const { email, password } = loginDto;
 
-    const user = await this.prisma.user.findUnique({
-      where: { email },
+    const user = await this.prisma.user.findFirst({
+      where: { email: emailWhereInsensitive(email) },
       include: { profile: true },
     });
 
@@ -180,19 +182,18 @@ export class AuthService {
   async verifyEmail(verifyEmailDto: VerifyEmailDto): Promise<null> {
     const { email, otp } = verifyEmailDto;
 
-    const user = await this.prisma.user.findUnique({
-      where: { email },
+    const user = await this.prisma.user.findFirst({
+      where: { email: emailWhereInsensitive(email) },
     });
 
     if (!user) {
       throw new BadRequestException('Invalid email address');
     }
 
-    // Find valid, unused OTP records for this user and email (code is hashed, so we verify separately)
+    // Find valid, unused OTP records for this user (code is hashed, so we verify separately)
     const otpRecords = await this.prisma.otp.findMany({
       where: {
         userId: user.id,
-        email: email,
         type: 'EMAIL_VERIFICATION',
         used: false,
         expiresAt: {
@@ -238,8 +239,8 @@ export class AuthService {
    * @throws {BadRequestException} If email is invalid or user already verified
    */
   async resendVerificationOtp(email: string): Promise<null> {
-    const user = await this.prisma.user.findUnique({
-      where: { email },
+    const user = await this.prisma.user.findFirst({
+      where: { email: emailWhereInsensitive(email) },
     });
 
     if (!user) {
@@ -326,8 +327,8 @@ export class AuthService {
   async forgotPassword(forgotPasswordDto: ForgotPasswordDto): Promise<null> {
     const { email } = forgotPasswordDto;
 
-    const user = await this.prisma.user.findUnique({
-      where: { email },
+    const user = await this.prisma.user.findFirst({
+      where: { email: emailWhereInsensitive(email) },
     });
 
     if (!user) {
@@ -347,9 +348,10 @@ export class AuthService {
     });
 
     // Emit password reset requested event
+    const canonicalEmail = user.email ?? normalizeAuthEmail(email);
     this.eventEmitter.emit(
       'password.reset.requested',
-      new PasswordResetRequestedEvent(user.id, email, passwordResetToken),
+      new PasswordResetRequestedEvent(user.id, canonicalEmail, passwordResetToken),
     );
 
     // Password reset email sent - no data to return
