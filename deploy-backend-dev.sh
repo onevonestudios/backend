@@ -38,5 +38,10 @@ docker compose build backend-dev
 docker compose up -d backend-dev
 
 echo ""
+echo ">>> Running deploy-dev DB seed (admin, divisions, plus-alias users)..."
+# Uses DATABASE_URL inside the container (e.g. db:5432). Requires prisma/ copied in image.
+docker compose exec -T backend-dev bun run prisma:seed:deploy-dev
+
+echo ""
 echo ">>> Backend-dev deploy complete."
 docker compose ps backend-dev

@@ -26,6 +26,7 @@
     "prisma:seed": "ts-node prisma/seed.ts",
     "prisma:seed:admin": "ts-node prisma/seed-admin.ts",
     "prisma:seed:plus-alias": "ts-node prisma/seed-plus-alias-users.ts",
+    "prisma:seed:deploy-dev": "ts-node prisma/seed-deploy-dev.ts",
     "prisma:seed:full": "ts-node prisma/seed-full.ts",
     "prisma:seed:active-regs": "ts-node prisma/seed-active-season-regs.ts",
     "db:reset": "prisma migrate reset --force --schema=prisma/schema.prisma",
