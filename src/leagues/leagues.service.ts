@@ -759,7 +759,7 @@ export class LeaguesService {
         const leagueTiers = league.seasonTierId ? [league.seasonTier!.tier] : league.tiers;
         if (!userSkillTier || !leagueTiers.includes(userSkillTier)) {
           throw new BadRequestException(
-            `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join the league. Consider joining a lower league for better gaming experience.`,
+            `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join this league. Consider joining a league that matches your skill tier.`,
           );
         }
         const seasonIdForEligibility = league.seasonId ?? league.seasonTier?.season?.id;
@@ -934,7 +934,7 @@ export class LeaguesService {
     const leagueTiers = league.seasonTierId ? [league.seasonTier!.tier] : league.tiers;
     if (!userSkillTier || !leagueTiers.includes(userSkillTier)) {
       throw new BadRequestException(
-        `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join the league. Consider joining a lower league for better gaming experience.`,
+        `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join this league. Consider joining a league that matches your skill tier.`,
       );
     }
 
