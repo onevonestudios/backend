@@ -91,6 +91,17 @@ function createFileUploadMock(fileUploadState: FileUploadMockState): Partial<Fil
       });
       return '/uploads/test-uploaded.jpg';
     },
+    async uploadAvatar(file: Express.Multer.File) {
+      fileUploadState.uploaded.push({
+        filename: file?.originalname,
+        mimeType: file?.mimetype,
+        size: file?.size,
+      });
+      return 'https://cdn.example.test/dev/avatars/2025-01-01/test-avatar.jpg';
+    },
+    isHostedInOurStorage(url: string) {
+      return url.startsWith('https://cdn.example.test/');
+    },
     async deleteFile() {
       return;
     },

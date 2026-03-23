@@ -17,6 +17,9 @@ import { SeasonPeriodStatus, UserRole } from '@prisma/client';
 import { AuditAction } from '@prisma/client';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcrypt';
+import { FileUploadService } from '../common/file-upload/file-upload.service';
+import { ConfigService } from '../config/config.service';
+import { PLATFORM_AVATAR_PRESETS } from './data/platform-avatar-presets';
 
 /** User fields that must never be returned by any API (auth tokens, password hash, etc.) */
 const SENSITIVE_USER_KEYS = [
@@ -45,6 +48,8 @@ export class UsersService {
     private gameVersionService: GameVersionService,
     private twitchOAuthService: TwitchOAuthService,
     private rankingService: RankingService,
+    private fileUploadService: FileUploadService,
+    private configService: ConfigService,
   ) {}
 
   async getProfile(userId: string) {
@@ -145,6 +150,89 @@ export class UsersService {
     return this.getProfile(userId);
   }
 
+  listAvatarPresets() {
+    const base = this.configService.app.frontendUrl.replace(/\/$/, '');
+    return PLATFORM_AVATAR_PRESETS.map((p) => ({
+      id: p.id,
+      url: `${base}${p.path}`,
+      label: p.label,
+      category: p.category,
+    }));
+  }
+
+  async uploadProfileAvatar(userId: string, file?: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException('No file provided');
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { profile: true },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    const previous = user.profile?.avatarUrl ?? null;
+    const url = await this.fileUploadService.uploadAvatar(file);
+    if (previous && this.fileUploadService.isHostedInOurStorage(previous)) {
+      await this.fileUploadService.deleteFile(previous);
+    }
+    if (user.profile) {
+      await this.prisma.profile.update({
+        where: { id: user.profile.id },
+        data: { avatarUrl: url },
+      });
+    } else {
+      await this.prisma.profile.create({
+        data: {
+          userId,
+          displayName: user.email?.split('@')[0] || 'User',
+          avatarUrl: url,
+        },
+      });
+    }
+    return this.getProfile(userId);
+  }
+
+  private resolvePlatformAvatarId(id: string): string | null {
+    const def = PLATFORM_AVATAR_PRESETS.find((p) => p.id === id);
+    if (!def) return null;
+    const base = this.configService.app.frontendUrl.replace(/\/$/, '');
+    return `${base}${def.path}`;
+  }
+
+  private normalizeComparableUrl(url: string): string {
+    try {
+      const u = new URL(url.trim());
+      u.hash = '';
+      let path = u.pathname.replace(/\/$/, '') || '';
+      return `${u.origin}${path}`;
+    } catch {
+      return url.trim().replace(/\/$/, '');
+    }
+  }
+
+  private allowedPresetUrls(): Set<string> {
+    const base = this.configService.app.frontendUrl.replace(/\/$/, '');
+    return new Set(
+      PLATFORM_AVATAR_PRESETS.map((p) => this.normalizeComparableUrl(`${base}${p.path}`)),
+    );
+  }
+
+  private isUserProvidedAvatarUrlAllowed(url: string): boolean {
+    const n = this.normalizeComparableUrl(url);
+    const aws = this.configService.aws;
+    const r2 = this.configService.cloudflareR2;
+    if (aws.s3PublicBaseUrl) {
+      const prefix = this.normalizeComparableUrl(aws.s3PublicBaseUrl);
+      if (n.startsWith(prefix)) return true;
+    }
+    if (r2.publicBaseUrl) {
+      const prefix = this.normalizeComparableUrl(r2.publicBaseUrl);
+      if (n.startsWith(prefix)) return true;
+    }
+    return this.allowedPresetUrls().has(n);
+  }
+
   async updateProfile(userId: string, updateProfileDto: UpdateProfileDto) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -182,7 +270,21 @@ export class UsersService {
 
     if (updateProfileDto.displayName !== undefined) profileFields.displayName = updateProfileDto.displayName;
     if (updateProfileDto.bio !== undefined) profileFields.bio = updateProfileDto.bio;
-    if (updateProfileDto.avatarUrl !== undefined) profileFields.avatarUrl = updateProfileDto.avatarUrl;
+    if (updateProfileDto.platformAvatarId !== undefined) {
+      const presetUrl = this.resolvePlatformAvatarId(updateProfileDto.platformAvatarId);
+      if (!presetUrl) {
+        throw new BadRequestException('Unknown platform avatar id');
+      }
+      profileFields.avatarUrl = presetUrl;
+    } else if (updateProfileDto.avatarUrl !== undefined) {
+      if (updateProfileDto.avatarUrl === null) {
+        profileFields.avatarUrl = null;
+      } else if (!this.isUserProvidedAvatarUrlAllowed(updateProfileDto.avatarUrl)) {
+        throw new BadRequestException('Avatar URL is not allowed');
+      } else {
+        profileFields.avatarUrl = updateProfileDto.avatarUrl;
+      }
+    }
     if (updateProfileDto.timezone !== undefined) profileFields.timezone = updateProfileDto.timezone;
     if (updateProfileDto.preferredGameVersion !== undefined) {
       const val = updateProfileDto.preferredGameVersion;

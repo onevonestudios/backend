@@ -8,8 +8,11 @@ import {
   Param,
   Query,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { UsersService } from './users.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -52,6 +55,18 @@ export class UsersController {
     return response({ ...result, permissions }, 'Profile retrieved successfully');
   }
 
+  /** Static path avoids `GET :id` matching `avatar-presets` as a user id. */
+  @Public()
+  @Get('presets/avatars')
+  @ApiOperation({ summary: 'List platform preset avatars' })
+  @ApiResponse({ status: 200, description: 'Presets retrieved successfully' })
+  async getAvatarPresets(): Promise<
+    ApiResponseInterface<Array<{ id: string; url: string; label: string; category: string }>>
+  > {
+    const result = this.usersService.listAvatarPresets();
+    return response(result, 'Avatar presets retrieved successfully');
+  }
+
   @Put('me/profile')
   @ApiOperation({ summary: 'Update current user profile' })
   @ApiResponse({ status: 200, description: 'Profile updated successfully' })
@@ -61,6 +76,27 @@ export class UsersController {
   ): Promise<ApiResponseInterface<any>> {
     const result = await this.usersService.updateProfile(user.id, updateProfileDto);
     return response(result, 'Profile updated successfully');
+  }
+
+  @Post('me/avatar')
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiOperation({ summary: 'Upload profile avatar image' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiResponse({ status: 200, description: 'Avatar updated successfully' })
+  async uploadMyAvatar(
+    @CurrentUser() user: any,
+    @UploadedFile() file: Express.Multer.File,
+  ): Promise<ApiResponseInterface<any>> {
+    const result = await this.usersService.uploadProfileAvatar(user.id, file);
+    return response(result, 'Avatar updated successfully');
   }
 
   @Post('me/platforms')

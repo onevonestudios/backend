@@ -18,7 +18,10 @@ export const updateProfileSchema = z.object({
   gender: z.enum(['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY']).optional(),
   bio: z.string().max(500).optional(),
   displayName: z.string().min(2).max(50).optional(),
-  avatarUrl: z.string().url().optional(),
+  /** Only allowlisted URLs (our CDN or platform presets). Use `null` to clear. */
+  avatarUrl: z.union([z.string().url(), z.null()]).optional(),
+  /** Sets avatar to a known preset; takes precedence over `avatarUrl` when both are sent. */
+  platformAvatarId: z.string().min(1).max(64).optional(),
   preferredGameVersion: z.string().nullable().optional(),
   timezone: z.string().min(1).refine(isValidTimezone, 'Invalid timezone').optional(),
 }).strict();

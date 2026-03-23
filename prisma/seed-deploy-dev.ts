@@ -8,17 +8,19 @@ dotenv.config();
 
 const prisma = new PrismaClient();
 
-async function main() {
-  await seedAdmin(prisma);
-  await seedDivisions(prisma);
-  await seedPlusAliasUsers(prisma);
-}
-
-main()
-  .catch((e) => {
+void (async () => {
+  console.log('[seed-deploy-dev] starting...');
+  let exitCode = 0;
+  try {
+    await seedAdmin(prisma);
+    await seedDivisions(prisma);
+    await seedPlusAliasUsers(prisma);
+    console.log('[seed-deploy-dev] finished OK');
+  } catch (e) {
     console.error('❌ Deploy-dev seed failed:', e);
-    process.exit(1);
-  })
-  .finally(async () => {
+    exitCode = 1;
+  } finally {
     await prisma.$disconnect();
-  });
+  }
+  process.exit(exitCode);
+})();

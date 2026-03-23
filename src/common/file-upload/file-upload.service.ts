@@ -54,6 +54,23 @@ export class FileUploadService {
     return `/${key}`;
   }
 
+  /** True if URL is under our configured S3 or R2 public base (user uploads). */
+  isHostedInOurStorage(url: string): boolean {
+    if (!url?.startsWith('http')) return false;
+    const aws = this.configService.aws;
+    const r2 = this.configService.cloudflareR2;
+    const u = url.replace(/\/$/, '');
+    if (aws.s3PublicBaseUrl) {
+      const base = aws.s3PublicBaseUrl.replace(/\/$/, '');
+      if (u.startsWith(base)) return true;
+    }
+    if (r2.publicBaseUrl) {
+      const base = r2.publicBaseUrl.replace(/\/$/, '');
+      if (u.startsWith(base)) return true;
+    }
+    return false;
+  }
+
   async deleteFile(filePath: string): Promise<void> {
     if (!filePath) return;
     const aws = this.configService.aws;
@@ -125,9 +142,60 @@ export class FileUploadService {
       .toBuffer();
   }
 
+  private async processAvatarToBuffer(file: Express.Multer.File): Promise<Buffer> {
+    const size = 512;
+    return sharp(file.buffer)
+      .resize(size, size, { fit: 'cover', position: 'centre' })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+  }
+
   private buildObjectKey(extension = '.jpg'): string {
     const date = new Date().toISOString().slice(0, 10);
     return `${this.s3Prefix}/uploads/${date}/${uuidv4()}${extension}`;
+  }
+
+  private buildAvatarObjectKey(extension = '.jpg'): string {
+    const date = new Date().toISOString().slice(0, 10);
+    return `${this.s3Prefix}/avatars/${date}/${uuidv4()}${extension}`;
+  }
+
+  /** Same storage strategy as {@link uploadImage} (AWS S3), square 512px JPEG under `avatars/`. */
+  async uploadAvatar(file: Express.Multer.File): Promise<string> {
+    this.validateImageFile(file);
+    const aws = this.configService.aws;
+    if (!aws.accessKeyId || !aws.secretAccessKey || !aws.region) {
+      throw new BadRequestException(
+        'S3 not configured: set AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION',
+      );
+    }
+
+    const bucket = this.s3Bucket;
+    const key = this.buildAvatarObjectKey();
+    const body = await this.processAvatarToBuffer(file);
+
+    const client = new S3Client({
+      region: aws.region,
+      credentials: {
+        accessKeyId: aws.accessKeyId,
+        secretAccessKey: aws.secretAccessKey,
+      },
+    });
+
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: body,
+        ContentType: 'image/jpeg',
+      }),
+    );
+
+    if (aws.s3PublicBaseUrl) {
+      const base = aws.s3PublicBaseUrl.replace(/\/$/, '');
+      return `${base}/${key}`;
+    }
+    return `/${key}`;
   }
 
   async uploadToS3(file: Express.Multer.File): Promise<string> {
