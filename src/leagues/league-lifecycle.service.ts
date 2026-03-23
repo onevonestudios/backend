@@ -23,8 +23,9 @@ export class LeagueLifecycleService implements OnModuleInit {
   /**
    * Open registration for DRAFT leagues whose registrationStartDate has arrived.
    */
-  @Cron(CronSchedule.EVERY_20_MINUTES)
+  @Cron(CronSchedule.EVERY_5_MINUTES)
   async openRegistrationByDate() {
+    this.logger.log('Opening registration by date');
     const now = new Date();
 
     const leagues = await this.prisma.league.findMany({
@@ -36,6 +37,10 @@ export class LeagueLifecycleService implements OnModuleInit {
         },
       },
     });
+
+    this.logger.log(
+      `Found ${leagues.length} leagues to open registration by date lte ${now.toISOString()}`,
+    );
 
     for (const league of leagues) {
       try {
@@ -59,6 +64,7 @@ export class LeagueLifecycleService implements OnModuleInit {
    */
   @Cron(CronSchedule.EVERY_20_MINUTES)
   async closeRegistrationByDate() {
+    this.logger.log('Closing registration by date');
     const now = new Date();
 
     const leagues = await this.prisma.league.findMany({
@@ -70,6 +76,10 @@ export class LeagueLifecycleService implements OnModuleInit {
         },
       },
     });
+
+    this.logger.log(
+      `Found ${leagues.length} leagues to close registration by date lte ${now.toISOString()}`,
+    );
 
     for (const league of leagues) {
       try {
