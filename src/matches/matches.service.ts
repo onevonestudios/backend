@@ -1012,7 +1012,7 @@ export class MatchesService {
     }
   }
 
-  private readonly RESCHEDULE_WINDOW_MS = 24 * 60 * 60 * 1000;
+  private readonly RESCHEDULE_WINDOW_MS = 6 * 60 * 60 * 1000;
 
   private isOcrAutoConfirmedResult(result: {
     status: ResultStatus;
@@ -1128,7 +1128,7 @@ export class MatchesService {
     const minRequestTime = new Date(match.scheduledDate.getTime() - this.RESCHEDULE_WINDOW_MS);
     if (now.getTime() >= minRequestTime.getTime()) {
       throw new BadRequestException(
-        'Reschedule requests must be made at least 24 hours before kick-off',
+        'Reschedule requests must be made at least 6 hours before kick-off',
       );
     }
 
