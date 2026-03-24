@@ -151,10 +151,10 @@ export class UsersService {
   }
 
   listAvatarPresets() {
-    const base = this.configService.app.frontendUrl.replace(/\/$/, '');
+    // Same-origin paths so images work regardless of FRONTEND_URL / deployment host mismatches
     return PLATFORM_AVATAR_PRESETS.map((p) => ({
       id: p.id,
-      url: `${base}${p.path}`,
+      url: p.path,
       label: p.label,
       category: p.category,
     }));
@@ -195,9 +195,11 @@ export class UsersService {
 
   private resolvePlatformAvatarId(id: string): string | null {
     const def = PLATFORM_AVATAR_PRESETS.find((p) => p.id === id);
-    if (!def) return null;
-    const base = this.configService.app.frontendUrl.replace(/\/$/, '');
-    return `${base}${def.path}`;
+    if (!def) {
+      return null;
+    }
+    // Store path only (e.g. /avatars/presets/foo.svg) so the browser loads from the current app origin
+    return def.path;
   }
 
   private normalizeComparableUrl(url: string): string {
@@ -219,6 +221,12 @@ export class UsersService {
   }
 
   private isUserProvidedAvatarUrlAllowed(url: string): boolean {
+    const trimmed = url.trim();
+    if (trimmed.startsWith('/avatars/presets/')) {
+      const pathOnly = trimmed.split('?')[0];
+      return PLATFORM_AVATAR_PRESETS.some((p) => p.path === pathOnly);
+    }
+
     const n = this.normalizeComparableUrl(url);
     const aws = this.configService.aws;
     const r2 = this.configService.cloudflareR2;
