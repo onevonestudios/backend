@@ -9,6 +9,10 @@ import { AppModule } from './app.module';
 import { ConfigService } from './config/config.service';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
+if (!process.env.TZ) {
+  process.env.TZ = 'Africa/Lagos';
+}
+
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,

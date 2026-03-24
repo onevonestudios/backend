@@ -153,6 +153,20 @@ export class StatisticsController {
     return this.statisticsService.getHeadToHead(user.id, opponentId);
   }
 
+  @Get('head-to-head/public/:player1Id/:player2Id/full')
+  @Public()
+  @ApiOperation({
+    summary:
+      'Public head-to-head overview (per-player summaries, mutual meetings, recent vs others)',
+  })
+  @ApiResponse({ status: 200, description: 'Public head-to-head overview retrieved successfully' })
+  async getPublicHeadToHeadFull(
+    @Param('player1Id') player1Id: string,
+    @Param('player2Id') player2Id: string,
+  ) {
+    return this.statisticsService.getPublicHeadToHeadFull(player1Id, player2Id);
+  }
+
   @Get('head-to-head/public/:player1Id/:player2Id')
   @Public()
   @ApiOperation({ summary: 'Get public head-to-head record between two players' })

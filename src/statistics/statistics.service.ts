@@ -232,6 +232,215 @@ export class StatisticsService {
     return this.buildHeadToHead(player1Id, player2Id);
   }
 
+  /**
+   * Public H2H overview: per-player summaries (left/right), mutual meetings, and recent matches vs others.
+   * Scores in mutual meetings are always player1Goals–player2Goals (player1 = first route param).
+   */
+  async getPublicHeadToHeadFull(player1Id: string, player2Id: string) {
+    const [user1, user2] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: player1Id },
+        include: { profile: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: player2Id },
+        include: { profile: true },
+      }),
+    ]);
+
+    if (!user1 || !user2) {
+      throw new NotFoundException('One or both players were not found');
+    }
+
+    const displayName = (u: typeof user1) => u.profile?.displayName?.trim() || 'Player';
+
+    const [
+      combined1,
+      combined2,
+      history1Bottom,
+      history2Bottom,
+      history1Form,
+      history2Form,
+      mutualRaw,
+    ] = await Promise.all([
+      this.getMyCombinedStatistics(player1Id),
+      this.getMyCombinedStatistics(player2Id),
+      this.getMatchHistory(player1Id, 15),
+      this.getMatchHistory(player2Id, 15),
+      this.getMatchHistory(player1Id, 100),
+      this.getMatchHistory(player2Id, 100),
+      this.buildMutualMeetingsPublic(player1Id, player2Id),
+    ]);
+
+    return {
+      player1: {
+        id: player1Id,
+        displayName: displayName(user1),
+        summary: {
+          formGuide: this.computeFormGuideFromHistory(history1Form, 5),
+          winRate: combined1.winRate,
+          highestWinMargin: this.computeHighestWinMargin(history1Form),
+          totalGoals: combined1.goalsFor,
+          matchesPlayed: combined1.matchesPlayed,
+          wins: combined1.wins,
+          draws: combined1.draws,
+          losses: combined1.losses,
+        },
+        recentVersusOthers: this.mapHistoryToPublicOpponentRows(history1Bottom, player1Id),
+      },
+      player2: {
+        id: player2Id,
+        displayName: displayName(user2),
+        summary: {
+          formGuide: this.computeFormGuideFromHistory(history2Form, 5),
+          winRate: combined2.winRate,
+          highestWinMargin: this.computeHighestWinMargin(history2Form),
+          totalGoals: combined2.goalsFor,
+          matchesPlayed: combined2.matchesPlayed,
+          wins: combined2.wins,
+          draws: combined2.draws,
+          losses: combined2.losses,
+        },
+        recentVersusOthers: this.mapHistoryToPublicOpponentRows(history2Bottom, player2Id),
+      },
+      mutualMeetings: mutualRaw,
+    };
+  }
+
+  private parseUserPerspectiveScore(score: string): { userGoals: number; oppGoals: number } | null {
+    const parts = score.split('-').map((s) => s.trim());
+    if (parts.length !== 2) return null;
+    const userGoals = Number(parts[0]);
+    const oppGoals = Number(parts[1]);
+    if (Number.isNaN(userGoals) || Number.isNaN(oppGoals)) return null;
+    return { userGoals, oppGoals };
+  }
+
+  private computeFormGuideFromHistory(
+    history: Awaited<ReturnType<StatisticsService['getMatchHistory']>>,
+    count: number,
+  ): Array<'W' | 'D' | 'L'> {
+    const sorted = [...history].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const last = sorted.slice(-count);
+    return last.map((m) => {
+      if (m.result === 'win') return 'W';
+      if (m.result === 'loss') return 'L';
+      return 'D';
+    });
+  }
+
+  private computeHighestWinMargin(history: Awaited<ReturnType<StatisticsService['getMatchHistory']>>): number {
+    let max = 0;
+    for (const m of history) {
+      if (m.result !== 'win') continue;
+      const parsed = this.parseUserPerspectiveScore(m.score);
+      if (!parsed) continue;
+      const margin = parsed.userGoals - parsed.oppGoals;
+      if (margin > max) max = margin;
+    }
+    return max;
+  }
+
+  private mapHistoryToPublicOpponentRows(
+    history: Awaited<ReturnType<StatisticsService['getMatchHistory']>>,
+    selfId: string,
+  ) {
+    return history.map((entry) => {
+      const m = entry.match as
+        | {
+            player1?: { id?: string; profile?: { displayName?: string | null } };
+            player2?: { id?: string; profile?: { displayName?: string | null } };
+            league?: { name?: string } | null;
+          }
+        | undefined;
+      let opponentName = 'Opponent';
+      if (m?.player1 && m?.player2) {
+        const id1 = m.player1.id;
+        const id2 = m.player2.id;
+        if (id1 === entry.opponentId) opponentName = m.player1.profile?.displayName?.trim() || 'Opponent';
+        else if (id2 === entry.opponentId) opponentName = m.player2.profile?.displayName?.trim() || 'Opponent';
+        else {
+          opponentName =
+            id1 === selfId
+              ? m.player2.profile?.displayName?.trim() || 'Opponent'
+              : m.player1.profile?.displayName?.trim() || 'Opponent';
+        }
+      }
+
+      const leagueName = m?.league?.name;
+      const cl = (entry as { championsLeague?: { name?: string } }).championsLeague;
+
+      return {
+        id: entry.id,
+        date: new Date(entry.date).toISOString(),
+        score: entry.score,
+        opponentDisplayName: opponentName,
+        leagueName: leagueName ?? null,
+        championsLeagueName: cl?.name ?? null,
+      };
+    });
+  }
+
+  private async buildMutualMeetingsPublic(player1Id: string, player2Id: string) {
+    const [leagueMatches, clMatches] = await Promise.all([
+      this.prisma.matchHistory.findMany({
+        where: { userId: player1Id, opponentId: player2Id },
+        include: {
+          match: {
+            include: {
+              league: { select: { name: true } },
+            },
+          },
+        },
+        orderBy: { date: 'desc' },
+      }),
+      this.prisma.championsLeagueMatch.findMany({
+        where: {
+          OR: [
+            { player1Id: player1Id, player2Id: player2Id },
+            { player1Id: player2Id, player2Id: player1Id },
+          ],
+          status: ChampionsLeagueMatchStatus.COMPLETED,
+          player1Score: { not: null },
+          player2Score: { not: null },
+        },
+        include: { championsLeague: { select: { name: true } } },
+        orderBy: { updatedAt: 'desc' },
+      }),
+    ]);
+
+    const leagueRows = leagueMatches.map((row) => {
+      const parsed = this.parseUserPerspectiveScore(row.score);
+      const p1Goals = parsed?.userGoals ?? 0;
+      const p2Goals = parsed?.oppGoals ?? 0;
+      return {
+        id: row.id,
+        date: new Date(row.date).toISOString(),
+        player1Goals: p1Goals,
+        player2Goals: p2Goals,
+        leagueName: row.match?.league?.name ?? null,
+        championsLeagueName: null as string | null,
+      };
+    });
+
+    const clRows = clMatches.map((m) => {
+      const p1Goals = m.player1Id === player1Id ? m.player1Score! : m.player2Score!;
+      const p2Goals = m.player1Id === player1Id ? m.player2Score! : m.player1Score!;
+      return {
+        id: `cl-${m.id}`,
+        date: new Date(m.updatedAt).toISOString(),
+        player1Goals: p1Goals,
+        player2Goals: p2Goals,
+        leagueName: null as string | null,
+        championsLeagueName: m.championsLeague.name,
+      };
+    });
+
+    return [...leagueRows, ...clRows].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    );
+  }
+
   async getSeasonStatistics(seasonId: string) {
     const season = await this.prisma.leagueSeason.findUnique({
       where: { id: seasonId },
