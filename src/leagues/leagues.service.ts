@@ -275,6 +275,54 @@ export class LeaguesService {
     };
   }
 
+  /**
+   * Used only by {@link getActiveSeasonScores} (public scores hub). League detail / fixtures pages use
+   * {@link getLeagueById} and keep full results for participants.
+   *
+   * Only expose line scores when the result is final for spectators — opponent confirmed, OCR auto-confirmed
+   * (same rules as submit flow), or admin override. Pending / disputed / unconfirmed stay null (TBC / vs in UI).
+   */
+  private sanitizeResultForPublicScores<
+    T extends {
+      status: ResultStatus;
+      submittedBy: string;
+      confirmedBy: string | null;
+      screenshotUrl: string | null;
+      ocrDetectedScore: string | null;
+      player1Score: number;
+      player2Score: number;
+    } | null,
+  >(result: T): T | null {
+    if (!result) {
+      return null;
+    }
+    if (result.status === ResultStatus.ADMIN_OVERRIDE) {
+      return result;
+    }
+    if (result.status === ResultStatus.DISPUTED || result.status === ResultStatus.PENDING) {
+      return null;
+    }
+    if (result.status !== ResultStatus.CONFIRMED) {
+      return null;
+    }
+    const opponentConfirmed =
+      !!result.confirmedBy &&
+      !!result.submittedBy &&
+      result.confirmedBy !== result.submittedBy;
+    if (opponentConfirmed) {
+      return result;
+    }
+    const ocrAutoConfirmed =
+      !!result.confirmedBy &&
+      result.confirmedBy === result.submittedBy &&
+      !!result.screenshotUrl &&
+      result.ocrDetectedScore === `${result.player1Score}-${result.player2Score}`;
+    if (ocrAutoConfirmed) {
+      return result;
+    }
+    return null;
+  }
+
   async getActiveSeasonScores(date?: string) {
     const activeSeason = await this.prisma.season.findFirst({
       where: { status: 'ACTIVE' },
@@ -413,7 +461,7 @@ export class LeaguesService {
         player2Id: match.player2Id,
         player1: match.player1,
         player2: match.player2,
-        result: match.result,
+        result: this.sanitizeResultForPublicScores(match.result),
       });
 
       if (match.status === MatchStatus.SCHEDULED) {

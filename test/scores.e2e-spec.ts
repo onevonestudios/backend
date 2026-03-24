@@ -244,4 +244,105 @@ describe('Scores (e2e)', () => {
       status: ResultStatus.CONFIRMED,
     });
   });
+
+  it('GET /leagues/scores/season omits scores for completed matches until result is confirmed', async () => {
+    const gameVersion = await appInstance.prisma.gameVersion.findUnique({
+      where: { code: 'FC25' },
+    });
+    const division = await appInstance.prisma.division.findUnique({
+      where: { name: 'Conference' },
+    });
+
+    const activeSeason = await appInstance.prisma.season.create({
+      data: {
+        name: '2026 Q2',
+        year: 2026,
+        quarter: 2,
+        startDate: new Date('2026-04-01T00:00:00.000Z'),
+        endDate: new Date('2026-06-30T23:59:59.999Z'),
+        status: SeasonPeriodStatus.ACTIVE,
+      },
+    });
+
+    const league = await appInstance.prisma.league.create({
+      data: {
+        name: 'Scores Pending League',
+        divisionId: division!.id,
+        seasonId: activeSeason.id,
+        tiers: [SkillTier.ELITE],
+        gameVersion: gameVersion!.code,
+        seasonStartDate: new Date('2026-04-05T00:00:00.000Z'),
+        seasonEndDate: new Date('2026-06-15T23:59:59.999Z'),
+        status: LeagueStatus.IN_PROGRESS,
+        maxPlayers: 20,
+        entryFeeCentsAtCreation: 0,
+        grandPrizeCentsAtCreation: 0,
+        description: 'Pending scores',
+        leagueSeasons: {
+          create: {
+            name: '2026 Q2 Season',
+            startDate: new Date('2026-04-05T00:00:00.000Z'),
+            endDate: new Date('2026-06-15T23:59:59.999Z'),
+            status: SeasonStatus.IN_PROGRESS,
+          },
+        },
+      } as any,
+      include: { leagueSeasons: true },
+    });
+
+    const [player1, player2] = await createUsersWithSkillTier(appInstance.prisma, [
+      {
+        email: `e2e+scores-pending-a-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Pending A',
+        skillTier: SkillTier.ELITE,
+      },
+      {
+        email: `e2e+scores-pending-b-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Pending B',
+        skillTier: SkillTier.ELITE,
+      },
+    ]);
+
+    const selectedDate = '2026-05-01';
+    const leagueSeason = league.leagueSeasons[0];
+
+    const pendingMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player1.id,
+        player2Id: player2.id,
+        scheduledDate: new Date(`${selectedDate}T15:00:00.000Z`),
+        status: MatchStatus.COMPLETED,
+      },
+    });
+
+    const pendingResult = await appInstance.prisma.matchResult.create({
+      data: {
+        matchId: pendingMatch.id,
+        player1Score: 3,
+        player2Score: 0,
+        submittedBy: player1.id,
+        status: ResultStatus.PENDING,
+      },
+    });
+
+    await appInstance.prisma.match.update({
+      where: { id: pendingMatch.id },
+      data: { resultId: pendingResult.id },
+    });
+
+    const res = await request(appInstance.app.getHttpServer())
+      .get('/api/v1/leagues/scores/season')
+      .query({ date: selectedDate })
+      .expect(200);
+
+    const group = res.body.data.groups.find((g: { league: { id: string } }) => g.league.id === league.id);
+    expect(group).toBeTruthy();
+    const matchRow = group.matches.find((m: { id: string }) => m.id === pendingMatch.id);
+    expect(matchRow).toBeTruthy();
+    expect(matchRow.result).toBeNull();
+  });
 });

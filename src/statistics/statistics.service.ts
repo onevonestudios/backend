@@ -1,6 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
-import { ChampionsLeagueMatchStatus } from '@prisma/client';
+import {
+  ChampionsLeagueMatchStatus,
+  MatchStatus,
+  ResultStatus,
+} from '@prisma/client';
 
 @Injectable()
 export class StatisticsService {
@@ -382,7 +386,12 @@ export class StatisticsService {
   }
 
   private async buildMutualMeetingsPublic(player1Id: string, player2Id: string) {
-    const [leagueMatches, clMatches] = await Promise.all([
+    const finalizedLeagueResultStatuses: ResultStatus[] = [
+      ResultStatus.CONFIRMED,
+      ResultStatus.ADMIN_OVERRIDE,
+    ];
+
+    const [leagueMatches, mutualLeagueMatches, clMatches] = await Promise.all([
       this.prisma.matchHistory.findMany({
         where: { userId: player1Id, opponentId: player2Id },
         include: {
@@ -393,6 +402,23 @@ export class StatisticsService {
           },
         },
         orderBy: { date: 'desc' },
+      }),
+      this.prisma.match.findMany({
+        where: {
+          OR: [
+            { player1Id: player1Id, player2Id: player2Id },
+            { player1Id: player2Id, player2Id: player1Id },
+          ],
+          status: MatchStatus.COMPLETED,
+          result: {
+            status: { in: finalizedLeagueResultStatuses },
+          },
+        },
+        include: {
+          result: true,
+          league: { select: { name: true } },
+        },
+        orderBy: { scheduledDate: 'desc' },
       }),
       this.prisma.championsLeagueMatch.findMany({
         where: {
@@ -409,6 +435,8 @@ export class StatisticsService {
       }),
     ]);
 
+    const historyMatchIds = new Set(leagueMatches.map((row) => row.matchId));
+
     const leagueRows = leagueMatches.map((row) => {
       const parsed = this.parseUserPerspectiveScore(row.score);
       const p1Goals = parsed?.userGoals ?? 0;
@@ -419,6 +447,22 @@ export class StatisticsService {
         player1Goals: p1Goals,
         player2Goals: p2Goals,
         leagueName: row.match?.league?.name ?? null,
+        championsLeagueName: null as string | null,
+      };
+    });
+
+    const fromFixturesOnly = mutualLeagueMatches.filter((m) => !historyMatchIds.has(m.id));
+    const supplementRows = fromFixturesOnly.map((m) => {
+      const r = m.result!;
+      const p1IsRouteP1 = m.player1Id === player1Id;
+      const player1Goals = p1IsRouteP1 ? r.player1Score : r.player2Score;
+      const player2Goals = p1IsRouteP1 ? r.player2Score : r.player1Score;
+      return {
+        id: `match-${m.id}`,
+        date: new Date(m.scheduledDate).toISOString(),
+        player1Goals,
+        player2Goals,
+        leagueName: m.league?.name ?? null,
         championsLeagueName: null as string | null,
       };
     });
@@ -436,7 +480,7 @@ export class StatisticsService {
       };
     });
 
-    return [...leagueRows, ...clRows].sort(
+    return [...leagueRows, ...supplementRows, ...clRows].sort(
       (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
     );
   }
