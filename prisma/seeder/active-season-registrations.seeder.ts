@@ -24,6 +24,7 @@ const DEFAULT_TIER_MIN_POINTS: Record<SkillTier, number> = {
   INTERMEDIATE: 201,
   ADVANCED: 501,
   ELITE: 1501,
+  CHAMPIONS: 1501,
 };
 
 function buildDisplayName(index: number): string {

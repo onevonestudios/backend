@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '../config/config.service';
 import { PaymentService } from './payment.service';
+import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
 import { Public } from '../common/decorators/public.decorator';
 import Stripe from 'stripe';
 import type { Request } from 'express';
@@ -16,6 +17,7 @@ export class PaymentWebhookController {
   constructor(
     private config: ConfigService,
     private paymentService: PaymentService,
+    private promotionalCardsService: PromotionalCardsService,
   ) {}
 
   @Public()
@@ -78,6 +80,10 @@ export class PaymentWebhookController {
             currency,
           );
         }
+      } else if (purpose === 'promotional_card_store') {
+        await this.promotionalCardsService.fulfillStoreOrderFromPaymentIntent(paymentIntent.id);
+      } else if (purpose === 'marketplace_listing_purchase') {
+        await this.promotionalCardsService.fulfillMarketplacePurchase(paymentIntent.id);
       }
     }
 

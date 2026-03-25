@@ -9,6 +9,7 @@ const TIER_FLOORS: Record<SkillTier, number> = {
   INTERMEDIATE: 201,
   ADVANCED: 501,
   ELITE: 1501,
+  CHAMPIONS: 1501,
 };
 
 export async function createVerifiedUserAndLogin(

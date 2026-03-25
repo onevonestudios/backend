@@ -15,6 +15,7 @@ const TIER_ORDER: Record<SkillTier, number> = {
   INTERMEDIATE: 1,
   ADVANCED: 2,
   ELITE: 3,
+  CHAMPIONS: 4,
 };
 
 const ORDERED_TIERS: SkillTier[] = [

@@ -7,6 +7,7 @@ describe('ranking helpers', () => {
     INTERMEDIATE: 201,
     ADVANCED: 501,
     ELITE: 1501,
+    CHAMPIONS: 1501,
   };
 
   it('seeds existing users to the configured floor while preserving competitive points', () => {

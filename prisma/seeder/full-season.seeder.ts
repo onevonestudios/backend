@@ -41,6 +41,7 @@ const TIER_PRICING: Record<
   ADVANCED: { entryFeeCents: 6_000, grandPrizeCents: 120_000 },
   INTERMEDIATE: { entryFeeCents: 2_500, grandPrizeCents: 50_000 },
   BEGINNER: { entryFeeCents: 0, grandPrizeCents: 0 },
+  CHAMPIONS: { entryFeeCents: 0, grandPrizeCents: 0 },
 };
 const GAME_VERSIONS = [
   { code: 'FC25', name: 'FC 25', order: 0 },

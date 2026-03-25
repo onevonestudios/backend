@@ -1,0 +1,2 @@
+-- RenameIndex
+ALTER INDEX "promotional_card_instances_userId_sourceLeagueSeasonId_catalogI" RENAME TO "promotional_card_instances_userId_sourceLeagueSeasonId_cata_key";

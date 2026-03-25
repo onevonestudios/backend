@@ -28,6 +28,7 @@ enum SkillTier {
   ADVANCED // Div 3-5
   INTERMEDIATE // Div 6-8
   BEGINNER // Div 9-10
+  CHAMPIONS // Champions League qualifier pass (card catalog only; not a league skill tier)
 }
 
 enum TierType {
@@ -35,6 +36,7 @@ enum TierType {
   CONFERENCE
   REGIONAL
   ACADEMY
+  LEAGUE // Champions League (card catalog only)
 }
 
 enum VerificationStatus {
@@ -148,6 +150,7 @@ enum WalletTransactionType {
   WITHDRAWAL
   REFUND
   ADJUSTMENT
+  MARKETPLACE_SELL_CREDIT
 }
 
 enum PaymentStatus {
@@ -241,6 +244,10 @@ model User {
   supportDonations            SupportDonation[]
   supportConversation         SupportConversation?
   supportMessagesSent         SupportMessage[]       @relation("SupportMessageSender")
+  promotionalCardInstances    PromotionalCardInstance[]
+  promotionalCardStoreOrders  PromotionalCardStoreOrder[]
+  marketplaceListingsAsSeller PromotionalCardMarketplaceListing[] @relation("MarketplaceSeller")
+  marketplaceListingsAsBuyer    PromotionalCardMarketplaceListing[] @relation("MarketplaceBuyer")
 
   @@index([email])
   @@index([emailVerified])
@@ -457,6 +464,7 @@ model League {
   entryFeeCentsAtCreation    Int?         // Snapshot when league created (for earnings/history)
   grandPrizeCentsAtCreation  Int?         // Snapshot when league created (for earnings/history)
   tierType                   TierType?   // PREMIER > CONFERENCE > REGIONAL > ACADEMY; required when seasonTierId set
+  requiresPromotionalCard    Boolean      @default(false)
   createdAt                  DateTime     @default(now())
   updatedAt                  DateTime     @updatedAt
 
@@ -496,6 +504,7 @@ model LeagueSeason {
   matches          Match[]
   playerStatistics PlayerStatistics[]
   promotionHistory PromotionHistory[]
+  promotionalCardsEarned PromotionalCardInstance[] @relation("EarnedFromLeagueSeason")
 
   @@index([leagueId])
   @@index([status])
@@ -509,12 +518,14 @@ model LeagueRegistration {
   status       RegistrationStatus @default(PENDING)
   registeredAt DateTime           @default(now())
   approvedAt   DateTime?
+  promotionalCardInstanceId String? @unique
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
 
   league  League  @relation(fields: [leagueId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   payment Payment?
+  promotionalCard PromotionalCardInstance? @relation("RegistrationPromotionalCard", fields: [promotionalCardInstanceId], references: [id])
 
   @@unique([leagueId, userId])
   @@index([leagueId])
@@ -1097,6 +1108,7 @@ enum NotificationType {
   SKILL_VERIFICATION_APPROVED
   SKILL_VERIFICATION_REJECTED
   MATCH_SCHEDULE_UPDATED
+  PROMOTIONAL_CARD_EARNED
 }
 
 model Notification {
@@ -1116,6 +1128,140 @@ model Notification {
   @@index([readAt])
   @@index([createdAt])
   @@map("notifications")
+}
+
+// Promotional cards (skill tier + division tier) — earned, store, marketplace
+enum PromotionalCardInstanceStatus {
+  OWNED
+  RESERVED
+  LISTED
+  CONSUMED
+  VOIDED
+}
+
+enum PromotionalCardProvenance {
+  EARNED
+  PURCHASED_STORE
+  PURCHASED_MARKETPLACE
+}
+
+enum PromotionalCardListingStatus {
+  ACTIVE
+  SOLD
+  CANCELLED
+}
+
+enum PromotionalCardStoreOrderStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model PromotionalCardCatalog {
+  id        String    @id @default(cuid())
+  skillTier SkillTier
+  tierType  TierType
+  label     String?
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  instances PromotionalCardInstance[]
+  storeSkus PromotionalCardStoreSku[]
+
+  @@unique([skillTier, tierType])
+  @@map("promotional_card_catalog")
+}
+
+model PromotionalCardStoreSku {
+  id         String   @id @default(cuid())
+  catalogId  String
+  priceCents Int
+  currency   String   @default("usd")
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  catalog PromotionalCardCatalog @relation(fields: [catalogId], references: [id], onDelete: Cascade)
+  orders  PromotionalCardStoreOrder[]
+
+  @@index([catalogId])
+  @@map("promotional_card_store_skus")
+}
+
+model PromotionalCardStoreOrder {
+  id                    String                        @id @default(cuid())
+  userId                String
+  skuId                 String
+  amountCents           Int
+  currency              String                        @default("usd")
+  status                PromotionalCardStoreOrderStatus @default(PENDING)
+  stripePaymentIntentId String?                       @unique
+  createdAt             DateTime                      @default(now())
+  updatedAt             DateTime                      @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sku  PromotionalCardStoreSku @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([skuId])
+  @@map("promotional_card_store_orders")
+}
+
+model PromotionalCardInstance {
+  id                   String                        @id @default(cuid())
+  userId               String
+  catalogId            String
+  skillTier            SkillTier
+  tierType             TierType
+  /** Unique public code embedded in QR for authenticity checks (e.g. QURWQU5DRU). */
+  verificationCode     String                        @unique
+  valueCents           Int
+  currency             String                        @default("USD")
+  status               PromotionalCardInstanceStatus @default(OWNED)
+  provenance           PromotionalCardProvenance
+  sourceLeagueSeasonId String?
+  sourceLeagueId       String?
+  seasonIdForValue     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user               User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  catalog            PromotionalCardCatalog @relation(fields: [catalogId], references: [id], onDelete: Restrict)
+  sourceLeagueSeason LeagueSeason? @relation("EarnedFromLeagueSeason", fields: [sourceLeagueSeasonId], references: [id], onDelete: SetNull)
+  consumedByRegistration LeagueRegistration? @relation("RegistrationPromotionalCard")
+  marketplaceListing PromotionalCardMarketplaceListing?
+
+  @@unique([userId, sourceLeagueSeasonId, catalogId])
+  @@index([userId])
+  @@index([status])
+  @@index([catalogId])
+  @@index([sourceLeagueSeasonId])
+  @@map("promotional_card_instances")
+}
+
+model PromotionalCardMarketplaceListing {
+  id                    String                       @id @default(cuid())
+  cardInstanceId        String                       @unique
+  sellerId              String
+  buyerId               String?
+  priceCents            Int
+  currency              String                       @default("usd")
+  status                PromotionalCardListingStatus @default(ACTIVE)
+  stripePaymentIntentId String?                      @unique
+  platformFeeCents      Int                          @default(0)
+  createdAt             DateTime                     @default(now())
+  soldAt                DateTime?
+  cancelledAt           DateTime?
+
+  cardInstance PromotionalCardInstance @relation(fields: [cardInstanceId], references: [id], onDelete: Cascade)
+  seller       User                    @relation("MarketplaceSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+  buyer        User?                   @relation("MarketplaceBuyer", fields: [buyerId], references: [id], onDelete: SetNull)
+
+  @@index([sellerId])
+  @@index([status])
+  @@map("promotional_card_marketplace_listings")
 }
 
 // Admin audit log

@@ -70,6 +70,7 @@ async function main() {
       INTERMEDIATE: thresholdFloorByTier.get(SkillTier.INTERMEDIATE) ?? 0,
       ADVANCED: thresholdFloorByTier.get(SkillTier.ADVANCED) ?? 0,
       ELITE: thresholdFloorByTier.get(SkillTier.ELITE) ?? 0,
+      CHAMPIONS: thresholdFloorByTier.get(SkillTier.ELITE) ?? 0,
     });
 
     await prisma.user.update({

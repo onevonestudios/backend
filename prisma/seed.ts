@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { seedAdmin } from './seeder/admin.seeder';
 import { seedPlusAliasUsers } from './seeder/plus-alias-users.seeder';
 import { seedDivisions } from './seeder/division.seeder';
+import { seedPromotionalCards } from './seeder/promotional-cards.seeder';
 import { seedSeasons } from './seeder/season.seeder';
 import { seedPlayerStatistics } from './seeder/player-statistics.seeder';
 import * as dotenv from 'dotenv';
@@ -15,6 +16,7 @@ async function main() {
   await seedAdmin(prisma);
   await seedPlusAliasUsers(prisma);
   await seedDivisions(prisma);
+  await seedPromotionalCards(prisma);
   // await seedSeasons(prisma);
   // await seedPlayerStatistics(prisma);
 }

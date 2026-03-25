@@ -1,17 +1,22 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  forwardRef,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import {
   PaymentStatus,
+  PromotionalCardListingStatus,
+  PromotionalCardStoreOrderStatus,
   RegistrationStatus,
   WalletTransactionType,
 } from '@prisma/client';
 import { StripeService } from './stripe.service';
 import { WalletService } from './wallet.service';
+import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
 
 @Injectable()
 export class PaymentService {
@@ -19,6 +24,8 @@ export class PaymentService {
     private prisma: PrismaService,
     private stripeService: StripeService,
     private walletService: WalletService,
+    @Inject(forwardRef(() => PromotionalCardsService))
+    private promotionalCardsService: PromotionalCardsService,
   ) {}
 
   async handlePaymentIntentSucceeded(
@@ -50,6 +57,10 @@ export class PaymentService {
         },
       });
     });
+
+    await this.promotionalCardsService.consumeCardAfterSuccessfulPayment(
+      payment.leagueRegistrationId,
+    );
   }
 
   /**
@@ -352,5 +363,118 @@ export class PaymentService {
       total,
       totalAmountCents: totalAmountCents._sum.amountCents ?? 0,
     };
+  }
+
+  async createPaymentIntentForPromotionalCardStoreOrder(
+    orderId: string,
+    userId: string,
+  ): Promise<{ clientSecret: string; paymentIntentId: string }> {
+    if (!this.stripeService.isConfigured()) {
+      throw new Error('Stripe is not configured');
+    }
+
+    const order = await this.prisma.promotionalCardStoreOrder.findUnique({
+      where: { id: orderId },
+      include: { sku: true },
+    });
+    if (!order || order.userId !== userId) {
+      throw new NotFoundException('Order not found');
+    }
+    if (order.status !== PromotionalCardStoreOrderStatus.PENDING) {
+      throw new BadRequestException('Order is not pending payment');
+    }
+    if (order.amountCents < 50) {
+      throw new BadRequestException('Order amount is below Stripe minimum (50 cents)');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, firstName: true, lastName: true, profile: { select: { displayName: true } } },
+    });
+    const customerName =
+      user?.profile?.displayName ||
+      [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
+      null;
+    const customer = user
+      ? { email: user.email ?? null, name: customerName }
+      : undefined;
+
+    const { clientSecret, paymentIntentId } = await this.stripeService.createPaymentIntent(
+      order.amountCents,
+      order.currency ?? 'usd',
+      {
+        userId,
+        purpose: 'promotional_card_store',
+        orderId,
+      },
+      customer,
+    );
+
+    await this.prisma.promotionalCardStoreOrder.update({
+      where: { id: orderId },
+      data: { stripePaymentIntentId: paymentIntentId },
+    });
+
+    return { clientSecret, paymentIntentId };
+  }
+
+  async createPaymentIntentForMarketplaceListing(
+    listingId: string,
+    buyerId: string,
+  ): Promise<{ clientSecret: string; paymentIntentId: string }> {
+    if (!this.stripeService.isConfigured()) {
+      throw new Error('Stripe is not configured');
+    }
+
+    const listing = await this.prisma.promotionalCardMarketplaceListing.findFirst({
+      where: { id: listingId, status: PromotionalCardListingStatus.ACTIVE },
+      include: { seller: true },
+    });
+    if (!listing || listing.sellerId === buyerId) {
+      throw new NotFoundException('Listing not found');
+    }
+    if (listing.priceCents < 50) {
+      throw new BadRequestException('Price is below Stripe minimum (50 cents)');
+    }
+
+    const fee = Math.floor((listing.priceCents * Number(process.env.MARKETPLACE_PLATFORM_FEE_BPS ?? 1000)) / 10000);
+
+    await this.prisma.promotionalCardMarketplaceListing.update({
+      where: { id: listingId },
+      data: {
+        buyerId,
+        platformFeeCents: fee,
+      },
+    });
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: buyerId },
+      select: { email: true, firstName: true, lastName: true, profile: { select: { displayName: true } } },
+    });
+    const customerName =
+      user?.profile?.displayName ||
+      [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
+      null;
+    const customer = user
+      ? { email: user.email ?? null, name: customerName }
+      : undefined;
+
+    const { clientSecret, paymentIntentId } = await this.stripeService.createPaymentIntent(
+      listing.priceCents,
+      listing.currency ?? 'usd',
+      {
+        userId: buyerId,
+        purpose: 'marketplace_listing_purchase',
+        listingId,
+      },
+      customer,
+    );
+
+    await this.prisma.promotionalCardMarketplaceListing.update({
+      where: { id: listingId },
+      data: { stripePaymentIntentId: paymentIntentId },
+    });
+
+    return { clientSecret, paymentIntentId };
   }
 }
