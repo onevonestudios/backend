@@ -17,11 +17,7 @@ CREATE UNIQUE INDEX "game_versions_code_key" ON "game_versions"("code");
 -- CreateIndex
 CREATE INDEX "game_versions_isActive_idx" ON "game_versions"("isActive");
 
--- Seed FC25 and FC26
-INSERT INTO "game_versions" ("id", "code", "name", "isActive", "order", "createdAt", "updatedAt")
-VALUES
-  (gen_random_uuid()::text, 'FC25', 'FC 25', true, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-  (gen_random_uuid()::text, 'FC26', 'FC 26', true, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+-- Game version rows: seeded via `prisma db seed` → `seedGameVersions` (prisma/seeder/game-versions.seeder.ts)
 
 -- Alter columns from enum to varchar (preserve existing values as text)
 ALTER TABLE "leagues" ALTER COLUMN "gameVersion" TYPE TEXT USING "gameVersion"::text;

@@ -28,6 +28,7 @@ import { AchievementsModule } from './achievements/achievements.module';
 import { FileUploadModule } from './common/file-upload/file-upload.module';
 import { EmailModule } from './common/email/email.module';
 import { ListenersModule } from './common/listeners/listeners.module';
+import { PromotionalCardsModule } from './promotional-cards/promotional-cards.module';
 import { AppController } from './app.controller';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
@@ -58,6 +59,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     FollowsModule,
     FeedModule,
     AchievementsModule,
+    PromotionalCardsModule,
     FileUploadModule,
     EmailModule,
   ],

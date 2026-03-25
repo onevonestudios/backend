@@ -15,6 +15,7 @@ import {
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
+import { GAME_VERSIONS, seedGameVersions } from './game-versions.seeder';
 
 type SeedAchievementCode =
   | 'WIN_STREAK_5'
@@ -42,10 +43,6 @@ const TIER_PRICING: Record<
   INTERMEDIATE: { entryFeeCents: 2_500, grandPrizeCents: 50_000 },
   BEGINNER: { entryFeeCents: 0, grandPrizeCents: 0 },
 };
-const GAME_VERSIONS = [
-  { code: 'FC25', name: 'FC 25', order: 0 },
-  { code: 'FC26', name: 'FC 26', order: 1 },
-];
 const PROFILE_TIMEZONES = [
   'UTC',
   'Europe/London',
@@ -115,14 +112,7 @@ export async function seedFullSeason(prisma: PrismaClient) {
   console.log('🌱 Full season seeder: game versions, divisions, season, leagues, users, fixtures, stats...\n');
 
   // 1) Game versions
-  for (const gv of GAME_VERSIONS) {
-    await prisma.gameVersion.upsert({
-      where: { code: gv.code },
-      update: {},
-      create: { code: gv.code, name: gv.name, order: gv.order, isActive: true },
-    });
-  }
-  console.log('✅ Game versions: FC25, FC26');
+  await seedGameVersions(prisma);
 
   // 2) Divisions
   for (const div of DIVISIONS) {

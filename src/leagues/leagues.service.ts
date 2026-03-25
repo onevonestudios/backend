@@ -4,6 +4,8 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  Inject,
+  forwardRef,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { SkillVerificationService } from '../skill-verification/skill-verification.service';
@@ -14,6 +16,7 @@ import {
   LeagueStatus,
   MatchStatus,
   PaymentStatus,
+  PromotionalCardInstanceStatus,
   RegistrationStatus,
   RescheduleRequestStatus,
   ResultStatus,
@@ -30,6 +33,7 @@ import { WalletService } from '../payment/wallet.service';
 import { PaymentService } from '../payment/payment.service';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
+import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
 
 function tierTypeFromDivisionName(divisionName: string | undefined): TierType | null {
   if (!divisionName) return null;
@@ -62,6 +66,8 @@ export class LeaguesService {
     private walletService: WalletService,
     private paymentService: PaymentService,
     private audit: AuditService,
+    @Inject(forwardRef(() => PromotionalCardsService))
+    private promotionalCardsService: PromotionalCardsService,
   ) {}
 
   private async backfillUserEligibilityForSeason(
@@ -1150,12 +1156,76 @@ export class LeaguesService {
       }
     }
 
-    const entryFeeCents =
+    const baseEntryFeeCents =
       league.entryFeeCentsAtCreation ??
       league.seasonTier?.entryFeeCents ??
       0;
 
+    const userRow = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { skillTier: true },
+    });
+    if (!userRow) {
+      throw new NotFoundException('User not found');
+    }
+
+    const promoId = registerLeagueDto.promotionalCardInstanceId;
+    if (league.requiresPromotionalCard && !promoId) {
+      throw new BadRequestException('This league requires a promotional card');
+    }
+
+    let entryFeeCents = baseEntryFeeCents;
+    let promotionalCardInstanceId: string | undefined;
+
+    if (promoId) {
+      const card = await this.prisma.promotionalCardInstance.findFirst({
+        where: {
+          id: promoId,
+          userId,
+          status: PromotionalCardInstanceStatus.OWNED,
+        },
+      });
+      if (!card) {
+        throw new BadRequestException('Invalid promotional card');
+      }
+      this.promotionalCardsService.assertCardUsableForLeague(
+        card,
+        league as typeof league & {
+          seasonTier: (typeof league)['seasonTier'];
+          division: { name: string | null };
+        },
+        userRow.skillTier,
+      );
+      promotionalCardInstanceId = card.id;
+      entryFeeCents = this.promotionalCardsService.computeNetEntryFee(
+        baseEntryFeeCents,
+        card.valueCents,
+      );
+    }
+
     if (entryFeeCents === 0) {
+      if (promotionalCardInstanceId) {
+        const registration = await this.prisma.$transaction(async (tx) => {
+          const reg = await tx.leagueRegistration.create({
+            data: {
+              leagueId,
+              userId,
+              status: RegistrationStatus.APPROVED,
+              approvedAt: new Date(),
+              promotionalCardInstanceId,
+            },
+          });
+          await tx.promotionalCardInstance.update({
+            where: { id: promotionalCardInstanceId },
+            data: { status: PromotionalCardInstanceStatus.CONSUMED },
+          });
+          return tx.leagueRegistration.findUniqueOrThrow({
+            where: { id: reg.id },
+            include: regInclude,
+          });
+        });
+        return registration;
+      }
       const registration = await this.prisma.leagueRegistration.create({
         data: {
           leagueId,
@@ -1176,8 +1246,15 @@ export class LeaguesService {
               leagueId,
               userId,
               status: RegistrationStatus.PENDING,
+              promotionalCardInstanceId,
             },
           });
+          if (promotionalCardInstanceId) {
+            await tx.promotionalCardInstance.update({
+              where: { id: promotionalCardInstanceId },
+              data: { status: PromotionalCardInstanceStatus.RESERVED },
+            });
+          }
           await this.walletService.deductForLeagueEntryInTx(
             tx,
             userId,
@@ -1193,7 +1270,7 @@ export class LeaguesService {
               paidAt: new Date(),
             },
           });
-          return tx.leagueRegistration.update({
+          const updated = await tx.leagueRegistration.update({
             where: { id: reg.id },
             data: {
               status: RegistrationStatus.APPROVED,
@@ -1201,18 +1278,35 @@ export class LeaguesService {
             },
             include: regInclude,
           });
+          if (promotionalCardInstanceId) {
+            await tx.promotionalCardInstance.update({
+              where: { id: promotionalCardInstanceId },
+              data: { status: PromotionalCardInstanceStatus.CONSUMED },
+            });
+          }
+          return updated;
         });
         return registration;
       }
     }
 
-    const registration = await this.prisma.leagueRegistration.create({
-      data: {
-        leagueId,
-        userId,
-        status: RegistrationStatus.PENDING,
-      },
-      include: regInclude,
+    const registration = await this.prisma.$transaction(async (tx) => {
+      const reg = await tx.leagueRegistration.create({
+        data: {
+          leagueId,
+          userId,
+          status: RegistrationStatus.PENDING,
+          promotionalCardInstanceId,
+        },
+        include: regInclude,
+      });
+      if (promotionalCardInstanceId) {
+        await tx.promotionalCardInstance.update({
+          where: { id: promotionalCardInstanceId },
+          data: { status: PromotionalCardInstanceStatus.RESERVED },
+        });
+      }
+      return reg;
     });
 
     await this.prisma.payment.create({
@@ -1445,6 +1539,8 @@ export class LeaguesService {
         'You can only leave a league while registration is still open. Once the league has closed registration or started, contact support.',
       );
     }
+
+    await this.promotionalCardsService.releaseCardFromRegistration(registrationId);
 
     const updated = await this.prisma.leagueRegistration.update({
       where: { id: registrationId },

@@ -39,13 +39,7 @@ CREATE INDEX "users_rankPointsTotal_idx" ON "users"("rankPointsTotal");
 -- CreateIndex
 CREATE INDEX "skill_verifications_source_idx" ON "skill_verifications"("source");
 
--- Seed bootstrap thresholds (admins can edit later)
-INSERT INTO "rank_thresholds" ("id", "tier", "minPoints", "maxPoints", "createdAt", "updatedAt")
-VALUES
-  ('rank-threshold-beginner', 'BEGINNER', 0, 200, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-  ('rank-threshold-intermediate', 'INTERMEDIATE', 201, 500, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-  ('rank-threshold-advanced', 'ADVANCED', 501, 1500, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-  ('rank-threshold-elite', 'ELITE', 1501, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+-- Rank threshold rows: seeded via `prisma db seed` → `seedRankThresholds` (prisma/seeder/rank-thresholds.seeder.ts)
 
 -- Backfill verification source for legacy records
 UPDATE "skill_verifications"

@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule } from '../config/config.module';
+import { PromotionalCardsModule } from '../promotional-cards/promotional-cards.module';
 import { DatabaseModule } from '../database/database.module';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -14,7 +15,13 @@ import { AdminReportingController } from './admin-reporting.controller';
 import { AdminWalletController } from './admin-wallet.controller';
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, AuditModule, NotificationsModule],
+  imports: [
+    ConfigModule,
+    DatabaseModule,
+    AuditModule,
+    NotificationsModule,
+    forwardRef(() => PromotionalCardsModule),
+  ],
   controllers: [
     WalletController,
     PaymentController,

@@ -41,10 +41,18 @@ export class PromotionRelegationController {
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @RequirePermissions(Permission.MANAGE_PROMOTION_RELEGATION)
   @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'Process season end and promotion/relegation (Admin only)' })
+  @ApiOperation({
+    summary:
+      'Process season end and promotion/relegation (Admin only). Use ?reprocess=true after a season is already COMPLETED to replay history and remint OWNED earned cards.',
+  })
   @ApiResponse({ status: 200, description: 'Season end processed successfully' })
-  async processSeasonEnd(@Param('seasonId') seasonId: string) {
-    const data = await this.promotionRelegationService.processSeasonEnd(seasonId);
+  async processSeasonEnd(
+    @Param('seasonId') seasonId: string,
+    @Query('reprocess') reprocess?: string,
+  ) {
+    const data = await this.promotionRelegationService.processSeasonEnd(seasonId, {
+      reprocess: reprocess === 'true' || reprocess === '1',
+    });
     return response(data, data.message ?? 'Season end processed successfully');
   }
 

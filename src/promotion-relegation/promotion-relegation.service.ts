@@ -23,6 +23,11 @@ import {
 import { AchievementsService } from '../achievements/achievements.service';
 import { StatisticsRecalculationService } from '../statistics/statistics-recalculation.service';
 import { RankingService } from '../ranking/ranking.service';
+import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
+import {
+  isElitePremierLeague,
+  isIntermediateAcademyFloor,
+} from '../promotional-cards/promotional-cards.utils';
 
 const TIER_TYPE_ORDER: TierType[] = ['ACADEMY', 'REGIONAL', 'CONFERENCE', 'PREMIER'];
 const SKILL_TIER_ORDER: SkillTier[] = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ELITE'];
@@ -44,6 +49,7 @@ const TYPE_LABELS: Record<TierType, string> = {
   CONFERENCE: 'Conference',
   REGIONAL: 'Regional',
   ACADEMY: 'Academy',
+  LEAGUE: 'Champions League',
 };
 
 /** One step down the skill ladder; BEGINNER stays BEGINNER. */
@@ -66,6 +72,12 @@ function nextTierType(current: TierType): TierType {
 function prevTierType(current: TierType): TierType | null {
   const i = TIER_TYPE_ORDER.indexOf(current);
   return i > 0 ? TIER_TYPE_ORDER[i - 1]! : null;
+}
+
+/** Division types at or below `current` on the ladder (e.g. ACADEMY only for Academy league). */
+function sameOrLowerTierTypes(current: TierType): TierType[] {
+  const i = TIER_TYPE_ORDER.indexOf(current);
+  return i >= 0 ? TIER_TYPE_ORDER.slice(0, i + 1) : [current];
 }
 
 function tierTypeFromDivisionName(divisionName: string | undefined): TierType | null {
@@ -183,6 +195,7 @@ export class PromotionRelegationService {
     private readonly achievementsService: AchievementsService,
     private readonly statisticsRecalculationService: StatisticsRecalculationService,
     private readonly rankingService: RankingService,
+    private readonly promotionalCardsService: PromotionalCardsService,
   ) {}
 
   private async backfillUserEligibilityForSeason(
@@ -326,7 +339,17 @@ export class PromotionRelegationService {
     });
   }
 
-  async processSeasonEnd(seasonId: string) {
+  async processSeasonEnd(
+    seasonId: string,
+    options?: { reprocess?: boolean },
+  ): Promise<{
+    message: string;
+    promotions: number;
+    relegations: number;
+    reprocessed?: boolean;
+  }> {
+    const reprocess = options?.reprocess === true;
+
     const season = await this.prisma.leagueSeason.findUnique({
       where: { id: seasonId },
       include: {
@@ -353,50 +376,66 @@ export class PromotionRelegationService {
       throw new NotFoundException('Season not found');
     }
 
-    if (season.status !== SeasonStatus.IN_PROGRESS) {
-      if (season.league?.status === LeagueStatus.IN_PROGRESS) {
-        await this.prisma.leagueSeason.update({
-          where: { id: seasonId },
-          data: { status: SeasonStatus.IN_PROGRESS },
-        });
-      } else {
-        throw new BadRequestException('Season is not in progress');
+    if (reprocess) {
+      if (season.status !== SeasonStatus.COMPLETED) {
+        throw new BadRequestException(
+          'Reprocess is only allowed after the season has been completed once. Finish processing season end first.',
+        );
       }
-    }
+      await this.prisma.promotionHistory.deleteMany({ where: { seasonId } });
+      await this.promotionalCardsService.deleteRemintableEarnedCardsForLeagueSeason(seasonId);
+    } else {
+      if (season.status === SeasonStatus.COMPLETED) {
+        throw new BadRequestException(
+          'This season is already completed. Pass ?reprocess=true to re-run promotion/relegation and card minting.',
+        );
+      }
 
-    const totalMatches = await this.prisma.match.count({ where: { seasonId } });
-    const matchesReady = await this.prisma.match.count({
-      where: {
-        seasonId,
-        status: MatchStatus.COMPLETED,
-        result: {
-          status: { in: [ResultStatus.CONFIRMED, ResultStatus.ADMIN_OVERRIDE] },
+      if (season.status !== SeasonStatus.IN_PROGRESS) {
+        if (season.league?.status === LeagueStatus.IN_PROGRESS) {
+          await this.prisma.leagueSeason.update({
+            where: { id: seasonId },
+            data: { status: SeasonStatus.IN_PROGRESS },
+          });
+        } else {
+          throw new BadRequestException('Season is not in progress');
+        }
+      }
+
+      const totalMatches = await this.prisma.match.count({ where: { seasonId } });
+      const matchesReady = await this.prisma.match.count({
+        where: {
+          seasonId,
+          status: MatchStatus.COMPLETED,
+          result: {
+            status: { in: [ResultStatus.CONFIRMED, ResultStatus.ADMIN_OVERRIDE] },
+          },
         },
-      },
-    });
-    if (totalMatches !== matchesReady) {
-      const pending = totalMatches - matchesReady;
-      throw new BadRequestException(
-        `Cannot process season end: ${pending} match(es) are not completed with a confirmed result. All matches must be completed and have results confirmed before processing.`,
-      );
+      });
+      if (totalMatches !== matchesReady) {
+        const pending = totalMatches - matchesReady;
+        throw new BadRequestException(
+          `Cannot process season end: ${pending} match(es) are not completed with a confirmed result. All matches must be completed and have results confirmed before processing.`,
+        );
+      }
+
+      // Rebuild season standings from finalized match results before calculating
+      // promotion/relegation outcomes so single-league standings and season-end
+      // placement always use the same DB source of truth.
+      await this.statisticsRecalculationService.recalculateSeasonStatistics(seasonId);
+
+      await this.prisma.leagueSeason.update({
+        where: { id: seasonId },
+        data: { status: SeasonStatus.COMPLETED },
+      });
+
+      await this.prisma.league.update({
+        where: { id: season.leagueId },
+        data: { status: LeagueStatus.COMPLETED },
+      });
     }
 
     const league = season.league;
-
-    // Rebuild season standings from finalized match results before calculating
-    // promotion/relegation outcomes so single-league standings and season-end
-    // placement always use the same DB source of truth.
-    await this.statisticsRecalculationService.recalculateSeasonStatistics(seasonId);
-
-    await this.prisma.leagueSeason.update({
-      where: { id: seasonId },
-      data: { status: SeasonStatus.COMPLETED },
-    });
-
-    await this.prisma.league.update({
-      where: { id: league.id },
-      data: { status: LeagueStatus.COMPLETED },
-    });
     const statistics = await this.prisma.playerStatistics.findMany({
       where: {
         leagueId: league.id,
@@ -411,12 +450,14 @@ export class PromotionRelegationService {
         { goalsAgainst: 'asc' },
       ],
     });
-    const top3 = statistics.slice(0, 3);
-    const bottom3 = statistics.slice(-3);
-    const middle = statistics.slice(3, -3);
+    const n = statistics.length;
 
-    // Need more than 5 players so top 3 and bottom 3 are distinct; otherwise no promotion/relegation
-    const applyPromotionRelegation = statistics.length > 5;
+    const top3 = n >= 3 ? statistics.slice(0, 3) : [];
+    const bottom3Raw = n >= 3 ? statistics.slice(-3) : [];
+    const top3UserIds = new Set(top3.map((s) => s.userId));
+    /** Bottom 3 excluding anyone also in top 3 (small leagues where sets overlap). */
+    const bottom3ForRelegation = bottom3Raw.filter((s) => !top3UserIds.has(s.userId));
+    const middle = statistics.slice(3, -3);
 
     const currentTopLevelSeasonId = league.seasonId ?? league.seasonTier?.seasonId ?? null;
     const forSeasonId = await this.getNextSeasonId(currentTopLevelSeasonId);
@@ -446,76 +487,91 @@ export class PromotionRelegationService {
       };
     };
 
-    if (applyPromotionRelegation && leagueTierType != null && leagueSkillTier != null) {
-      // One row per (user, forSeasonId). Last write wins so eligibility always matches the player's
-      // cohort from their completed league (max one active league per season).
-      // User tier/rank sync should still happen even when the next season row does not exist yet.
-      const mergeEligibility = async (
-        userId: string,
-        currentSkillTier: SkillTier | null | undefined,
-        skillTier: SkillTier,
-        allowedTierTypes: TierType[],
-      ) => {
-        if (forSeasonId != null) {
-          await this.prisma.seasonEligibility.upsert({
-            where: { userId_forSeasonId: { userId, forSeasonId } },
-            create: { userId, forSeasonId, skillTier, allowedTierTypes },
-            update: { skillTier, allowedTierTypes },
-          });
-        }
-        if (shouldSyncRankPointsToEligibilityTier(currentSkillTier, skillTier)) {
-          await this.rankingService.setUserRankPoints(userId, { skillTier });
-          return;
-        }
+    const elitePremier =
+      leagueSkillTier != null &&
+      leagueTierType != null &&
+      isElitePremierLeague(leagueSkillTier, leagueTierType);
+    const intermediateAcademy =
+      leagueSkillTier != null &&
+      leagueTierType != null &&
+      isIntermediateAcademyFloor(leagueSkillTier, leagueTierType);
 
-        await this.prisma.user.update({
-          where: { id: userId },
-          data: { skillTier },
+    let promotionsCount = 0;
+    let relegationsCount = 0;
+
+    // One row per (user, forSeasonId). Upsert keeps eligibility aligned with season-end placement;
+    // rank points sync when skill tier changes.
+    const mergeEligibility = async (
+      userId: string,
+      currentSkillTier: SkillTier | null | undefined,
+      skillTier: SkillTier,
+      allowedTierTypes: TierType[],
+    ) => {
+      if (forSeasonId != null) {
+        await this.prisma.seasonEligibility.upsert({
+          where: { userId_forSeasonId: { userId, forSeasonId } },
+          create: { userId, forSeasonId, skillTier, allowedTierTypes },
+          update: { skillTier, allowedTierTypes },
         });
-      };
-
-      for (const stat of top3) {
-        const promotionEligibility = getPromotionEligibility(
-          leagueSkillTier,
-          leagueTierType,
-        );
-        await mergeEligibility(
-          stat.userId,
-          stat.user.skillTier,
-          promotionEligibility.skillTier,
-          promotionEligibility.allowedTierTypes,
-        );
-        await this.processPromotion(
-          stat.userId,
-          season.leagueId,
-          seasonId,
-          toEligPayload(
-            promotionEligibility.skillTier,
-            promotionEligibility.allowedTierTypes,
-          ),
-        );
+      }
+      if (shouldSyncRankPointsToEligibilityTier(currentSkillTier, skillTier)) {
+        await this.rankingService.setUserRankPoints(userId, { skillTier });
+        return;
       }
 
-      for (const stat of bottom3) {
-        const relegationEligibility = getRelegationEligibility(
-          leagueSkillTier,
-          leagueTierType,
-        );
-        await mergeEligibility(
-          stat.userId,
-          stat.user.skillTier,
-          relegationEligibility.skillTier,
-          relegationEligibility.allowedTierTypes,
-        );
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { skillTier },
+      });
+    };
+
+    if (leagueTierType != null && leagueSkillTier != null && forSeasonId != null) {
+      for (const stat of top3) {
+        if (leagueTierType === 'PREMIER') {
+          await mergeEligibility(stat.userId, stat.user.skillTier, leagueSkillTier, ['PREMIER']);
+        } else {
+          await mergeEligibility(stat.userId, stat.user.skillTier, leagueSkillTier, [
+            nextTierType(leagueTierType),
+          ]);
+        }
+        if (!elitePremier) {
+          const promoSkillTier = leagueSkillTier;
+          const promoAllowed: TierType[] =
+            leagueTierType === 'PREMIER'
+              ? ['PREMIER']
+              : [nextTierType(leagueTierType)];
+          await this.processPromotion(
+            stat.userId,
+            season.leagueId,
+            seasonId,
+            toEligPayload(promoSkillTier, promoAllowed),
+          );
+          promotionsCount += 1;
+        }
+      }
+
+      for (const stat of bottom3Raw) {
+        if (top3UserIds.has(stat.userId)) {
+          continue;
+        }
+        if (intermediateAcademy) {
+          const allowedTierTypes = sameOrLowerTierTypes(leagueTierType);
+          await mergeEligibility(stat.userId, stat.user.skillTier, leagueSkillTier, allowedTierTypes);
+          continue;
+        }
+        const skillTier =
+          leagueTierType === 'ACADEMY' ? prevSkillTier(leagueSkillTier) : leagueSkillTier;
+        const prevType = prevTierType(leagueTierType);
+        const allowedTierTypes: TierType[] =
+          leagueTierType === 'ACADEMY' ? ['PREMIER'] : prevType != null ? [prevType] : ['PREMIER'];
+        await mergeEligibility(stat.userId, stat.user.skillTier, skillTier, allowedTierTypes);
         await this.processRelegation(
           stat.userId,
           season.leagueId,
           seasonId,
-          toEligPayload(
-            relegationEligibility.skillTier,
-            relegationEligibility.allowedTierTypes,
-          ),
+          toEligPayload(skillTier, allowedTierTypes),
         );
+        relegationsCount += 1;
       }
 
       for (const stat of middle) {
@@ -526,19 +582,53 @@ export class PromotionRelegationService {
           [leagueTierType],
         );
       }
-    } else if (applyPromotionRelegation) {
+    } else if (leagueTierType != null && leagueSkillTier != null) {
       for (const stat of top3) {
-        await this.processPromotion(stat.userId, season.leagueId, seasonId);
+        if (!elitePremier) {
+          await this.processPromotion(stat.userId, season.leagueId, seasonId);
+          promotionsCount += 1;
+        }
       }
-      for (const stat of bottom3) {
+      for (const stat of bottom3ForRelegation) {
+        if (intermediateAcademy) {
+          continue;
+        }
         await this.processRelegation(stat.userId, season.leagueId, seasonId);
+        relegationsCount += 1;
+      }
+    }
+
+    if (leagueTierType != null && leagueSkillTier != null) {
+      const promotedUserIdsForCards = elitePremier ? [] : top3.map((s) => s.userId);
+
+      await this.promotionalCardsService.mintPromotionDestinationCardsForSeasonEnd({
+        leagueSeasonId: seasonId,
+        leagueId: league.id,
+        leagueTierType,
+        leagueSkillTier,
+        promotedUserIds: promotedUserIdsForCards,
+        forSeasonId,
+      });
+
+      if (n >= 4) {
+        await this.promotionalCardsService.mintChampionsQualifierCardsForSeasonEnd({
+          leagueSeasonId: seasonId,
+          leagueId: league.id,
+          leagueSkillTier,
+          leagueTierType,
+          top4UserIds: statistics.slice(0, 4).map((s) => s.userId),
+          forSeasonId,
+        });
       }
     }
 
     return {
-      message: 'Season end processed successfully',
-      promotions: applyPromotionRelegation ? top3.length : 0,
-      relegations: applyPromotionRelegation ? bottom3.length : 0,
+      message: reprocess
+        ? 'Season end reprocessed successfully (history replayed; remintable cards refreshed)'
+        : 'Season end processed successfully',
+      promotions: promotionsCount,
+      relegations: relegationsCount,
+      reprocessed: reprocess,
     };
   }
 

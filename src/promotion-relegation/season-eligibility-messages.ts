@@ -12,6 +12,7 @@ const TYPE_LABELS: Record<TierType, string> = {
   CONFERENCE: 'Conference',
   REGIONAL: 'Regional',
   ACADEMY: 'Academy',
+  LEAGUE: 'Champions League',
 };
 
 export function skillTierLabel(tier: SkillTier): string {
