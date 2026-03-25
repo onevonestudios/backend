@@ -52,6 +52,22 @@ export class UsersService {
     private configService: ConfigService,
   ) {}
 
+  /** Ladder locks apply to DRAFT/ACTIVE seasons; admin tier changes reset them. */
+  private async clearSeasonEligibilityForOpenSeasons(userIds: string | string[]) {
+    const ids = Array.isArray(userIds) ? userIds : [userIds];
+    if (ids.length === 0) {
+      return;
+    }
+    await this.prisma.seasonEligibility.deleteMany({
+      where: {
+        userId: { in: ids },
+        season: {
+          status: { in: [SeasonPeriodStatus.DRAFT, SeasonPeriodStatus.ACTIVE] },
+        },
+      },
+    });
+  }
+
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -661,6 +677,8 @@ export class UsersService {
       rankPoints: dto.rankPoints,
     });
 
+    await this.clearSeasonEligibilityForOpenSeasons(userId);
+
     await this.audit.log({
       actorId: adminId,
       action: AuditAction.USER_SKILL_TIER_SET,
@@ -677,6 +695,8 @@ export class UsersService {
 
   async setBulkUserSkillTier(adminId: string, dto: BulkSetUserSkillTierDto) {
     const result = await this.rankingService.setBulkUserRankTier(dto.userIds, dto.skillTier);
+
+    await this.clearSeasonEligibilityForOpenSeasons(dto.userIds);
 
     for (const userId of dto.userIds) {
       await this.audit.log({

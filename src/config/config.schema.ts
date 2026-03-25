@@ -63,7 +63,7 @@ export const configSchema = z.object({
 
   // Rate Limiting
   THROTTLE_TTL: z.string().default('60'),
-  THROTTLE_LIMIT: z.string().default('10'),
+  THROTTLE_LIMIT: z.string().default('120'),
 
   // Swagger
   SWAGGER_ENABLED: z.string().default('true'),

@@ -148,15 +148,23 @@ export class EmailService {
     await this.sendEmail(email, 'Match Result Confirmation Required', html);
   }
 
-  async sendPromotionRelegationNotification(email: string, type: 'promotion' | 'relegation', leagueName: string): Promise<void> {
+  async sendPromotionRelegationNotification(
+    email: string,
+    type: 'promotion' | 'relegation',
+    currentPlacementLabel: string,
+    nextSeasonPlacement?: string,
+    eligibilitySeasonName?: string,
+  ): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const subject = type === 'promotion' ? 'Promotion' : 'Relegation';
 
     const html = this.templateService.renderTemplate('promotion-relegation', {
       title: `${subject} Notice`,
       type,
-      leagueName,
+      currentPlacementLabel,
       frontendUrl,
+      nextSeasonPlacement: nextSeasonPlacement ?? null,
+      eligibilitySeasonName: eligibilitySeasonName ?? null,
     });
 
     await this.sendEmail(email, `${subject} Notice`, html);

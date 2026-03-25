@@ -16,6 +16,10 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
 import { GameVersionService } from '../game-version/game-version.service';
+import {
+  getPromotionEligibility,
+  getRelegationEligibility,
+} from '../promotion-relegation/promotion-relegation.service';
 
 const DIVISION_NAME_TO_TIER_TYPE: Record<string, TierType> = {
   Premier: 'PREMIER',
@@ -37,6 +41,118 @@ export class SeasonsService {
     private readonly audit: AuditService,
     private readonly gameVersionService: GameVersionService,
   ) {}
+
+  private async backfillSeasonEligibilityFromPreviousSeason(forSeasonId: string) {
+    const targetSeason = await this.prisma.season.findUnique({
+      where: { id: forSeasonId },
+      select: { id: true, year: true, quarter: true },
+    });
+    if (!targetSeason) {
+      return;
+    }
+
+    const previousSeason = await this.prisma.season.findFirst({
+      where: {
+        OR: [
+          { year: { lt: targetSeason.year } },
+          {
+            year: targetSeason.year,
+            quarter: { lt: targetSeason.quarter },
+          },
+        ],
+      },
+      orderBy: [{ year: 'desc' }, { quarter: 'desc' }],
+      select: { id: true },
+    });
+    if (!previousSeason) {
+      return;
+    }
+
+    const leagues = await this.prisma.league.findMany({
+      where: {
+        seasonId: previousSeason.id,
+        status: LeagueStatus.COMPLETED,
+      },
+      select: {
+        tierType: true,
+        tiers: true,
+        seasonTier: {
+          select: {
+            tier: true,
+          },
+        },
+        playerStatistics: {
+          select: {
+            userId: true,
+          },
+          orderBy: [
+            { points: 'desc' },
+            { goalsFor: 'desc' },
+            { goalsAgainst: 'asc' },
+          ],
+        },
+      },
+    });
+
+    const eligibilityByUser = new Map<
+      string,
+      { skillTier: SkillTier; allowedTierTypes: TierType[] }
+    >();
+
+    for (const league of leagues) {
+      const leagueTierType = league.tierType;
+      const leagueSkillTier = league.seasonTier?.tier ?? (league.tiers?.[0] as SkillTier | undefined);
+      const statistics = league.playerStatistics;
+
+      if (!leagueTierType || !leagueSkillTier || statistics.length <= 5) {
+        continue;
+      }
+
+      const top3 = statistics.slice(0, 3);
+      const bottom3 = statistics.slice(-3);
+      const middle = statistics.slice(3, -3);
+
+      const promotionEligibility = getPromotionEligibility(leagueSkillTier, leagueTierType);
+      const relegationEligibility = getRelegationEligibility(leagueSkillTier, leagueTierType);
+
+      for (const stat of top3) {
+        eligibilityByUser.set(stat.userId, promotionEligibility);
+      }
+
+      for (const stat of bottom3) {
+        eligibilityByUser.set(stat.userId, relegationEligibility);
+      }
+
+      for (const stat of middle) {
+        eligibilityByUser.set(stat.userId, {
+          skillTier: leagueSkillTier,
+          allowedTierTypes: [leagueTierType],
+        });
+      }
+    }
+
+    if (eligibilityByUser.size === 0) {
+      return;
+    }
+
+    await this.prisma.$transaction(
+      Array.from(eligibilityByUser.entries()).map(([userId, eligibility]) =>
+        this.prisma.seasonEligibility.upsert({
+          where: { userId_forSeasonId: { userId, forSeasonId } },
+          create: {
+            userId,
+            forSeasonId,
+            skillTier: eligibility.skillTier,
+            allowedTierTypes: eligibility.allowedTierTypes,
+          },
+          update: {
+            skillTier: eligibility.skillTier,
+            allowedTierTypes: eligibility.allowedTierTypes,
+          },
+        }),
+      ),
+    );
+  }
 
   async create(dto: CreateSeasonDto, actorId?: string) {
     const startDate = new Date(dto.startDate);
@@ -125,6 +241,8 @@ export class SeasonsService {
         }
       }
     }
+
+    await this.backfillSeasonEligibilityFromPreviousSeason(season.id);
 
     if (actorId) {
       await this.audit.log({

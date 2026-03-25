@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Param, Query, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { StatisticsService } from './statistics.service';
 import { StatisticsRecalculationService } from './statistics-recalculation.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -61,6 +62,7 @@ export class StatisticsController {
 
   @Get('leagues/:leagueId/standings')
   @Public()
+  @SkipThrottle()
   @ApiOperation({ summary: 'Get league standings' })
   @ApiResponse({ status: 200, description: 'Standings retrieved successfully' })
   async getLeagueStandings(
@@ -103,6 +105,7 @@ export class StatisticsController {
 
   @Get('players/:userId/combined')
   @Public()
+  @SkipThrottle()
   @ApiOperation({ summary: 'Get public combined player statistics (league + Champions League)' })
   @ApiResponse({ status: 200, description: 'Combined stats retrieved successfully' })
   async getPlayerCombinedStatistics(@Param('userId') userId: string) {
@@ -111,6 +114,7 @@ export class StatisticsController {
 
   @Get('players/:userId')
   @Public()
+  @SkipThrottle()
   @ApiOperation({ summary: 'Get player statistics by user ID' })
   @ApiResponse({ status: 200, description: 'Statistics retrieved successfully' })
   async getPlayerStatistics(
@@ -135,6 +139,7 @@ export class StatisticsController {
 
   @Get('players/:userId/history')
   @Public()
+  @SkipThrottle()
   @ApiOperation({ summary: 'Get player match history' })
   @ApiResponse({ status: 200, description: 'Match history retrieved successfully' })
   async getPlayerMatchHistory(
@@ -155,6 +160,7 @@ export class StatisticsController {
 
   @Get('head-to-head/public/:player1Id/:player2Id/full')
   @Public()
+  @SkipThrottle()
   @ApiOperation({
     summary:
       'Public head-to-head overview (per-player summaries, mutual meetings, recent vs others)',
@@ -169,6 +175,7 @@ export class StatisticsController {
 
   @Get('head-to-head/public/:player1Id/:player2Id')
   @Public()
+  @SkipThrottle()
   @ApiOperation({ summary: 'Get public head-to-head record between two players' })
   @ApiResponse({ status: 200, description: 'Public head-to-head record retrieved successfully' })
   async getPublicHeadToHead(

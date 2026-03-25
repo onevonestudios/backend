@@ -18,8 +18,14 @@ import {
   RescheduleRequestStatus,
   ResultStatus,
   SeasonStatus,
+  SkillTier,
   TierType,
 } from '@prisma/client';
+import { buildRegistrationEligibilityMismatchMessage } from '../promotion-relegation/season-eligibility-messages';
+import {
+  getPromotionEligibility,
+  getRelegationEligibility,
+} from '../promotion-relegation/promotion-relegation.service';
 import { WalletService } from '../payment/wallet.service';
 import { PaymentService } from '../payment/payment.service';
 import { AuditService } from '../audit/audit.service';
@@ -36,6 +42,16 @@ function tierTypeFromDivisionName(divisionName: string | undefined): TierType | 
   return map[divisionName] ?? null;
 }
 
+type LeagueForRegistrationEligibility = {
+  gameVersion: string;
+  seasonTierId: string | null;
+  seasonTier: { tier: SkillTier; season: { id: string } } | null;
+  tiers: SkillTier[];
+  seasonId: string | null;
+  division: { name: string } | null;
+  tierType: TierType | null;
+};
+
 @Injectable()
 export class LeaguesService {
   private readonly logger = new Logger(LeaguesService.name);
@@ -47,6 +63,172 @@ export class LeaguesService {
     private paymentService: PaymentService,
     private audit: AuditService,
   ) {}
+
+  private async backfillUserEligibilityForSeason(
+    userId: string,
+    forSeasonId: string,
+  ) {
+    const targetSeason = await this.prisma.season.findUnique({
+      where: { id: forSeasonId },
+      select: { id: true, year: true, quarter: true },
+    });
+    if (!targetSeason) {
+      return null;
+    }
+
+    const previousSeason = await this.prisma.season.findFirst({
+      where: {
+        OR: [
+          { year: { lt: targetSeason.year } },
+          {
+            year: targetSeason.year,
+            quarter: { lt: targetSeason.quarter },
+          },
+        ],
+      },
+      orderBy: [{ year: 'desc' }, { quarter: 'desc' }],
+      select: { id: true },
+    });
+    if (!previousSeason) {
+      return null;
+    }
+
+    const previousLeague = await this.prisma.league.findFirst({
+      where: {
+        seasonId: previousSeason.id,
+        status: LeagueStatus.COMPLETED,
+        playerStatistics: {
+          some: { userId },
+        },
+      },
+      select: {
+        tierType: true,
+        tiers: true,
+        seasonTier: {
+          select: {
+            tier: true,
+          },
+        },
+        playerStatistics: {
+          select: {
+            userId: true,
+          },
+          orderBy: [
+            { points: 'desc' },
+            { goalsFor: 'desc' },
+            { goalsAgainst: 'asc' },
+          ],
+        },
+      },
+    });
+
+    const leagueTierType = previousLeague?.tierType ?? null;
+    const leagueSkillTier =
+      previousLeague?.seasonTier?.tier ?? (previousLeague?.tiers?.[0] as SkillTier | undefined);
+    const statistics = previousLeague?.playerStatistics ?? [];
+
+    if (!leagueTierType || !leagueSkillTier || statistics.length <= 5) {
+      return null;
+    }
+
+    const top3 = statistics.slice(0, 3).map((stat) => stat.userId);
+    const bottom3 = statistics.slice(-3).map((stat) => stat.userId);
+    const middle = statistics.slice(3, -3).map((stat) => stat.userId);
+
+    let eligibility:
+      | { skillTier: SkillTier; allowedTierTypes: TierType[] }
+      | null = null;
+    if (top3.includes(userId)) {
+      eligibility = getPromotionEligibility(leagueSkillTier, leagueTierType);
+    } else if (bottom3.includes(userId)) {
+      eligibility = getRelegationEligibility(leagueSkillTier, leagueTierType);
+    } else if (middle.includes(userId)) {
+      eligibility = {
+        skillTier: leagueSkillTier,
+        allowedTierTypes: [leagueTierType],
+      };
+    }
+
+    if (!eligibility) {
+      return null;
+    }
+
+    return this.prisma.seasonEligibility.upsert({
+      where: {
+        userId_forSeasonId: { userId, forSeasonId },
+      },
+      create: {
+        userId,
+        forSeasonId,
+        skillTier: eligibility.skillTier,
+        allowedTierTypes: eligibility.allowedTierTypes,
+      },
+      update: {
+        skillTier: eligibility.skillTier,
+        allowedTierTypes: eligibility.allowedTierTypes,
+      },
+    });
+  }
+
+  /**
+   * No SeasonEligibility row: user's profile skill tier must match the league.
+   * Row exists for the season: eligibility.skillTier and allowed division types apply.
+   */
+  private async assertLeagueRegistrationSkillAndDivisionEligibility(
+    userId: string,
+    league: LeagueForRegistrationEligibility,
+  ): Promise<void> {
+    const userSkillTier = await this.skillVerificationService.getUserSkillTier(
+      userId,
+      league.gameVersion,
+    );
+    const leagueTiers = league.seasonTierId ? [league.seasonTier!.tier] : league.tiers;
+    if (!leagueTiers.length) {
+      throw new BadRequestException('League has no skill tier configured');
+    }
+
+    const seasonIdForEligibility = league.seasonId ?? league.seasonTier?.season.id ?? null;
+    const leagueTierType =
+      league.tierType ?? tierTypeFromDivisionName(league.division?.name);
+
+    if (seasonIdForEligibility != null && leagueTierType != null) {
+      const eligibility = await this.prisma.seasonEligibility.findUnique({
+        where: {
+          userId_forSeasonId: { userId, forSeasonId: seasonIdForEligibility },
+        },
+      });
+      const resolvedEligibility =
+        eligibility ??
+        (await this.backfillUserEligibilityForSeason(userId, seasonIdForEligibility));
+      if (resolvedEligibility != null) {
+        if (!leagueTiers.includes(resolvedEligibility.skillTier)) {
+          throw new BadRequestException(
+            buildRegistrationEligibilityMismatchMessage(
+              resolvedEligibility.skillTier,
+              resolvedEligibility.allowedTierTypes,
+              'tier',
+            ),
+          );
+        }
+        if (!resolvedEligibility.allowedTierTypes.includes(leagueTierType)) {
+          throw new BadRequestException(
+            buildRegistrationEligibilityMismatchMessage(
+              resolvedEligibility.skillTier,
+              resolvedEligibility.allowedTierTypes,
+              'division',
+            ),
+          );
+        }
+        return;
+      }
+    }
+
+    if (!userSkillTier || !leagueTiers.includes(userSkillTier)) {
+      throw new BadRequestException(
+        `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join this league. Consider joining a league that matches your skill tier.`,
+      );
+    }
+  }
 
   private static startOfDay(d: Date): Date {
     const out = new Date(d);
@@ -279,8 +461,8 @@ export class LeaguesService {
    * Used only by {@link getActiveSeasonScores} (public scores hub). League detail / fixtures pages use
    * {@link getLeagueById} and keep full results for participants.
    *
-   * Only expose line scores when the result is final for spectators — opponent confirmed, OCR auto-confirmed
-   * (same rules as submit flow), or admin override. Pending / disputed / unconfirmed stay null (TBC / vs in UI).
+   * Only expose line scores when the result is final for spectators — opponent confirmed, submitter-only
+   * finalization (OCR auto, delayed auto-confirm, etc.), or admin override. Pending / disputed stay null.
    */
   private sanitizeResultForPublicScores<
     T extends {
@@ -312,12 +494,13 @@ export class LeaguesService {
     if (opponentConfirmed) {
       return result;
     }
-    const ocrAutoConfirmed =
+    // Submitter-only confirmation: OCR auto-confirm, cron auto-confirm after delay, or seeded finals.
+    // PENDING never reaches here; CONFIRMED + same confirmer/submitter is always a finalized path in API.
+    if (
       !!result.confirmedBy &&
-      result.confirmedBy === result.submittedBy &&
-      !!result.screenshotUrl &&
-      result.ocrDetectedScore === `${result.player1Score}-${result.player2Score}`;
-    if (ocrAutoConfirmed) {
+      !!result.submittedBy &&
+      result.confirmedBy === result.submittedBy
+    ) {
       return result;
     }
     return null;
@@ -800,34 +983,7 @@ export class LeaguesService {
         if (league.registrations.length >= league.maxPlayers) {
           throw new BadRequestException('League is full');
         }
-        const userSkillTier = await this.skillVerificationService.getUserSkillTier(
-          userId,
-          league.gameVersion,
-        );
-        const leagueTiers = league.seasonTierId ? [league.seasonTier!.tier] : league.tiers;
-        if (!userSkillTier || !leagueTiers.includes(userSkillTier)) {
-          throw new BadRequestException(
-            `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join this league. Consider joining a league that matches your skill tier.`,
-          );
-        }
-        const seasonIdForEligibility = league.seasonId ?? league.seasonTier?.season?.id;
-        const leagueTierType =
-          league.tierType ?? tierTypeFromDivisionName(league.division?.name);
-        if (seasonIdForEligibility != null && leagueTierType != null) {
-          const eligibility = await this.prisma.seasonEligibility.findUnique({
-            where: {
-              userId_forSeasonId: { userId, forSeasonId: seasonIdForEligibility },
-            },
-          });
-          if (
-            eligibility != null &&
-            !eligibility.allowedTierTypes.includes(leagueTierType)
-          ) {
-            throw new BadRequestException(
-              'You are not eligible to register for this league tier this season. Your eligibility is for Conference or lower due to relegation.',
-            );
-          }
-        }
+        await this.assertLeagueRegistrationSkillAndDivisionEligibility(userId, league);
         if (league.platform) {
           const platformLink = await this.prisma.gamingPlatformLink.findFirst({
             where: {
@@ -904,6 +1060,8 @@ export class LeaguesService {
           },
         });
         if (!paid) {
+          await this.assertLeagueRegistrationSkillAndDivisionEligibility(userId, league);
+
           // Ensure a PENDING Payment record exists for webhook to update (e.g. if first attempt failed after creating reg)
           const existingPayment = await (this.prisma as any).payment.findFirst({
             where: { leagueRegistrationId: existingRegistration.id },
@@ -973,38 +1131,7 @@ export class LeaguesService {
       throw new BadRequestException('League is full');
     }
 
-    // Check eligibility: skill tier, platform, game version
-    const userSkillTier = await this.skillVerificationService.getUserSkillTier(
-      userId,
-      league.gameVersion,
-    );
-
-    const leagueTiers = league.seasonTierId ? [league.seasonTier!.tier] : league.tiers;
-    if (!userSkillTier || !leagueTiers.includes(userSkillTier)) {
-      throw new BadRequestException(
-        `Your skill tier (${userSkillTier || 'not verified'}) does not qualify you to join this league. Consider joining a league that matches your skill tier.`,
-      );
-    }
-
-    // Check promotion/relegation tier-type eligibility (e.g. relegated users cannot register for Premier)
-    const seasonIdForEligibility = league.seasonId ?? league.seasonTier?.season?.id;
-    const leagueTierType =
-      league.tierType ?? tierTypeFromDivisionName(league.division?.name);
-    if (seasonIdForEligibility != null && leagueTierType != null) {
-      const eligibility = await this.prisma.seasonEligibility.findUnique({
-        where: {
-          userId_forSeasonId: { userId, forSeasonId: seasonIdForEligibility },
-        },
-      });
-      if (
-        eligibility != null &&
-        !eligibility.allowedTierTypes.includes(leagueTierType)
-      ) {
-        throw new BadRequestException(
-          'You are not eligible to register for this league tier this season. Your eligibility is for Conference or lower due to relegation.',
-        );
-      }
-    }
+    await this.assertLeagueRegistrationSkillAndDivisionEligibility(userId, league);
 
     // Check platform link (only if league has a specific platform requirement)
     if (league.platform) {

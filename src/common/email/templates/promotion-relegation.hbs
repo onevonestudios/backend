@@ -3,7 +3,7 @@
   YOU'VE BEEN <span style="color: #b652ff;">PROMOTED!</span>
 </h1>
 <p style="font-size: 18px; font-weight: 500; line-height: 1.6; color: #475569; margin: 0 0 32px 0; text-align: center;">
-  Congratulations! You have advanced to <strong style="color: #0f172a;">{{leagueName}}</strong>.
+  Your season result has been processed and your placement for next season is now locked in.
 </p>
 
 <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 32px;">
@@ -21,7 +21,7 @@
   LEAGUE <span style="color: #ef4444;">UPDATE</span>
 </h1>
 <p style="font-size: 18px; font-weight: 500; line-height: 1.6; color: #475569; margin: 0 0 32px 0; text-align: center;">
-  You have been relegated to <strong style="color: #0f172a;">{{leagueName}}</strong>.
+  Your season result has been processed and your placement for next season is now locked in.
 </p>
 
 <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 32px;">
@@ -36,8 +36,47 @@
 </table>
 {{/if}}
 
+<table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin: 0 0 28px 0;">
+  <tr>
+    <td style="padding: 0;">
+      <div style="padding: 22px 20px; background: rgba(15, 23, 42, 0.04); border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 18px;">
+        <p style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; margin: 0 0 10px 0; text-align: center; font-weight: 800;">
+          Previous Placement
+        </p>
+        <p style="font-size: 20px; font-weight: 800; line-height: 1.4; color: #0f172a; margin: 0; text-align: center;">
+          {{currentPlacementLabel}}
+        </p>
+      </div>
+    </td>
+  </tr>
+</table>
+
+{{#if nextSeasonPlacement}}
+<table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin: 0 0 28px 0;">
+  <tr>
+    <td align="center" style="padding: 0 0 12px 0;">
+      <div style="display: inline-block; padding: 8px 16px; border-radius: 999px; background: rgba(182, 82, 255, 0.08); color: #b652ff; font-size: 12px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase;">
+        Next Season
+      </div>
+    </td>
+  </tr>
+  <tr>
+    <td style="padding: 0;">
+      <div style="padding: 24px 22px; background: linear-gradient(145deg, rgba(182, 82, 255, 0.06) 0%, rgba(0, 209, 149, 0.06) 100%); border: 1px solid rgba(182, 82, 255, 0.18); border-radius: 18px;">
+        <p style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; margin: 0 0 10px 0; text-align: center; font-weight: 800;">
+          {{#if eligibilitySeasonName}}{{eligibilitySeasonName}} - {{/if}}New Placement
+        </p>
+        <p style="font-size: 22px; font-weight: 900; line-height: 1.35; color: #0f172a; margin: 0; text-align: center;">
+          {{nextSeasonPlacement}}
+        </p>
+      </div>
+    </td>
+  </tr>
+</table>
+{{/if}}
+
 <p style="font-size: 16px; font-weight: 500; color: #475569; margin: 0 0 32px 0; text-align: center;">
-  Visit your dashboard to see your new league details and upcoming matches.
+  Visit your dashboard to review your updated league path and registration options for next season.
 </p>
 
 <table width="100%" border="0" cellpadding="0" cellspacing="0">

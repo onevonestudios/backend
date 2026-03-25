@@ -7,7 +7,7 @@ import {
   seedCoreForLeaguesAndSeasons,
 } from './test-helpers/db.helper';
 
-import { SkillTier } from '@prisma/client';
+import { LeagueStatus, SeasonPeriodStatus, SkillTier, TierType } from '@prisma/client';
 import { createAdminUserAndLogin } from './test-helpers/auth.helper';
 
 describe('Leagues (e2e)', () => {
@@ -112,6 +112,112 @@ describe('Leagues (e2e)', () => {
     expect(Array.isArray(leagues)).toBe(true);
     const found = leagues.find((l: any) => l.id === league.id);
     expect(found).toBeTruthy();
+  });
+
+  it('registration rejects league when SeasonEligibility allows only another division', async () => {
+    const prisma = appInstance.prisma;
+    const gv = await prisma.gameVersion.findFirst({ where: { code: 'FC25' } });
+    expect(gv).toBeTruthy();
+
+    const premierDiv = await prisma.division.create({
+      data: { name: 'Premier', description: 'P', order: 0, isActive: true },
+    });
+    const conferenceDiv = await prisma.division.findUnique({ where: { name: 'Conference' } });
+    expect(conferenceDiv).toBeTruthy();
+
+    const season = await prisma.season.create({
+      data: {
+        name: '2026 Q1 E2E Elig',
+        year: 2026,
+        quarter: 1,
+        startDate: new Date(),
+        endDate: new Date(Date.now() + 86400000 * 90),
+        status: SeasonPeriodStatus.ACTIVE,
+      },
+    });
+
+    const st = await prisma.seasonTier.create({
+      data: {
+        seasonId: season.id,
+        tier: SkillTier.BEGINNER,
+        entryFeeCents: 0,
+        grandPrizeCents: 0,
+      },
+    });
+
+    const start = new Date(Date.now() + 7 * 86400000);
+    const end = new Date(Date.now() + 60 * 86400000);
+
+    const leaguePremier = await prisma.league.create({
+      data: {
+        name: 'E2E Premier Beginner',
+        divisionId: premierDiv.id,
+        seasonId: season.id,
+        seasonTierId: st.id,
+        tiers: [SkillTier.BEGINNER],
+        gameVersion: gv!.code,
+        seasonStartDate: start,
+        seasonEndDate: end,
+        status: LeagueStatus.REGISTRATION_OPEN,
+        maxPlayers: 20,
+        tierType: TierType.PREMIER,
+      },
+    });
+
+    const leagueConference = await prisma.league.create({
+      data: {
+        name: 'E2E Conference Beginner',
+        divisionId: conferenceDiv!.id,
+        seasonId: season.id,
+        seasonTierId: st.id,
+        tiers: [SkillTier.BEGINNER],
+        gameVersion: gv!.code,
+        seasonStartDate: start,
+        seasonEndDate: end,
+        status: LeagueStatus.REGISTRATION_OPEN,
+        maxPlayers: 20,
+        tierType: TierType.CONFERENCE,
+      },
+    });
+
+    const [player] = await createUsersWithSkillTier(prisma, [
+      {
+        email: `e2e+elig-block-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'E2E Elig',
+        skillTier: SkillTier.BEGINNER,
+      },
+    ]);
+
+    await prisma.seasonEligibility.create({
+      data: {
+        userId: player.id,
+        forSeasonId: season.id,
+        skillTier: SkillTier.BEGINNER,
+        allowedTierTypes: [TierType.CONFERENCE],
+      },
+    });
+
+    const loginRes = await request(appInstance.app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: player.email!, password: 'Password!123' })
+      .expect(200);
+
+    const playerAuthHeader = { Authorization: `Bearer ${loginRes.body.data.accessToken}` };
+
+    await request(appInstance.app.getHttpServer())
+      .post(`/api/v1/leagues/${leaguePremier.id}/register`)
+      .set(playerAuthHeader)
+      .send({})
+      .expect(400);
+
+    const ok = await request(appInstance.app.getHttpServer())
+      .post(`/api/v1/leagues/${leagueConference.id}/register`)
+      .set(playerAuthHeader)
+      .send({})
+      .expect(201);
+
+    expect(ok.body.status).toBeDefined();
   });
 });
 

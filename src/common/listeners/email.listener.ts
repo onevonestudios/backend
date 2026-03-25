@@ -10,6 +10,7 @@ import {
   PromotionRelegationProcessedEvent,
   WithdrawalOtpRequestedEvent,
 } from '../events';
+import { formatEligibilityLabel } from '../../promotion-relegation/season-eligibility-messages';
 
 @Injectable()
 export class EmailListener {
@@ -94,10 +95,15 @@ export class EmailListener {
     
     if (event.email) {
       try {
+        const nextSeasonPlacement = event.nextPlacementLabel ?? (event.eligibility
+          ? formatEligibilityLabel(event.eligibility.skillTier, event.eligibility.allowedTierTypes)
+          : undefined);
         await this.emailService.sendPromotionRelegationNotification(
           event.email,
           event.type,
-          event.leagueName,
+          event.currentPlacementLabel ?? event.leagueName,
+          nextSeasonPlacement,
+          event.eligibility?.forSeasonName,
         );
         this.logger.log(`${event.type} notification sent to ${event.email}`);
       } catch (error) {

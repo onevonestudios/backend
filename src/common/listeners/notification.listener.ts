@@ -6,8 +6,10 @@ import {
   MatchResultSubmittedEvent,
   MatchResultConfirmedEvent,
   MatchDisputeResolvedEvent,
+  PromotionRelegationProcessedEvent,
 } from '../events';
 import { NotificationType } from '@prisma/client';
+import { formatEligibilityLabel } from '../../promotion-relegation/season-eligibility-messages';
 
 @Injectable()
 export class NotificationListener {
@@ -97,6 +99,49 @@ export class NotificationListener {
     } catch (err: unknown) {
       this.logger.error(
         `Failed to create notification for match.dispute.resolved: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  @OnEvent('promotion.relegation.processed')
+  async handlePromotionRelegationProcessed(event: PromotionRelegationProcessedEvent) {
+    const nextLabel = event.nextPlacementLabel ?? (event.eligibility
+      ? formatEligibilityLabel(
+          event.eligibility.skillTier,
+          event.eligibility.allowedTierTypes,
+        )
+      : null);
+    if (!nextLabel) {
+      return;
+    }
+    try {
+      const currentLabel = event.currentPlacementLabel ?? event.leagueName;
+      const frontendUrl = this.configService.app?.frontendUrl ?? '';
+      const linkUrl = `${frontendUrl}/leagues`;
+      await this.notificationsService.create({
+        userId: event.userId,
+        type: NotificationType.SEASON_ELIGIBILITY_UPDATED,
+        title:
+          event.type === 'promotion'
+            ? 'Promotion — next season registration'
+            : 'Relegation — next season registration',
+        body: `Previous Placement: ${currentLabel}. New Placement${event.eligibility?.forSeasonName ? ` (${event.eligibility.forSeasonName})` : ''}: ${nextLabel}`,
+        linkUrl,
+        metadata: {
+          promotionRelegationType: event.type,
+          currentPlacementLabel: currentLabel,
+          forSeasonId: event.eligibility?.forSeasonId,
+          forSeasonName: event.eligibility?.forSeasonName,
+          skillTier: event.eligibility?.skillTier,
+          allowedTierTypes: event.eligibility?.allowedTierTypes,
+          nextPlacementLabel: nextLabel,
+        },
+      });
+    } catch (err: unknown) {
+      this.logger.error(
+        `Failed to create season eligibility notification: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
       );
     }
   }
