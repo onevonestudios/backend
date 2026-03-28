@@ -34,25 +34,16 @@ import { PaymentService } from '../payment/payment.service';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
 import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
-
-function tierTypeFromDivisionName(divisionName: string | undefined): TierType | null {
-  if (!divisionName) return null;
-  const map: Record<string, TierType> = {
-    Premier: 'PREMIER',
-    Conference: 'CONFERENCE',
-    Regional: 'REGIONAL',
-    Academy: 'ACADEMY',
-  };
-  return map[divisionName] ?? null;
-}
+import { resolveLeagueTierType } from '../promotional-cards/promotional-cards.utils';
 
 type LeagueForRegistrationEligibility = {
+  name: string;
   gameVersion: string;
   seasonTierId: string | null;
   seasonTier: { tier: SkillTier; season: { id: string } } | null;
   tiers: SkillTier[];
   seasonId: string | null;
-  division: { name: string } | null;
+  division: { name: string; order: number } | null;
   tierType: TierType | null;
 };
 
@@ -194,8 +185,12 @@ export class LeaguesService {
     }
 
     const seasonIdForEligibility = league.seasonId ?? league.seasonTier?.season.id ?? null;
-    const leagueTierType =
-      league.tierType ?? tierTypeFromDivisionName(league.division?.name);
+    const leagueTierType = resolveLeagueTierType(
+      league.tierType,
+      league.division?.name,
+      league.name,
+      league.division?.order,
+    );
 
     if (seasonIdForEligibility != null && leagueTierType != null) {
       const eligibility = await this.prisma.seasonEligibility.findUnique({
@@ -906,7 +901,7 @@ export class LeaguesService {
       where: { id: leagueId },
       include: {
         seasonTier: { include: { season: true } },
-        division: { select: { name: true } },
+        division: { select: { name: true, order: true } },
         registrations: {
           where: {
             status: RegistrationStatus.APPROVED,
@@ -1192,7 +1187,7 @@ export class LeaguesService {
         card,
         league as typeof league & {
           seasonTier: (typeof league)['seasonTier'];
-          division: { name: string | null };
+          division: { name: string | null; order: number };
         },
         userRow.skillTier,
       );

@@ -40,8 +40,16 @@ export type SeedScheduledMatchResultsSummary = {
   }>;
 };
 
+/** Match rows we backfill when they have no linked MatchResult yet. */
+export const STATUSES_ELIGIBLE_FOR_BACKFILL: MatchStatus[] = [
+  MatchStatus.SCHEDULED,
+  MatchStatus.IN_PROGRESS,
+  MatchStatus.COMPLETED,
+];
+
 /**
- * Fills league matches that are still SCHEDULED or IN_PROGRESS and have no MatchResult yet.
+ * Fills league matches that are SCHEDULED, IN_PROGRESS, or COMPLETED but have no MatchResult yet
+ * (including COMPLETED rows in an inconsistent state after bugs or manual DB edits).
  *
  * Modes (rotated by row index):
  * - manual: submittedBy one player, confirmedBy the opponent (both involved).
@@ -59,7 +67,7 @@ export async function seedScheduledMatchResults(
   const limit = options?.limit;
 
   const eligibleWhere = {
-    status: { in: [MatchStatus.SCHEDULED, MatchStatus.IN_PROGRESS] as MatchStatus[] },
+    status: { in: STATUSES_ELIGIBLE_FOR_BACKFILL },
     NOT: {
       result: {
         isNot: null,

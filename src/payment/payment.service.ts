@@ -426,8 +426,13 @@ export class PaymentService {
       throw new Error('Stripe is not configured');
     }
 
+    const now = new Date();
     const listing = await this.prisma.promotionalCardMarketplaceListing.findFirst({
-      where: { id: listingId, status: PromotionalCardListingStatus.ACTIVE },
+      where: {
+        id: listingId,
+        status: PromotionalCardListingStatus.ACTIVE,
+        OR: [{ listingEndsAt: null }, { listingEndsAt: { gt: now } }],
+      },
       include: { seller: true },
     });
     if (!listing || listing.sellerId === buyerId) {
@@ -437,15 +442,45 @@ export class PaymentService {
       throw new BadRequestException('Price is below Stripe minimum (50 cents)');
     }
 
-    const fee = Math.floor((listing.priceCents * Number(process.env.MARKETPLACE_PLATFORM_FEE_BPS ?? 1000)) / 10000);
+    const ttlMs = Number(process.env.MARKETPLACE_CHECKOUT_TTL_MS ?? 900000);
+    const reservedUntil = new Date(Date.now() + ttlMs);
 
-    await this.prisma.promotionalCardMarketplaceListing.update({
-      where: { id: listingId },
-      data: {
-        buyerId,
-        platformFeeCents: fee,
-      },
-    });
+    if (
+      listing.buyerId &&
+      listing.buyerId !== buyerId &&
+      listing.checkoutReservedUntil &&
+      listing.checkoutReservedUntil > now
+    ) {
+      throw new ConflictException('This listing is reserved for checkout by another buyer');
+    }
+
+    if (
+      listing.buyerId === buyerId &&
+      listing.checkoutReservedUntil &&
+      listing.checkoutReservedUntil > now &&
+      listing.stripePaymentIntentId
+    ) {
+      const pi = await this.stripeService.retrievePaymentIntent(listing.stripePaymentIntentId);
+      if (
+        pi.status === 'requires_payment_method' ||
+        pi.status === 'requires_confirmation' ||
+        pi.status === 'processing' ||
+        pi.status === 'requires_action'
+      ) {
+        await this.prisma.promotionalCardMarketplaceListing.update({
+          where: { id: listingId },
+          data: { checkoutReservedUntil: reservedUntil },
+        });
+        return {
+          clientSecret: pi.client_secret!,
+          paymentIntentId: listing.stripePaymentIntentId,
+        };
+      }
+    }
+
+    const fee = Math.floor(
+      (listing.priceCents * Number(process.env.MARKETPLACE_PLATFORM_FEE_BPS ?? 1000)) / 10000,
+    );
 
     const user = await this.prisma.user.findUnique({
       where: { id: buyerId },
@@ -472,7 +507,12 @@ export class PaymentService {
 
     await this.prisma.promotionalCardMarketplaceListing.update({
       where: { id: listingId },
-      data: { stripePaymentIntentId: paymentIntentId },
+      data: {
+        buyerId,
+        platformFeeCents: fee,
+        checkoutReservedUntil: reservedUntil,
+        stripePaymentIntentId: paymentIntentId,
+      },
     });
 
     return { clientSecret, paymentIntentId };

@@ -27,6 +27,7 @@ import { PromotionalCardsService } from '../promotional-cards/promotional-cards.
 import {
   isElitePremierLeague,
   isIntermediateAcademyFloor,
+  resolveLeagueTierType,
 } from '../promotional-cards/promotional-cards.utils';
 
 const TIER_TYPE_ORDER: TierType[] = ['ACADEMY', 'REGIONAL', 'CONFERENCE', 'PREMIER'];
@@ -78,17 +79,6 @@ function prevTierType(current: TierType): TierType | null {
 function sameOrLowerTierTypes(current: TierType): TierType[] {
   const i = TIER_TYPE_ORDER.indexOf(current);
   return i >= 0 ? TIER_TYPE_ORDER.slice(0, i + 1) : [current];
-}
-
-function tierTypeFromDivisionName(divisionName: string | undefined): TierType | null {
-  if (!divisionName) return null;
-  const map: Record<string, TierType> = {
-    Premier: 'PREMIER',
-    Conference: 'CONFERENCE',
-    Regional: 'REGIONAL',
-    Academy: 'ACADEMY',
-  };
-  return map[divisionName] ?? null;
 }
 
 export function getPromotionEligibility(
@@ -236,8 +226,10 @@ export class PromotionRelegationService {
         },
       },
       select: {
+        name: true,
         tierType: true,
         tiers: true,
+        division: { select: { name: true, order: true } },
         seasonTier: {
           select: {
             tier: true,
@@ -256,7 +248,14 @@ export class PromotionRelegationService {
       },
     });
 
-    const leagueTierType = league?.tierType ?? null;
+    const leagueTierType = league
+      ? resolveLeagueTierType(
+          league.tierType,
+          league.division?.name,
+          league.name,
+          league.division?.order,
+        )
+      : null;
     const leagueSkillTier = league?.seasonTier?.tier ?? (league?.tiers?.[0] as SkillTier | undefined);
     const statistics = league?.playerStatistics ?? [];
 
@@ -356,7 +355,7 @@ export class PromotionRelegationService {
         league: {
           include: {
             seasonTier: true,
-            division: { select: { name: true } },
+            division: { select: { name: true, order: true } },
           },
         },
         playerStatistics: {
@@ -461,8 +460,12 @@ export class PromotionRelegationService {
 
     const currentTopLevelSeasonId = league.seasonId ?? league.seasonTier?.seasonId ?? null;
     const forSeasonId = await this.getNextSeasonId(currentTopLevelSeasonId);
-    const leagueTierType =
-      league.tierType ?? tierTypeFromDivisionName(league.division?.name);
+    const leagueTierType = resolveLeagueTierType(
+      league.tierType,
+      league.division?.name,
+      league.name,
+      league.division?.order,
+    );
     const leagueSkillTier = league.seasonTier?.tier ?? (league.tiers?.[0] as SkillTier | undefined);
 
     const nextSeasonMeta = forSeasonId
@@ -705,15 +708,19 @@ export class PromotionRelegationService {
         name: true,
         seasonTier: { select: { tier: true } },
         tierType: true,
-        division: { select: { name: true } },
+        division: { select: { name: true, order: true } },
         tiers: true,
       },
     });
     if (user && league) {
       const currentSkillTier =
         league.seasonTier?.tier ?? (league.tiers?.[0] as SkillTier | undefined);
-      const currentTierType =
-        league.tierType ?? tierTypeFromDivisionName(league.division?.name);
+      const currentTierType = resolveLeagueTierType(
+        league.tierType,
+        league.division?.name,
+        league.name,
+        league.division?.order,
+      );
       const promotionEligibility =
         currentSkillTier && currentTierType
           ? getPromotionEligibility(currentSkillTier, currentTierType)
@@ -768,15 +775,19 @@ export class PromotionRelegationService {
         name: true,
         seasonTier: { select: { tier: true } },
         tierType: true,
-        division: { select: { name: true } },
+        division: { select: { name: true, order: true } },
         tiers: true,
       },
     });
     if (user && league) {
       const currentSkillTier =
         league.seasonTier?.tier ?? (league.tiers?.[0] as SkillTier | undefined);
-      const currentTierType =
-        league.tierType ?? tierTypeFromDivisionName(league.division?.name);
+      const currentTierType = resolveLeagueTierType(
+        league.tierType,
+        league.division?.name,
+        league.name,
+        league.division?.order,
+      );
       const relegationEligibility =
         currentSkillTier && currentTierType
           ? getRelegationEligibility(currentSkillTier, currentTierType)
@@ -924,7 +935,7 @@ export class PromotionRelegationService {
           fromLeague: {
             include: {
               seasonTier: true,
-              division: { select: { name: true } },
+              division: { select: { name: true, order: true } },
             },
           },
           toLeague: true,
@@ -944,10 +955,15 @@ export class PromotionRelegationService {
         const league = h.fromLeague as typeof h.fromLeague & {
           seasonTier?: { tier: SkillTier };
           tierType?: TierType;
-          division?: { name: string };
+          division?: { name: string; order: number };
         };
         const tier = league.seasonTier?.tier ?? (league.tiers?.[0] as SkillTier | undefined);
-        const tierType = league.tierType ?? tierTypeFromDivisionName(league.division?.name);
+        const tierType = resolveLeagueTierType(
+          league.tierType,
+          league.division?.name,
+          league.name,
+          league.division?.order,
+        );
         if (tier != null && tierType != null) {
           entry.targetDescription = getPromotionHistoryTargetDescription(
             PromotionType.RELEGATION,
@@ -960,10 +976,15 @@ export class PromotionRelegationService {
         const league = h.fromLeague as typeof h.fromLeague & {
           seasonTier?: { tier: SkillTier };
           tierType?: TierType;
-          division?: { name: string };
+          division?: { name: string; order: number };
         };
         const tier = league.seasonTier?.tier ?? (league.tiers?.[0] as SkillTier | undefined);
-        const tierType = league.tierType ?? tierTypeFromDivisionName(league.division?.name);
+        const tierType = resolveLeagueTierType(
+          league.tierType,
+          league.division?.name,
+          league.name,
+          league.division?.order,
+        );
         if (tier != null && tierType != null) {
           entry.targetDescription = getPromotionHistoryTargetDescription(
             PromotionType.PROMOTION,

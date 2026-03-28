@@ -9,6 +9,8 @@ import {
   MatchResultSubmittedEvent,
   PromotionRelegationProcessedEvent,
   WithdrawalOtpRequestedEvent,
+  MarketplaceListingOtpEvent,
+  MarketplaceBuyOtpEvent,
 } from '../events';
 import { formatEligibilityLabel } from '../../promotion-relegation/season-eligibility-messages';
 
@@ -46,6 +48,38 @@ export class EmailListener {
       this.logger.log(`Withdrawal confirmation email sent to ${event.email}`);
     } catch (error) {
       this.logger.error(`Failed to send withdrawal confirmation email: ${error.message}`);
+    }
+  }
+
+  @OnEvent('marketplace.listing.otp')
+  async handleMarketplaceListingOtp(event: MarketplaceListingOtpEvent) {
+    this.logger.log(`Handling marketplace.listing.otp for ${event.email}`);
+    try {
+      await this.emailService.sendMarketplaceListingOtpEmail(
+        event.email,
+        event.otpCode,
+        event.cardLabel,
+        event.priceCents,
+      );
+      this.logger.log(`Marketplace listing OTP email sent to ${event.email}`);
+    } catch (error) {
+      this.logger.error(`Failed to send marketplace listing OTP email: ${error.message}`);
+    }
+  }
+
+  @OnEvent('marketplace.buy.otp')
+  async handleMarketplaceBuyOtp(event: MarketplaceBuyOtpEvent) {
+    this.logger.log(`Handling marketplace.buy.otp for ${event.email}`);
+    try {
+      await this.emailService.sendMarketplaceBuyOtpEmail(
+        event.email,
+        event.otpCode,
+        event.cardLabel,
+        event.priceCents,
+      );
+      this.logger.log(`Marketplace buy OTP email sent to ${event.email}`);
+    } catch (error) {
+      this.logger.error(`Failed to send marketplace buy OTP email: ${error.message}`);
     }
   }
 

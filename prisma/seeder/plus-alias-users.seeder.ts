@@ -43,6 +43,9 @@ async function loadTierBands(prisma: PrismaClient): Promise<TierBand[]> {
 }
 
 function randomRankState(bands: TierBand[]) {
+  if (bands.length === 0) {
+    throw new Error('randomRankState: no tier bands');
+  }
   const band = bands[Math.floor(Math.random() * bands.length)]!;
   const cap = band.maxPoints ?? band.minPoints + 2500;
   const rankPointsTotal = randomIntInclusive(
@@ -60,12 +63,30 @@ function randomRankState(bands: TierBand[]) {
   };
 }
 
+/** INTERMEDIATE / ADVANCED only (for +21..+40 batch). Falls back to defaults if DB bands omit them. */
+function bandsIntermediateOrAdvanced(allBands: TierBand[]): TierBand[] {
+  const eligible = allBands.filter(
+    (b) => b.tier === SkillTier.INTERMEDIATE || b.tier === SkillTier.ADVANCED,
+  );
+  if (eligible.length > 0) {
+    return eligible;
+  }
+  return DEFAULT_TIER_BANDS.filter(
+    (b) => b.tier === SkillTier.INTERMEDIATE || b.tier === SkillTier.ADVANCED,
+  );
+}
+
 const BASE_EMAILS = [
   'engchris95@gmail.com',
   'profchydon@gmail.com',
 ] as const;
 
-const ALIASES_PER_BASE = 20;
+/** First batch: +1..+20 — random skill tier from loaded bands. */
+const ALIASES_FIRST_FROM = 1;
+const ALIASES_FIRST_TO = 20;
+/** Second batch: +21..+40 — INTERMEDIATE or ADVANCED only, 20 more per base. */
+const ALIASES_SECOND_FROM = 21;
+const ALIASES_SECOND_TO = 40;
 
 function plusAliasEmail(baseEmail: string, n: number): string {
   const normalized = baseEmail.trim().toLowerCase();
@@ -79,8 +100,10 @@ function plusAliasEmail(baseEmail: string, n: number): string {
 }
 
 /**
- * Creates up to 40 users: engchris95+1..+20 and profchydon+1..+20 @ gmail.com.
- * Idempotent: skips emails that already exist.
+ * Creates up to 80 users per run (idempotent):
+ * - +1..+20 per base: random tier from rank_thresholds (or defaults).
+ * - +21..+40 per base: INTERMEDIATE or ADVANCED only.
+ * Idempotent: skips emails that already exist (no updates).
  */
 export async function seedPlusAliasUsers(prisma: PrismaClient) {
   console.log('🌱 Starting plus-alias test users seeder...');
@@ -92,63 +115,68 @@ export async function seedPlusAliasUsers(prisma: PrismaClient) {
 
   let created = 0;
   let skipped = 0;
-  let passwordBackfilled = 0;
+
+  const batches: Array<{ from: number; to: number; pickRank: () => ReturnType<typeof randomRankState> }> =
+    [
+      {
+        from: ALIASES_FIRST_FROM,
+        to: ALIASES_FIRST_TO,
+        pickRank: () => randomRankState(tierBands),
+      },
+      {
+        from: ALIASES_SECOND_FROM,
+        to: ALIASES_SECOND_TO,
+        pickRank: () => randomRankState(bandsIntermediateOrAdvanced(tierBands)),
+      },
+    ];
 
   for (const base of BASE_EMAILS) {
     const prefix = base.split('@')[0] ?? 'user';
 
-    for (let i = 1; i <= ALIASES_PER_BASE; i++) {
-      const email = plusAliasEmail(base, i);
+    for (const batch of batches) {
+      for (let i = batch.from; i <= batch.to; i++) {
+        const email = plusAliasEmail(base, i);
 
-      const existing = await prisma.user.findUnique({
-        where: { email },
-      });
+        const existing = await prisma.user.findUnique({
+          where: { email },
+          select: { id: true },
+        });
 
-      if (existing) {
-        if (!existing.password) {
-          await prisma.user.update({
-            where: { id: existing.id },
-            data: {
-              password: passwordHash,
-              emailVerified: true,
-            },
-          });
-          passwordBackfilled++;
-        } else {
+        if (existing) {
           skipped++;
+          continue;
         }
-        continue;
-      }
 
-      const rank = randomRankState(tierBands);
+        const rank = batch.pickRank();
 
-      await prisma.user.create({
-        data: {
-          email,
-          password: passwordHash,
-          firstName: 'Test',
-          lastName: `${prefix} ${i}`,
-          role: UserRole.USER,
-          emailVerified: true,
-          skillTier: rank.skillTier,
-          rankPointsTotal: rank.rankPointsTotal,
-          rankPointsCompetitive: rank.rankPointsCompetitive,
-          rankPointsAdjustment: rank.rankPointsAdjustment,
-          profile: {
-            create: {
-              displayName: `${prefix} ${i}`,
+        await prisma.user.create({
+          data: {
+            email,
+            password: passwordHash,
+            firstName: 'Test',
+            lastName: `${prefix} ${i}`,
+            role: UserRole.USER,
+            emailVerified: true,
+            skillTier: rank.skillTier,
+            rankPointsTotal: rank.rankPointsTotal,
+            rankPointsCompetitive: rank.rankPointsCompetitive,
+            rankPointsAdjustment: rank.rankPointsAdjustment,
+            profile: {
+              create: {
+                displayName: `${prefix} ${i}`,
+              },
             },
           },
-        },
-      });
-      created++;
+        });
+        created++;
+      }
     }
   }
 
   console.log(
-    `✅ Plus-alias users: ${created} created, ${skipped} unchanged (already had password), ${passwordBackfilled} password backfill (OAuth/existing without password).`,
+    `✅ Plus-alias users: ${created} created, ${skipped} skipped (email already exists).`,
   );
-  if (created > 0 || passwordBackfilled > 0) {
+  if (created > 0) {
     console.log(
       '   Password: SEED_PLUS_ALIAS_USERS_PASSWORD env or default TestUser123',
     );

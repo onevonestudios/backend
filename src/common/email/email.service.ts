@@ -97,6 +97,42 @@ export class EmailService {
     await this.sendEmail(email, 'Confirm your withdrawal', html);
   }
 
+  async sendMarketplaceListingOtpEmail(
+    email: string,
+    otp: string,
+    cardLabel: string,
+    priceCents: number,
+  ): Promise<void> {
+    const priceDollars = (priceCents / 100).toFixed(2);
+    const html = this.templateService.renderTemplate('marketplace-listing-otp', {
+      title: 'Confirm your marketplace listing',
+      otp,
+      email,
+      cardLabel,
+      priceDollars,
+    });
+
+    await this.sendEmail(email, 'Confirm your marketplace listing', html);
+  }
+
+  async sendMarketplaceBuyOtpEmail(
+    email: string,
+    otp: string,
+    cardLabel: string,
+    priceCents: number,
+  ): Promise<void> {
+    const priceDollars = (priceCents / 100).toFixed(2);
+    const html = this.templateService.renderTemplate('marketplace-buy-otp', {
+      title: 'Confirm your marketplace purchase',
+      otp,
+      email,
+      cardLabel,
+      priceDollars,
+    });
+
+    await this.sendEmail(email, 'Confirm your marketplace purchase', html);
+  }
+
   async sendPasswordResetEmail(email: string, token: string): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const resetUrl = `${frontendUrl}/reset-password?token=${token}`;

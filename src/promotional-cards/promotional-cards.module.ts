@@ -4,6 +4,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { PaymentModule } from '../payment/payment.module';
 import { PromotionalCardsService } from './promotional-cards.service';
 import { PromotionalCardsController } from './promotional-cards.controller';
+import { AdminPromotionalMarketplaceRatesController } from './admin-promotional-marketplace-rates.controller';
 
 @Module({
   imports: [
@@ -11,7 +12,7 @@ import { PromotionalCardsController } from './promotional-cards.controller';
     NotificationsModule,
     forwardRef(() => PaymentModule),
   ],
-  controllers: [PromotionalCardsController],
+  controllers: [PromotionalCardsController, AdminPromotionalMarketplaceRatesController],
   providers: [PromotionalCardsService],
   exports: [PromotionalCardsService],
 })

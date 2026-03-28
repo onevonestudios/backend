@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -9,10 +10,14 @@ import { PromotionalCardsService } from './promotional-cards.service';
 import { z } from 'zod';
 
 const storeCheckoutSchema = z.object({ skuId: z.string().cuid() });
-const createListingSchema = z.object({
+const sendListingOtpSchema = z.object({
   cardInstanceId: z.string().cuid(),
-  priceCents: z.number().int().positive(),
+  /** USD, e.g. 12.99 */
+  priceDollars: z.number().positive().max(1_000_000),
+  /** Hours until auto-unlist if unsold; omit or null = until seller cancels */
+  listingWindowHours: z.number().int().min(1).max(8760).optional().nullable(),
 });
+const otpBodySchema = z.object({ otp: z.string().regex(/^\d{6}$/, 'OTP must be 6 digits') });
 
 @ApiTags('Promotional cards')
 @Controller('promotional-cards')
@@ -39,6 +44,7 @@ export class PromotionalCardsController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Get('verify/:code')
   @ApiOperation({ summary: 'Verify a promotional card by its public code (embedded in QR)' })
   async verifyByCode(@Param('code') code: string) {
@@ -56,6 +62,20 @@ export class PromotionalCardsController {
   async getMyCards(@CurrentUser() user: { id: string }) {
     const data = await this.promotionalCards.getMyCards(user.id);
     return response(data, 'Your promotional cards');
+  }
+
+  @Get('marketplace/listing-quote/:cardInstanceId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Allowed list price range (from admin rate card) and max listing window for an owned card',
+  })
+  async getListingQuote(
+    @CurrentUser() user: { id: string },
+    @Param('cardInstanceId') cardInstanceId: string,
+  ) {
+    const data = await this.promotionalCards.getListingQuoteForCard(user.id, cardInstanceId);
+    return response(data, 'Listing quote loaded');
   }
 
   @Post('store/checkout')
@@ -76,14 +96,53 @@ export class PromotionalCardsController {
     );
   }
 
-  @Post('marketplace/listings')
+  @Post('marketplace/listings/send-otp')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'List an owned card on the marketplace' })
-  async createListing(@CurrentUser() user: { id: string }, @Body() body: unknown) {
-    const dto = createListingSchema.parse(body);
-    const data = await this.promotionalCards.createListing(user.id, dto.cardInstanceId, dto.priceCents);
+  @ApiOperation({ summary: 'Send email OTP before listing a card on the marketplace' })
+  async sendListingOtp(@CurrentUser() user: { id: string }, @Body() body: unknown) {
+    const dto = sendListingOtpSchema.parse(body);
+    const data = await this.promotionalCards.sendListingOtp(
+      user.id,
+      dto.cardInstanceId,
+      dto.priceDollars,
+      dto.listingWindowHours,
+    );
+    return response(data, 'Verification code sent to your email');
+  }
+
+  @Post('marketplace/listings/confirm')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Confirm listing OTP and create marketplace listing' })
+  async confirmListingOtp(@CurrentUser() user: { id: string }, @Body() body: unknown) {
+    const { otp } = otpBodySchema.parse(body);
+    const data = await this.promotionalCards.confirmListingOtp(user.id, otp);
     return response(data, 'Listing created');
+  }
+
+  @Post('marketplace/listings/:listingId/buy/send-otp')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Send email OTP before paying for a marketplace listing' })
+  async sendBuyOtp(@CurrentUser() user: { id: string }, @Param('listingId') listingId: string) {
+    const data = await this.promotionalCards.sendBuyOtp(user.id, listingId);
+    return response(data, 'Verification code sent to your email');
+  }
+
+  @Post('marketplace/listings/:listingId/buy/confirm')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Confirm buy OTP and create Stripe PaymentIntent for marketplace listing' })
+  async confirmBuyOtp(
+    @CurrentUser() user: { id: string },
+    @Param('listingId') listingId: string,
+    @Body() body: unknown,
+  ) {
+    const { otp } = otpBodySchema.parse(body);
+    await this.promotionalCards.consumeBuyOtpForMarketplacePurchase(user.id, listingId, otp);
+    const data = await this.paymentService.createPaymentIntentForMarketplaceListing(listingId, user.id);
+    return response(data, 'Complete payment to receive the card');
   }
 
   @Delete('marketplace/listings/:listingId')
@@ -98,16 +157,4 @@ export class PromotionalCardsController {
     return response({ ok: true }, 'Listing cancelled');
   }
 
-  @Post('marketplace/listings/:listingId/checkout')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'Pay for a marketplace listing (Stripe)' })
-  async marketplaceCheckout(
-    @CurrentUser() user: { id: string },
-    @Param('listingId') listingId: string,
-  ) {
-    const { clientSecret, paymentIntentId } =
-      await this.paymentService.createPaymentIntentForMarketplaceListing(listingId, user.id);
-    return response({ clientSecret, paymentIntentId }, 'Complete payment to receive the card');
-  }
 }

@@ -81,10 +81,20 @@ export class PaymentWebhookController {
           );
         }
       } else if (purpose === 'promotional_card_store') {
-        await this.promotionalCardsService.fulfillStoreOrderFromPaymentIntent(paymentIntent.id);
+        await this.promotionalCardsService.fulfillStoreOrderFromPaymentIntent(paymentIntent);
       } else if (purpose === 'marketplace_listing_purchase') {
-        await this.promotionalCardsService.fulfillMarketplacePurchase(paymentIntent.id);
+        await this.promotionalCardsService.fulfillMarketplacePurchaseFromPaymentIntent(
+          paymentIntent,
+        );
       }
+    } else if (
+      event.type === 'payment_intent.canceled' ||
+      event.type === 'payment_intent.payment_failed'
+    ) {
+      const paymentIntent = event.data.object as Stripe.PaymentIntent;
+      await this.promotionalCardsService.releaseMarketplaceCheckoutReservationIfPending(
+        paymentIntent,
+      );
     }
 
     return { received: true };

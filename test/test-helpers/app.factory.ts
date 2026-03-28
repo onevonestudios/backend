@@ -43,6 +43,12 @@ function createEmailMock(emailState: EmailMockState): Partial<EmailService> {
     async sendWithdrawalConfirmationEmail() {
       return;
     },
+    async sendMarketplaceListingOtpEmail() {
+      return;
+    },
+    async sendMarketplaceBuyOtpEmail() {
+      return;
+    },
     async sendPasswordResetEmail() {
       return;
     },

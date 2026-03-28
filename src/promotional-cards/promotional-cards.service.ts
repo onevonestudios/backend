@@ -1,9 +1,13 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import {
   NotificationType,
+  OtpType,
   Prisma,
   PromotionalCardInstanceStatus,
+  PromotionalCardOwnershipEventType,
   PromotionalCardProvenance,
   PromotionalCardListingStatus,
   PromotionalCardStoreOrderStatus,
@@ -12,41 +16,110 @@ import {
   TierType,
   WalletTransactionType,
 } from '@prisma/client';
+import type Stripe from 'stripe';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WalletService } from '../payment/wallet.service';
+import { MarketplaceListingOtpEvent, MarketplaceBuyOtpEvent } from '../common/events';
+import { CronSchedule } from '../common/constants/cron-schedule';
+import { hashOtp, verifyOtp } from '../common/utils/otp.util';
 import {
   canUserApplyPromotionalCard,
   newPromotionalCardVerificationCode,
   promotionDestinationForCard,
+  promotionalCatalogId,
+  resolveLeagueTierType,
 } from './promotional-cards.utils';
 
 type PrismaClientLike = Prisma.TransactionClient | PrismaService;
 
-function tierTypeFromDivisionName(divisionName: string | undefined): TierType | null {
-  if (!divisionName) return null;
-  const map: Record<string, TierType> = {
-    Premier: 'PREMIER',
-    Conference: 'CONFERENCE',
-    Regional: 'REGIONAL',
-    Academy: 'ACADEMY',
-  };
-  return map[divisionName] ?? null;
+const CATALOG_SKILL_LABELS: Partial<Record<SkillTier, string>> = {
+  BEGINNER: 'Beginner',
+  INTERMEDIATE: 'Intermediate',
+  ADVANCED: 'Advanced',
+  ELITE: 'Elite',
+};
+
+const CATALOG_TIER_LABELS: Record<TierType, string> = {
+  ACADEMY: 'Academy',
+  REGIONAL: 'Regional',
+  CONFERENCE: 'Conference',
+  PREMIER: 'Premier',
+  LEAGUE: 'Champions League',
+};
+
+function defaultCatalogLabel(skillTier: SkillTier, tierType: TierType): string {
+  return `${CATALOG_SKILL_LABELS[skillTier] ?? skillTier} · ${CATALOG_TIER_LABELS[tierType] ?? tierType}`;
 }
 
 @Injectable()
 export class PromotionalCardsService {
+  private readonly logger = new Logger(PromotionalCardsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly walletService: WalletService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  get minMarketplaceMarkupBps(): number {
-    return Number(process.env.MARKETPLACE_MIN_MARKUP_BPS ?? 500);
+  /** Upsert catalog row so season-end mint never no-ops when seed was skipped. */
+  private async ensurePromotionalCardCatalog(
+    skillTier: SkillTier,
+    tierType: TierType,
+    labelOverride?: string,
+  ) {
+    const label = labelOverride ?? defaultCatalogLabel(skillTier, tierType);
+    const id = promotionalCatalogId(skillTier, tierType);
+    const row = await this.prisma.promotionalCardCatalog.upsert({
+      where: { skillTier_tierType: { skillTier, tierType } },
+      create: { id, skillTier, tierType, label, isActive: true },
+      update: { id, label, isActive: true },
+    });
+    return row;
+  }
+
+  /** Catalog row for Champions qualifier pass (`ELITE` skill tier + `LEAGUE` division key in DB). */
+  private async resolveChampionsQualifierCatalog() {
+    const existing = await this.prisma.promotionalCardCatalog.findUnique({
+      where: { skillTier_tierType: { skillTier: SkillTier.ELITE, tierType: TierType.LEAGUE } },
+    });
+    if (existing) return existing;
+    return this.ensurePromotionalCardCatalog(
+      SkillTier.ELITE,
+      TierType.LEAGUE,
+      `Champions League · ${CATALOG_TIER_LABELS.LEAGUE}`,
+    );
   }
 
   get platformFeeBps(): number {
     return Number(process.env.MARKETPLACE_PLATFORM_FEE_BPS ?? 1000);
+  }
+
+  private async appendOwnershipEvent(
+    tx: Prisma.TransactionClient,
+    params: {
+      instanceId: string;
+      type: PromotionalCardOwnershipEventType;
+      fromUserId?: string | null;
+      toUserId?: string | null;
+      stripePaymentIntentId?: string | null;
+      storeOrderId?: string | null;
+      marketplaceListingId?: string | null;
+      leagueRegistrationId?: string | null;
+    },
+  ): Promise<void> {
+    await tx.promotionalCardOwnershipEvent.create({
+      data: {
+        instanceId: params.instanceId,
+        type: params.type,
+        fromUserId: params.fromUserId ?? undefined,
+        toUserId: params.toUserId ?? undefined,
+        stripePaymentIntentId: params.stripePaymentIntentId ?? undefined,
+        storeOrderId: params.storeOrderId ?? undefined,
+        marketplaceListingId: params.marketplaceListingId ?? undefined,
+        leagueRegistrationId: params.leagueRegistrationId ?? undefined,
+      },
+    });
   }
 
   private async allocateVerificationCode(db: PrismaClientLike): Promise<string> {
@@ -115,14 +188,10 @@ export class PromotionalCardsService {
       return;
     }
 
-    const catalog = await this.prisma.promotionalCardCatalog.findUnique({
-      where: {
-        skillTier_tierType: { skillTier: dest.skillTier, tierType: dest.tierType },
-      },
-    });
-    if (!catalog) {
-      return;
-    }
+    const catalog = await this.ensurePromotionalCardCatalog(dest.skillTier, dest.tierType);
+    this.logger.log(
+      `Promotion Wolf Badge catalog ${dest.skillTier}·${dest.tierType} (${catalog.id}) for leagueSeason ${leagueSeasonId}`,
+    );
 
     const { valueCents, currency } = await this.seasonValueForSkillTier(forSeasonId, dest.skillTier);
 
@@ -138,23 +207,30 @@ export class PromotionalCardsService {
       });
       if (existing) continue;
 
-      const verificationCode = await this.allocateVerificationCode(this.prisma);
-
-      await this.prisma.promotionalCardInstance.create({
-        data: {
-          userId,
-          catalogId: catalog.id,
-          skillTier: dest.skillTier,
-          tierType: dest.tierType,
-          verificationCode,
-          valueCents,
-          currency,
-          status: PromotionalCardInstanceStatus.OWNED,
-          provenance: PromotionalCardProvenance.EARNED,
-          sourceLeagueSeasonId: leagueSeasonId,
-          sourceLeagueId: leagueId,
-          seasonIdForValue: forSeasonId,
-        },
+      await this.prisma.$transaction(async (tx) => {
+        const verificationCode = await this.allocateVerificationCode(tx);
+        const created = await tx.promotionalCardInstance.create({
+          data: {
+            userId,
+            catalogId: catalog.id,
+            skillTier: dest.skillTier,
+            tierType: dest.tierType,
+            verificationCode,
+            valueCents,
+            currency,
+            status: PromotionalCardInstanceStatus.OWNED,
+            provenance: PromotionalCardProvenance.EARNED,
+            sourceLeagueSeasonId: leagueSeasonId,
+            sourceLeagueId: leagueId,
+            seasonIdForValue: forSeasonId,
+          },
+          select: { id: true },
+        });
+        await this.appendOwnershipEvent(tx, {
+          instanceId: created.id,
+          type: PromotionalCardOwnershipEventType.MINT,
+          toUserId: userId,
+        });
       });
 
       await this.notifications.create({
@@ -190,14 +266,10 @@ export class PromotionalCardsService {
       return;
     }
 
-    const catalog = await this.prisma.promotionalCardCatalog.findUnique({
-      where: {
-        skillTier_tierType: { skillTier: SkillTier.ELITE, tierType: TierType.LEAGUE },
-      },
-    });
-    if (!catalog) {
-      return;
-    }
+    const catalog = await this.resolveChampionsQualifierCatalog();
+    this.logger.log(
+      `Champions qualifier catalog ${catalog.skillTier}·${catalog.tierType} (${catalog.id}) for leagueSeason ${leagueSeasonId}`,
+    );
 
     const { valueCents, currency } = await this.seasonValueForSkillTier(forSeasonId, SkillTier.ELITE);
 
@@ -213,23 +285,30 @@ export class PromotionalCardsService {
       });
       if (existing) continue;
 
-      const verificationCode = await this.allocateVerificationCode(this.prisma);
-
-      await this.prisma.promotionalCardInstance.create({
-        data: {
-          userId,
-          catalogId: catalog.id,
-          skillTier: SkillTier.ELITE,
-          tierType: TierType.LEAGUE,
-          verificationCode,
-          valueCents,
-          currency,
-          status: PromotionalCardInstanceStatus.OWNED,
-          provenance: PromotionalCardProvenance.EARNED,
-          sourceLeagueSeasonId: leagueSeasonId,
-          sourceLeagueId: leagueId,
-          seasonIdForValue: forSeasonId,
-        },
+      await this.prisma.$transaction(async (tx) => {
+        const verificationCode = await this.allocateVerificationCode(tx);
+        const created = await tx.promotionalCardInstance.create({
+          data: {
+            userId,
+            catalogId: catalog.id,
+            skillTier: catalog.skillTier,
+            tierType: catalog.tierType,
+            verificationCode,
+            valueCents,
+            currency,
+            status: PromotionalCardInstanceStatus.OWNED,
+            provenance: PromotionalCardProvenance.EARNED,
+            sourceLeagueSeasonId: leagueSeasonId,
+            sourceLeagueId: leagueId,
+            seasonIdForValue: forSeasonId,
+          },
+          select: { id: true },
+        });
+        await this.appendOwnershipEvent(tx, {
+          instanceId: created.id,
+          type: PromotionalCardOwnershipEventType.MINT,
+          toUserId: userId,
+        });
       });
 
       await this.notifications.create({
@@ -305,10 +384,11 @@ export class PromotionalCardsService {
       userId: string;
     },
     league: {
+      name: string;
       seasonTier: { tier: SkillTier } | null;
       tiers: SkillTier[];
       tierType: TierType | null;
-      division?: { name: string | null };
+      division?: { name: string | null; order: number };
     },
     userSkillTier: SkillTier,
   ): void {
@@ -319,8 +399,12 @@ export class PromotionalCardsService {
       throw new BadRequestException('This promotional card cannot be used');
     }
     const leagueSkill = league.seasonTier?.tier ?? league.tiers[0];
-    const leagueDiv =
-      league.tierType ?? tierTypeFromDivisionName(league.division?.name ?? undefined);
+    const leagueDiv = resolveLeagueTierType(
+      league.tierType,
+      league.division?.name,
+      league.name,
+      league.division?.order,
+    );
     if (!leagueSkill || !leagueDiv) {
       throw new BadRequestException('League is missing tier information for promotional cards');
     }
@@ -361,6 +445,13 @@ export class PromotionalCardsService {
       where: { id: cardId },
       data: { status: PromotionalCardInstanceStatus.RESERVED },
     });
+    await this.appendOwnershipEvent(tx, {
+      instanceId: cardId,
+      type: PromotionalCardOwnershipEventType.RESERVE,
+      fromUserId: userId,
+      toUserId: userId,
+      leagueRegistrationId: registrationId,
+    });
     await tx.leagueRegistration.update({
       where: { id: registrationId },
       data: { promotionalCardInstanceId: cardId },
@@ -373,14 +464,30 @@ export class PromotionalCardsService {
       select: { promotionalCardInstanceId: true },
     });
     if (!reg?.promotionalCardInstanceId) return;
+    const cardId = reg.promotionalCardInstanceId;
+    const cardRow = await this.prisma.promotionalCardInstance.findUnique({
+      where: { id: cardId },
+      select: { userId: true },
+    });
+    if (!cardRow) return;
+
     await this.prisma.$transaction(async (tx) => {
-      await tx.promotionalCardInstance.updateMany({
+      const updated = await tx.promotionalCardInstance.updateMany({
         where: {
-          id: reg.promotionalCardInstanceId!,
+          id: cardId,
           status: PromotionalCardInstanceStatus.RESERVED,
         },
         data: { status: PromotionalCardInstanceStatus.OWNED },
       });
+      if (updated.count === 1) {
+        await this.appendOwnershipEvent(tx, {
+          instanceId: cardId,
+          type: PromotionalCardOwnershipEventType.RELEASE_RESERVE,
+          fromUserId: cardRow.userId,
+          toUserId: cardRow.userId,
+          leagueRegistrationId: registrationId,
+        });
+      }
       await tx.leagueRegistration.update({
         where: { id: registrationId },
         data: { promotionalCardInstanceId: null },
@@ -394,10 +501,27 @@ export class PromotionalCardsService {
       select: { promotionalCardInstanceId: true },
     });
     if (!reg?.promotionalCardInstanceId) return;
+    const cardId = reg.promotionalCardInstanceId;
 
-    await this.prisma.promotionalCardInstance.update({
-      where: { id: reg.promotionalCardInstanceId },
-      data: { status: PromotionalCardInstanceStatus.CONSUMED },
+    await this.prisma.$transaction(async (tx) => {
+      const card = await tx.promotionalCardInstance.findUnique({
+        where: { id: cardId },
+        select: { userId: true, status: true },
+      });
+      if (!card || card.status !== PromotionalCardInstanceStatus.RESERVED) {
+        return;
+      }
+      await tx.promotionalCardInstance.update({
+        where: { id: cardId },
+        data: { status: PromotionalCardInstanceStatus.CONSUMED },
+      });
+      await this.appendOwnershipEvent(tx, {
+        instanceId: cardId,
+        type: PromotionalCardOwnershipEventType.CONSUME,
+        fromUserId: card.userId,
+        toUserId: null,
+        leagueRegistrationId: registrationId,
+      });
     });
   }
 
@@ -426,12 +550,37 @@ export class PromotionalCardsService {
     return { order, sku };
   }
 
-  async fulfillStoreOrderFromPaymentIntent(stripePaymentIntentId: string) {
+  /**
+   * Mint from store after Stripe success. Verifies PaymentIntent metadata and amount; idempotent on order status.
+   */
+  async fulfillStoreOrderFromPaymentIntent(paymentIntent: Stripe.PaymentIntent) {
+    const stripePaymentIntentId = paymentIntent.id;
     const order = await this.prisma.promotionalCardStoreOrder.findUnique({
       where: { stripePaymentIntentId },
       include: { sku: { include: { catalog: true } } },
     });
     if (!order || order.status === PromotionalCardStoreOrderStatus.SUCCEEDED) {
+      return;
+    }
+
+    const purpose = paymentIntent.metadata?.purpose;
+    if (purpose !== 'promotional_card_store') {
+      this.logger.warn(
+        `Store fulfill skipped: PI ${stripePaymentIntentId} purpose mismatch (got ${purpose})`,
+      );
+      return;
+    }
+    if (paymentIntent.metadata?.orderId !== order.id || paymentIntent.metadata?.userId !== order.userId) {
+      this.logger.error(
+        `Store fulfill aborted: PI ${stripePaymentIntentId} metadata does not match order ${order.id}`,
+      );
+      return;
+    }
+    const amountReceived = paymentIntent.amount_received ?? paymentIntent.amount;
+    if (amountReceived !== order.amountCents) {
+      this.logger.error(
+        `Store fulfill aborted: PI ${stripePaymentIntentId} amount ${amountReceived} !== order ${order.amountCents}`,
+      );
       return;
     }
 
@@ -454,13 +603,17 @@ export class PromotionalCardsService {
       }
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      const verificationCode = await this.allocateVerificationCode(tx);
-      await tx.promotionalCardStoreOrder.update({
-        where: { id: order.id },
+    const didMint = await this.prisma.$transaction(async (tx) => {
+      const orderUp = await tx.promotionalCardStoreOrder.updateMany({
+        where: { id: order.id, status: PromotionalCardStoreOrderStatus.PENDING },
         data: { status: PromotionalCardStoreOrderStatus.SUCCEEDED },
       });
-      await tx.promotionalCardInstance.create({
+      if (orderUp.count === 0) {
+        return false;
+      }
+
+      const verificationCode = await this.allocateVerificationCode(tx);
+      const created = await tx.promotionalCardInstance.create({
         data: {
           userId: order.userId,
           catalogId: cat.id,
@@ -472,60 +625,445 @@ export class PromotionalCardsService {
           status: PromotionalCardInstanceStatus.OWNED,
           provenance: PromotionalCardProvenance.PURCHASED_STORE,
         },
+        select: { id: true },
       });
+      await this.appendOwnershipEvent(tx, {
+        instanceId: created.id,
+        type: PromotionalCardOwnershipEventType.MINT,
+        toUserId: order.userId,
+        stripePaymentIntentId,
+        storeOrderId: order.id,
+      });
+      return true;
     });
 
-    await this.notifications.create({
-      userId: order.userId,
-      type: NotificationType.PROMOTIONAL_CARD_EARNED,
-      title: 'Promotional card purchased',
-      body: `A ${cat.skillTier} · ${cat.tierType} promotional card was added to your inventory.`,
-      linkUrl: '/dashboard/promotional-cards',
+    if (didMint) {
+      await this.notifications.create({
+        userId: order.userId,
+        type: NotificationType.PROMOTIONAL_CARD_EARNED,
+        title: 'Promotional card purchased',
+        body: `A ${cat.skillTier} · ${cat.tierType} promotional card was added to your inventory.`,
+        linkUrl: '/dashboard/promotional-cards',
+      });
+    }
+  }
+
+  /** Convert USD dollars to integer cents (half-up). */
+  dollarsToCents(priceDollars: number): number {
+    if (!Number.isFinite(priceDollars) || priceDollars <= 0) {
+      throw new BadRequestException('priceDollars must be a positive number');
+    }
+    return Math.round(priceDollars * 100);
+  }
+
+  private priceBoundsFromRate(referencePriceCents: number, marginBps: number) {
+    const m = Math.min(10_000, Math.max(0, marginBps));
+    const minCents = Math.max(1, Math.ceil((referencePriceCents * (10_000 - m)) / 10_000));
+    const maxCents = Math.max(minCents, Math.floor((referencePriceCents * (10_000 + m)) / 10_000));
+    return { minCents, maxCents };
+  }
+
+  async getMarketplaceRateForCatalogId(catalogId: string) {
+    let rate = await this.prisma.promotionalCardMarketplaceRate.findUnique({
+      where: { catalogId },
     });
+    if (!rate) {
+      const sku = await this.prisma.promotionalCardStoreSku.findFirst({
+        where: { catalogId, isActive: true },
+        orderBy: { priceCents: 'asc' },
+      });
+      const ref = sku?.priceCents ?? 5000;
+      rate = await this.prisma.promotionalCardMarketplaceRate.create({
+        data: {
+          catalogId,
+          referencePriceCents: ref,
+          listingMarginBps: 1000,
+          maxListingWindowHours: 720,
+        },
+      });
+    }
+    return rate;
+  }
+
+  private async assertListingPriceAgainstRate(
+    card: { catalogId: string },
+    priceCents: number,
+  ): Promise<void> {
+    const rate = await this.getMarketplaceRateForCatalogId(card.catalogId);
+    const { minCents, maxCents } = this.priceBoundsFromRate(rate.referencePriceCents, rate.listingMarginBps);
+    if (priceCents < minCents || priceCents > maxCents) {
+      throw new BadRequestException(
+        `List price must be between $${(minCents / 100).toFixed(2)} and $${(maxCents / 100).toFixed(2)} for this pass type (±${rate.listingMarginBps / 100}% of the standard rate)`,
+      );
+    }
+  }
+
+  private assertListingWindowHours(
+    rate: { maxListingWindowHours: number | null },
+    listingWindowHours: number | null | undefined,
+  ): void {
+    if (listingWindowHours == null) {
+      return;
+    }
+    if (!Number.isInteger(listingWindowHours) || listingWindowHours < 1) {
+      throw new BadRequestException('listingWindowHours must be a positive integer');
+    }
+    if (rate.maxListingWindowHours != null && listingWindowHours > rate.maxListingWindowHours) {
+      throw new BadRequestException(
+        `Listing window cannot exceed ${rate.maxListingWindowHours} hours for this pass type`,
+      );
+    }
   }
 
   /**
-   * Marketplace: list card at price >= value * (1 + minMarkupBps/10000).
+   * Quote allowed list price range and listing window cap for an owned card (seller).
    */
-  async createListing(userId: string, cardInstanceId: string, priceCents: number) {
+  async getListingQuoteForCard(userId: string, cardInstanceId: string) {
+    const card = await this.loadOwnedCardForListing(userId, cardInstanceId);
+    const rate = await this.getMarketplaceRateForCatalogId(card.catalogId);
+    const { minCents, maxCents } = this.priceBoundsFromRate(rate.referencePriceCents, rate.listingMarginBps);
+    return {
+      cardInstanceId: card.id,
+      catalogLabel: this.cardLabelForInstance(card),
+      referencePriceCents: rate.referencePriceCents,
+      listingMarginBps: rate.listingMarginBps,
+      minPriceCents: minCents,
+      maxPriceCents: maxCents,
+      minPriceDollars: minCents / 100,
+      maxPriceDollars: maxCents / 100,
+      maxListingWindowHours: rate.maxListingWindowHours,
+    };
+  }
+
+  async listMarketplaceRatesAdmin() {
+    const catalogs = await this.prisma.promotionalCardCatalog.findMany({
+      orderBy: [{ skillTier: 'asc' }, { tierType: 'asc' }],
+      include: { marketplaceRate: true },
+    });
+    return catalogs.map((c) => ({
+      catalogId: c.id,
+      skillTier: c.skillTier,
+      tierType: c.tierType,
+      label: c.label,
+      rate: c.marketplaceRate,
+    }));
+  }
+
+  async updateMarketplaceRateAdmin(
+    catalogId: string,
+    body: { referencePriceCents: number; listingMarginBps: number; maxListingWindowHours: number | null },
+  ) {
+    const catalog = await this.prisma.promotionalCardCatalog.findUnique({ where: { id: catalogId } });
+    if (!catalog) {
+      throw new NotFoundException('Catalog not found');
+    }
+    if (body.listingMarginBps < 0 || body.listingMarginBps > 10_000) {
+      throw new BadRequestException('listingMarginBps must be between 0 and 10000');
+    }
+    if (body.referencePriceCents < 1) {
+      throw new BadRequestException('referencePriceCents must be positive');
+    }
+    await this.prisma.promotionalCardMarketplaceRate.upsert({
+      where: { catalogId },
+      create: {
+        catalogId,
+        referencePriceCents: body.referencePriceCents,
+        listingMarginBps: body.listingMarginBps,
+        maxListingWindowHours: body.maxListingWindowHours,
+      },
+      update: {
+        referencePriceCents: body.referencePriceCents,
+        listingMarginBps: body.listingMarginBps,
+        maxListingWindowHours: body.maxListingWindowHours,
+      },
+    });
+    return this.prisma.promotionalCardMarketplaceRate.findUniqueOrThrow({ where: { catalogId } });
+  }
+
+  private async loadOwnedCardForListing(userId: string, cardInstanceId: string) {
     const card = await this.prisma.promotionalCardInstance.findFirst({
       where: {
         id: cardInstanceId,
         userId,
         status: PromotionalCardInstanceStatus.OWNED,
       },
+      include: { catalog: true },
     });
     if (!card) {
       throw new NotFoundException('Card not found or not available to list');
     }
+    return card;
+  }
 
-    const minPrice = Math.ceil(
-      (card.valueCents * (10000 + this.minMarketplaceMarkupBps)) / 10000,
-    );
-    if (priceCents < minPrice) {
-      throw new BadRequestException(
-        `Minimum list price is ${minPrice} cents (${this.minMarketplaceMarkupBps / 100}% above face value)`,
-      );
-    }
+  private cardLabelForInstance(card: {
+    skillTier: SkillTier;
+    tierType: TierType;
+    catalog: { label: string | null } | null;
+  }): string {
+    return card.catalog?.label ?? defaultCatalogLabel(card.skillTier, card.tierType);
+  }
+
+  private async applyMarketplaceListingInTransaction(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    cardInstanceId: string,
+    priceCents: number,
+    listingEndsAt: Date | null,
+  ): Promise<void> {
+    await tx.promotionalCardInstance.update({
+      where: { id: cardInstanceId },
+      data: { status: PromotionalCardInstanceStatus.LISTED },
+    });
+    const listing = await tx.promotionalCardMarketplaceListing.create({
+      data: {
+        cardInstanceId,
+        sellerId: userId,
+        priceCents,
+        status: PromotionalCardListingStatus.ACTIVE,
+        listingEndsAt,
+      },
+      select: { id: true },
+    });
+    await this.appendOwnershipEvent(tx, {
+      instanceId: cardInstanceId,
+      type: PromotionalCardOwnershipEventType.LIST,
+      fromUserId: userId,
+      toUserId: userId,
+      marketplaceListingId: listing.id,
+    });
+  }
+
+  /**
+   * Marketplace listing (internal; primary flow is OTP-gated).
+   */
+  async createListing(
+    userId: string,
+    cardInstanceId: string,
+    priceCents: number,
+    listingEndsAt: Date | null = null,
+  ) {
+    const card = await this.loadOwnedCardForListing(userId, cardInstanceId);
+    await this.assertListingPriceAgainstRate(card, priceCents);
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.promotionalCardInstance.update({
-        where: { id: cardInstanceId },
-        data: { status: PromotionalCardInstanceStatus.LISTED },
-      });
-      await tx.promotionalCardMarketplaceListing.create({
-        data: {
-          cardInstanceId,
-          sellerId: userId,
-          priceCents,
-          status: PromotionalCardListingStatus.ACTIVE,
-        },
-      });
+      await this.applyMarketplaceListingInTransaction(tx, userId, cardInstanceId, priceCents, listingEndsAt);
     });
 
     return this.prisma.promotionalCardMarketplaceListing.findUnique({
       where: { cardInstanceId },
       include: { cardInstance: { include: { catalog: true } }, seller: { select: { id: true, profile: true } } },
+    });
+  }
+
+  async sendListingOtp(
+    userId: string,
+    cardInstanceId: string,
+    priceDollars: number,
+    listingWindowHours: number | null | undefined,
+  ): Promise<{ ok: true }> {
+    const priceCents = this.dollarsToCents(priceDollars);
+    const card = await this.loadOwnedCardForListing(userId, cardInstanceId);
+    const rate = await this.getMarketplaceRateForCatalogId(card.catalogId);
+    await this.assertListingPriceAgainstRate(card, priceCents);
+    this.assertListingWindowHours(rate, listingWindowHours);
+
+    const listingEndsAt =
+      listingWindowHours != null
+        ? new Date(Date.now() + listingWindowHours * 60 * 60 * 1000)
+        : null;
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+    if (!user?.email) {
+      throw new BadRequestException('Account email is required to send verification code');
+    }
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const codeHash = await hashOtp(otpCode);
+    const cardLabel = this.cardLabelForInstance(card);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.otp.updateMany({
+        where: {
+          userId,
+          type: OtpType.MARKETPLACE_LIST_CONFIRMATION,
+          used: false,
+        },
+        data: { used: true },
+      });
+      await tx.otp.create({
+        data: {
+          userId,
+          email: user.email,
+          code: codeHash,
+          type: OtpType.MARKETPLACE_LIST_CONFIRMATION,
+          metadata: {
+            cardInstanceId,
+            priceCents,
+            listingEndsAt: listingEndsAt ? listingEndsAt.toISOString() : null,
+          } as Prisma.InputJsonValue,
+          expiresAt,
+        },
+      });
+    });
+
+    this.eventEmitter.emit(
+      'marketplace.listing.otp',
+      new MarketplaceListingOtpEvent(user.email, otpCode, cardLabel, priceCents),
+    );
+    return { ok: true as const };
+  }
+
+  async confirmListingOtp(userId: string, otpCode: string) {
+    const otpRecords = await this.prisma.otp.findMany({
+      where: {
+        userId,
+        type: OtpType.MARKETPLACE_LIST_CONFIRMATION,
+        used: false,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    let otpRecord: (typeof otpRecords)[0] | null = null;
+    for (const r of otpRecords) {
+      if (await verifyOtp(otpCode, r.code)) {
+        otpRecord = r;
+        break;
+      }
+    }
+    if (!otpRecord) {
+      throw new BadRequestException('Invalid or expired OTP');
+    }
+    const metadata = otpRecord.metadata as {
+      cardInstanceId?: string;
+      priceCents?: number;
+      listingEndsAt?: string | null;
+    } | null;
+    const cardInstanceId =
+      typeof metadata?.cardInstanceId === 'string' ? metadata.cardInstanceId : null;
+    const priceCents = typeof metadata?.priceCents === 'number' ? metadata.priceCents : null;
+    let listingEndsAt: Date | null = null;
+    if (metadata?.listingEndsAt != null) {
+      if (typeof metadata.listingEndsAt === 'string') {
+        const d = new Date(metadata.listingEndsAt);
+        listingEndsAt = Number.isNaN(d.getTime()) ? null : d;
+      }
+    }
+    if (!cardInstanceId || priceCents == null) {
+      throw new BadRequestException('Invalid listing verification data');
+    }
+
+    const card = await this.loadOwnedCardForListing(userId, cardInstanceId);
+    await this.assertListingPriceAgainstRate(card, priceCents);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.otp.update({
+        where: { id: otpRecord!.id },
+        data: { used: true },
+      });
+      await this.applyMarketplaceListingInTransaction(tx, userId, cardInstanceId, priceCents, listingEndsAt);
+    });
+
+    return this.prisma.promotionalCardMarketplaceListing.findUnique({
+      where: { cardInstanceId },
+      include: { cardInstance: { include: { catalog: true } }, seller: { select: { id: true, profile: true } } },
+    });
+  }
+
+  async sendBuyOtp(userId: string, listingId: string): Promise<{ ok: true }> {
+    const now = new Date();
+    const listing = await this.prisma.promotionalCardMarketplaceListing.findFirst({
+      where: {
+        id: listingId,
+        status: PromotionalCardListingStatus.ACTIVE,
+        OR: [{ listingEndsAt: null }, { listingEndsAt: { gt: now } }],
+      },
+      include: {
+        cardInstance: { include: { catalog: true } },
+        seller: { select: { id: true } },
+      },
+    });
+    if (!listing || listing.sellerId === userId) {
+      throw new NotFoundException('Listing not found');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+    if (!user?.email) {
+      throw new BadRequestException('Account email is required to send verification code');
+    }
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const codeHash = await hashOtp(otpCode);
+    const cardLabel = this.cardLabelForInstance(listing.cardInstance);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.otp.updateMany({
+        where: {
+          userId,
+          type: OtpType.MARKETPLACE_BUY_CONFIRMATION,
+          used: false,
+        },
+        data: { used: true },
+      });
+      await tx.otp.create({
+        data: {
+          userId,
+          email: user.email,
+          code: codeHash,
+          type: OtpType.MARKETPLACE_BUY_CONFIRMATION,
+          metadata: { listingId } as Prisma.InputJsonValue,
+          expiresAt,
+        },
+      });
+    });
+
+    this.eventEmitter.emit(
+      'marketplace.buy.otp',
+      new MarketplaceBuyOtpEvent(user.email, otpCode, listingId, cardLabel, listing.priceCents),
+    );
+    return { ok: true as const };
+  }
+
+  /**
+   * Verifies buy OTP, ensures metadata listing matches URL, marks OTP used.
+   * Caller creates the Stripe PaymentIntent (avoids circular PaymentService ↔ PromotionalCardsService import).
+   */
+  async consumeBuyOtpForMarketplacePurchase(userId: string, listingId: string, otpCode: string): Promise<void> {
+    const otpRecords = await this.prisma.otp.findMany({
+      where: {
+        userId,
+        type: OtpType.MARKETPLACE_BUY_CONFIRMATION,
+        used: false,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    let otpRecord: (typeof otpRecords)[0] | null = null;
+    for (const r of otpRecords) {
+      if (await verifyOtp(otpCode, r.code)) {
+        otpRecord = r;
+        break;
+      }
+    }
+    if (!otpRecord) {
+      throw new BadRequestException('Invalid or expired OTP');
+    }
+    const metadata = otpRecord.metadata as { listingId?: string } | null;
+    const otpListingId = typeof metadata?.listingId === 'string' ? metadata.listingId : null;
+    if (!otpListingId || otpListingId !== listingId) {
+      throw new BadRequestException('Invalid purchase verification data');
+    }
+
+    await this.prisma.otp.update({
+      where: { id: otpRecord.id },
+      data: { used: true },
     });
   }
 
@@ -540,65 +1078,127 @@ export class PromotionalCardsService {
     await this.prisma.$transaction(async (tx) => {
       await tx.promotionalCardMarketplaceListing.update({
         where: { id: listingId },
-        data: { status: PromotionalCardListingStatus.CANCELLED, cancelledAt: new Date() },
+        data: {
+          status: PromotionalCardListingStatus.CANCELLED,
+          cancelledAt: new Date(),
+          buyerId: null,
+          stripePaymentIntentId: null,
+          checkoutReservedUntil: null,
+          platformFeeCents: 0,
+          listingEndsAt: null,
+        },
       });
       await tx.promotionalCardInstance.update({
         where: { id: listing.cardInstanceId },
         data: { status: PromotionalCardInstanceStatus.OWNED },
       });
+      await this.appendOwnershipEvent(tx, {
+        instanceId: listing.cardInstanceId,
+        type: PromotionalCardOwnershipEventType.DELIST,
+        fromUserId: userId,
+        toUserId: userId,
+        marketplaceListingId: listingId,
+      });
     });
   }
 
+  /**
+   * Auto-remove listings whose listing window has ended (unsold). Idempotent per listing.
+   */
+  async expireDueMarketplaceListings(): Promise<number> {
+    const now = new Date();
+    const due = await this.prisma.promotionalCardMarketplaceListing.findMany({
+      where: {
+        status: PromotionalCardListingStatus.ACTIVE,
+        listingEndsAt: { lte: now },
+      },
+      select: { id: true, sellerId: true },
+    });
+    let n = 0;
+    for (const row of due) {
+      try {
+        await this.cancelListing(row.sellerId, row.id);
+        n += 1;
+      } catch (e) {
+        this.logger.warn(`expireDueMarketplaceListings: skip ${row.id}: ${e}`);
+      }
+    }
+    return n;
+  }
+
+  @Cron(CronSchedule.EVERY_5_MINUTES)
+  async handleMarketplaceListingExpiryCron(): Promise<void> {
+    const n = await this.expireDueMarketplaceListings();
+    if (n > 0) {
+      this.logger.log(`Expired ${n} marketplace listing(s) (listing window ended)`);
+    }
+  }
+
   async listActiveMarketplace() {
+    const now = new Date();
     return this.prisma.promotionalCardMarketplaceListing.findMany({
-      where: { status: PromotionalCardListingStatus.ACTIVE },
+      where: {
+        status: PromotionalCardListingStatus.ACTIVE,
+        OR: [{ listingEndsAt: null }, { listingEndsAt: { gt: now } }],
+      },
       orderBy: { createdAt: 'desc' },
       include: {
         cardInstance: { include: { catalog: true } },
-        seller: { select: { id: true, profile: { select: { displayName: true, avatarUrl: true } } } },
+        seller: {
+          select: {
+            id: true,
+            profile: { select: { displayName: true, avatarUrl: true, bio: true } },
+          },
+        },
       },
     });
   }
 
-  async fulfillMarketplacePurchase(stripePaymentIntentId: string) {
-    const listing = await this.prisma.promotionalCardMarketplaceListing.findUnique({
-      where: { stripePaymentIntentId },
-      include: { cardInstance: true },
+  /**
+   * Clear buyer checkout reservation when Stripe cancels or fails the PaymentIntent.
+   */
+  async releaseMarketplaceCheckoutReservationIfPending(paymentIntent: Stripe.PaymentIntent): Promise<void> {
+    const purpose = paymentIntent.metadata?.purpose;
+    if (purpose !== 'marketplace_listing_purchase') {
+      return;
+    }
+    const listingId = paymentIntent.metadata?.listingId;
+    if (!listingId) {
+      return;
+    }
+    await this.prisma.promotionalCardMarketplaceListing.updateMany({
+      where: {
+        id: listingId,
+        stripePaymentIntentId: paymentIntent.id,
+        status: PromotionalCardListingStatus.ACTIVE,
+      },
+      data: {
+        buyerId: null,
+        stripePaymentIntentId: null,
+        checkoutReservedUntil: null,
+        platformFeeCents: 0,
+      },
     });
-    if (!listing) {
-      return;
-    }
-    if (listing.status === PromotionalCardListingStatus.SOLD) {
-      return;
-    }
-    if (listing.status !== PromotionalCardListingStatus.ACTIVE) {
-      return;
-    }
+  }
 
-    const buyerId = listing.buyerId;
-    if (!buyerId) return;
-
+  private async ensureMarketplaceSellerPayout(listing: {
+    id: string;
+    sellerId: string;
+    priceCents: number;
+    platformFeeCents: number | null;
+  }): Promise<void> {
+    const existing = await this.prisma.walletTransaction.findFirst({
+      where: {
+        referenceType: 'PromotionalCardMarketplaceListing',
+        referenceId: listing.id,
+        type: WalletTransactionType.MARKETPLACE_SELL_CREDIT,
+      },
+    });
+    if (existing) {
+      return;
+    }
     const fee = listing.platformFeeCents ?? 0;
     const sellerProceeds = Math.max(0, listing.priceCents - fee);
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.promotionalCardMarketplaceListing.update({
-        where: { id: listing.id },
-        data: {
-          status: PromotionalCardListingStatus.SOLD,
-          soldAt: new Date(),
-        },
-      });
-      await tx.promotionalCardInstance.update({
-        where: { id: listing.cardInstanceId },
-        data: {
-          userId: buyerId,
-          status: PromotionalCardInstanceStatus.OWNED,
-          provenance: PromotionalCardProvenance.PURCHASED_MARKETPLACE,
-        },
-      });
-    });
-
     if (sellerProceeds > 0) {
       await this.walletService.addFunds(
         listing.sellerId,
@@ -608,6 +1208,137 @@ export class PromotionalCardsService {
         listing.id,
       );
     }
+  }
+
+  /**
+   * Transfer card to buyer after marketplace payment succeeds. Verifies PI metadata, amount, and listing/card state.
+   */
+  async fulfillMarketplacePurchaseFromPaymentIntent(paymentIntent: Stripe.PaymentIntent) {
+    const stripePaymentIntentId = paymentIntent.id;
+    const listing = await this.prisma.promotionalCardMarketplaceListing.findUnique({
+      where: { stripePaymentIntentId },
+      include: { cardInstance: true },
+    });
+    if (!listing) {
+      return;
+    }
+
+    if (listing.status === PromotionalCardListingStatus.SOLD) {
+      await this.ensureMarketplaceSellerPayout(listing);
+      return;
+    }
+    if (listing.status !== PromotionalCardListingStatus.ACTIVE) {
+      return;
+    }
+
+    const purpose = paymentIntent.metadata?.purpose;
+    if (purpose !== 'marketplace_listing_purchase') {
+      this.logger.warn(
+        `Marketplace fulfill skipped: PI ${stripePaymentIntentId} purpose mismatch (got ${purpose})`,
+      );
+      return;
+    }
+    if (paymentIntent.metadata?.listingId !== listing.id) {
+      this.logger.error(
+        `Marketplace fulfill aborted: PI metadata listingId does not match listing ${listing.id}`,
+      );
+      return;
+    }
+
+    const buyerId = listing.buyerId;
+    if (!buyerId) {
+      this.logger.error(`Marketplace fulfill aborted: no buyer on listing ${listing.id}`);
+      return;
+    }
+    if (paymentIntent.metadata?.userId !== buyerId) {
+      this.logger.error(
+        `Marketplace fulfill aborted: PI buyer metadata does not match listing for ${listing.id}`,
+      );
+      return;
+    }
+
+    const amountReceived = paymentIntent.amount_received ?? paymentIntent.amount;
+    if (amountReceived !== listing.priceCents) {
+      this.logger.error(
+        `Marketplace fulfill aborted: PI amount ${amountReceived} !== listing price ${listing.priceCents}`,
+      );
+      return;
+    }
+    const piCurrency = (paymentIntent.currency ?? 'usd').toLowerCase();
+    const listingCurrency = (listing.currency ?? 'usd').toLowerCase();
+    if (piCurrency !== listingCurrency) {
+      this.logger.error(
+        `Marketplace fulfill aborted: currency mismatch PI ${piCurrency} vs listing ${listingCurrency}`,
+      );
+      return;
+    }
+
+    if (listing.cardInstance.userId !== listing.sellerId) {
+      this.logger.error(
+        `Marketplace fulfill aborted: card owner ${listing.cardInstance.userId} is not seller ${listing.sellerId}`,
+      );
+      return;
+    }
+    if (listing.cardInstance.status !== PromotionalCardInstanceStatus.LISTED) {
+      this.logger.error(
+        `Marketplace fulfill aborted: card ${listing.cardInstanceId} status ${listing.cardInstance.status} is not LISTED`,
+      );
+      return;
+    }
+
+    const sellerId = listing.sellerId;
+
+    const transferred = await this.prisma.$transaction(async (tx) => {
+      const cardUp = await tx.promotionalCardInstance.updateMany({
+        where: {
+          id: listing.cardInstanceId,
+          userId: sellerId,
+          status: PromotionalCardInstanceStatus.LISTED,
+        },
+        data: {
+          userId: buyerId,
+          status: PromotionalCardInstanceStatus.OWNED,
+          provenance: PromotionalCardProvenance.PURCHASED_MARKETPLACE,
+        },
+      });
+      if (cardUp.count === 0) {
+        return false;
+      }
+
+      const sold = await tx.promotionalCardMarketplaceListing.updateMany({
+        where: {
+          id: listing.id,
+          status: PromotionalCardListingStatus.ACTIVE,
+          stripePaymentIntentId,
+          buyerId,
+        },
+        data: {
+          status: PromotionalCardListingStatus.SOLD,
+          soldAt: new Date(),
+        },
+      });
+      if (sold.count === 0) {
+        throw new Error(
+          `Marketplace listing ${listing.id} did not update after card transfer — rolled back`,
+        );
+      }
+
+      await this.appendOwnershipEvent(tx, {
+        instanceId: listing.cardInstanceId,
+        type: PromotionalCardOwnershipEventType.TRANSFER,
+        fromUserId: sellerId,
+        toUserId: buyerId,
+        stripePaymentIntentId,
+        marketplaceListingId: listing.id,
+      });
+      return true;
+    });
+
+    if (!transferred) {
+      return;
+    }
+
+    await this.ensureMarketplaceSellerPayout(listing);
 
     await this.notifications.create({
       userId: buyerId,

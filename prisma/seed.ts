@@ -15,11 +15,11 @@ dotenv.config();
 const prisma = new PrismaClient();
 
 async function main() {
-  await seedGameVersions(prisma);
-  await seedRankThresholds(prisma);
-  await seedAdmin(prisma);
-  await seedPlusAliasUsers(prisma);
-  await seedDivisions(prisma);
+  // await seedGameVersions(prisma);
+  // await seedRankThresholds(prisma);
+  // await seedAdmin(prisma);
+  // await seedPlusAliasUsers(prisma);
+  // await seedDivisions(prisma);
   await seedPromotionalCards(prisma);
   // await seedSeasons(prisma);
   // await seedPlayerStatistics(prisma);

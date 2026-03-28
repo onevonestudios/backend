@@ -1,6 +1,20 @@
 import { randomBytes } from 'crypto';
 import { SkillTier, TierType } from '@prisma/client';
 
+/** Stable `promotional_card_catalog.id` for the Champions League pass row (ELITE · LEAGUE). */
+export const CHAMPIONS_LEAGUE_CATALOG_ID = 'cl_catalog_champions_league_pass';
+
+/**
+ * Deterministic catalog primary key: `cl_catalog_<skillTier>_<tierType>` (snake segments),
+ * except Champions pass which uses {@link CHAMPIONS_LEAGUE_CATALOG_ID}.
+ */
+export function promotionalCatalogId(skillTier: SkillTier, tierType: TierType): string {
+  if (skillTier === 'ELITE' && tierType === 'LEAGUE') {
+    return CHAMPIONS_LEAGUE_CATALOG_ID;
+  }
+  return `cl_catalog_${skillTier.toLowerCase()}_${tierType.toLowerCase()}`;
+}
+
 export const SKILL_TIER_ORDER: SkillTier[] = [
   'BEGINNER',
   'INTERMEDIATE',
@@ -47,6 +61,65 @@ export function canUserApplyPromotionalCard(
 export function nextTierType(current: TierType): TierType {
   const i = TIER_TYPE_ORDER.indexOf(current);
   return i < TIER_TYPE_ORDER.length - 1 ? TIER_TYPE_ORDER[i + 1]! : current;
+}
+
+/** Exact division name → tier type (matches `Division.name` from seeders). */
+export function tierTypeFromDivisionName(divisionName: string | null | undefined): TierType | null {
+  if (!divisionName?.trim()) return null;
+  const map: Record<string, TierType> = {
+    Premier: 'PREMIER',
+    Conference: 'CONFERENCE',
+    Regional: 'REGIONAL',
+    Academy: 'ACADEMY',
+  };
+  return map[divisionName.trim()] ?? null;
+}
+
+/**
+ * Maps `Division.order` from league seed filenames (`01-premier` … `04-academy`) to ladder tier.
+ * Smaller order = higher division (Premier).
+ */
+export const DIVISION_ORDER_TO_TIER_TYPE: Record<number, TierType> = {
+  1: 'PREMIER',
+  2: 'CONFERENCE',
+  3: 'REGIONAL',
+  4: 'ACADEMY',
+};
+
+export function tierTypeFromDivisionOrder(order: number | null | undefined): TierType | null {
+  if (order == null || !Number.isFinite(order)) return null;
+  return DIVISION_ORDER_TO_TIER_TYPE[order] ?? null;
+}
+
+/**
+ * Resolve division ladder tier for a league: prefer DB `tierType`, then exact division name,
+ * then `Division.order` (when loaded from DB), then substring match on division or league name
+ * (legacy / incomplete data).
+ */
+export function resolveLeagueTierType(
+  explicit: TierType | null | undefined,
+  divisionName?: string | null,
+  leagueName?: string | null,
+  divisionOrder?: number | null,
+): TierType | null {
+  if (explicit) return explicit;
+  const exact = tierTypeFromDivisionName(divisionName);
+  if (exact) return exact;
+  const fromOrder = tierTypeFromDivisionOrder(divisionOrder);
+  if (fromOrder) return fromOrder;
+  const fromDiv = inferTierTypeFromLooseText(divisionName);
+  if (fromDiv) return fromDiv;
+  return inferTierTypeFromLooseText(leagueName);
+}
+
+function inferTierTypeFromLooseText(text: string | null | undefined): TierType | null {
+  if (!text?.trim()) return null;
+  const t = text.toLowerCase();
+  if (/\bpremier\b/.test(t)) return 'PREMIER';
+  if (/\bconference\b/.test(t)) return 'CONFERENCE';
+  if (/\bregional\b/.test(t)) return 'REGIONAL';
+  if (/\bacademy\b/.test(t)) return 'ACADEMY';
+  return null;
 }
 
 /**

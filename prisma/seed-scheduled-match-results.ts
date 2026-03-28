@@ -32,7 +32,7 @@ async function main() {
   const limit = parseLimit(process.env.SEED_MATCH_RESULTS_LIMIT);
 
   console.log(
-    '🌱 Seeding random results for SCHEDULED / IN_PROGRESS league matches (no MatchResult row yet)...\n',
+    '🌱 Seeding random results for SCHEDULED / IN_PROGRESS / COMPLETED league matches (no MatchResult row yet)...\n',
   );
   if (leagueNameContains) {
     console.log(`   Filter: league name contains (case-insensitive): "${leagueNameContains}"`);
@@ -52,7 +52,7 @@ async function main() {
     console.log('\n✅ No eligible matches found. Nothing to do.');
     await logScheduledMatchResultEligibilityHints(prisma, leagueNameContains ?? null);
     console.log(
-      '\n   Tips: run from `backend/` (or rely on .env next to `backend/`), generate fixtures for a league, and use a DB that still has unfilled SCHEDULED/IN_PROGRESS matches.',
+      '\n   Tips: run from `backend/` (or rely on `.env` next to `backend/`), generate fixtures for a league, and use a DB that still has matches without a MatchResult (SCHEDULED, IN_PROGRESS, or inconsistent COMPLETED).',
     );
     await prisma.$disconnect();
     return;

@@ -179,6 +179,8 @@ enum OtpType {
   PASSWORD_RESET
   PHONE_VERIFICATION
   WITHDRAWAL_CONFIRMATION
+  MARKETPLACE_LIST_CONFIRMATION
+  MARKETPLACE_BUY_CONFIRMATION
 }
 
 // User & Profile Models
@@ -247,6 +249,8 @@ model User {
   promotionalCardStoreOrders  PromotionalCardStoreOrder[]
   marketplaceListingsAsSeller PromotionalCardMarketplaceListing[] @relation("MarketplaceSeller")
   marketplaceListingsAsBuyer    PromotionalCardMarketplaceListing[] @relation("MarketplaceBuyer")
+  promotionalCardOwnershipEventsFrom PromotionalCardOwnershipEvent[] @relation("PromotionalCardOwnershipFrom")
+  promotionalCardOwnershipEventsTo   PromotionalCardOwnershipEvent[] @relation("PromotionalCardOwnershipTo")
 
   @@index([email])
   @@index([emailVerified])
@@ -1109,6 +1113,8 @@ enum NotificationType {
   MATCH_SCHEDULE_UPDATED
   SEASON_ELIGIBILITY_UPDATED
   PROMOTIONAL_CARD_EARNED
+  MARKETPLACE_LISTED
+  MARKETPLACE_PURCHASED
 }
 
 model Notification {
@@ -1157,8 +1163,19 @@ enum PromotionalCardStoreOrderStatus {
   FAILED
 }
 
+/** Append-only ledger for mint, transfers, listing, reservation, and consume (NFT-style audit trail). */
+enum PromotionalCardOwnershipEventType {
+  MINT
+  TRANSFER
+  LIST
+  DELIST
+  RESERVE
+  RELEASE_RESERVE
+  CONSUME
+}
+
 model PromotionalCardCatalog {
-  id        String    @id @default(cuid())
+  id        String    @id
   skillTier SkillTier
   tierType  TierType
   label     String?
@@ -1166,11 +1183,30 @@ model PromotionalCardCatalog {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
-  instances PromotionalCardInstance[]
-  storeSkus PromotionalCardStoreSku[]
+  instances            PromotionalCardInstance[]
+  storeSkus            PromotionalCardStoreSku[]
+  marketplaceRate      PromotionalCardMarketplaceRate?
 
   @@unique([skillTier, tierType])
   @@map("promotional_card_catalog")
+}
+
+/** Admin-managed reference price and allowed listing margin per card catalog (e.g. Elite Premier). */
+model PromotionalCardMarketplaceRate {
+  id                    String   @id @default(cuid())
+  catalogId             String   @unique
+  /** Standard rate for this pass type (cents). */
+  referencePriceCents   Int
+  /** Half-width from reference: min = ref×(1−m/10000), max = ref×(1+m/10000). e.g. 1000 = ±10%. */
+  listingMarginBps      Int      @default(1000)
+  /** Max hours a seller may set for “listing window”; null = no cap. */
+  maxListingWindowHours Int?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  catalog PromotionalCardCatalog @relation(fields: [catalogId], references: [id], onDelete: Cascade)
+
+  @@map("promotional_card_marketplace_rates")
 }
 
 model PromotionalCardStoreSku {
@@ -1232,6 +1268,7 @@ model PromotionalCardInstance {
   sourceLeagueSeason LeagueSeason? @relation("EarnedFromLeagueSeason", fields: [sourceLeagueSeasonId], references: [id], onDelete: SetNull)
   consumedByRegistration LeagueRegistration? @relation("RegistrationPromotionalCard")
   marketplaceListing PromotionalCardMarketplaceListing?
+  ownershipEvents      PromotionalCardOwnershipEvent[]
 
   @@unique([userId, sourceLeagueSeasonId, catalogId])
   @@index([userId])
@@ -1251,6 +1288,13 @@ model PromotionalCardMarketplaceListing {
   status                PromotionalCardListingStatus @default(ACTIVE)
   stripePaymentIntentId String?                      @unique
   platformFeeCents      Int                          @default(0)
+  /** When set and in the future, another buyer cannot start checkout (unless expired first). */
+  checkoutReservedUntil DateTime?
+  /**
+   * When this listing is automatically removed from the market if unsold (“listing window”).
+   * Null = stays listed until sold or seller cancels.
+   */
+  listingEndsAt         DateTime?
   createdAt             DateTime                     @default(now())
   soldAt                DateTime?
   cancelledAt           DateTime?
@@ -1262,6 +1306,27 @@ model PromotionalCardMarketplaceListing {
   @@index([sellerId])
   @@index([status])
   @@map("promotional_card_marketplace_listings")
+}
+
+model PromotionalCardOwnershipEvent {
+  id                    String                          @id @default(cuid())
+  instanceId            String
+  type                  PromotionalCardOwnershipEventType
+  fromUserId            String?
+  toUserId              String?
+  stripePaymentIntentId String?
+  storeOrderId          String?
+  marketplaceListingId  String?
+  leagueRegistrationId  String?
+  createdAt             DateTime                        @default(now())
+
+  instance PromotionalCardInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  fromUser User?                   @relation("PromotionalCardOwnershipFrom", fields: [fromUserId], references: [id], onDelete: SetNull)
+  toUser   User?                   @relation("PromotionalCardOwnershipTo", fields: [toUserId], references: [id], onDelete: SetNull)
+
+  @@index([instanceId])
+  @@index([createdAt])
+  @@map("promotional_card_ownership_events")
 }
 
 // Admin audit log
