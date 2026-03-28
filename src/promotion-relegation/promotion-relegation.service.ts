@@ -528,26 +528,24 @@ export class PromotionRelegationService {
       });
     };
 
-    if (leagueTierType != null && leagueSkillTier != null && forSeasonId != null) {
+    if (leagueTierType != null && leagueSkillTier != null) {
       for (const stat of top3) {
-        if (leagueTierType === 'PREMIER') {
-          await mergeEligibility(stat.userId, stat.user.skillTier, leagueSkillTier, ['PREMIER']);
-        } else {
-          await mergeEligibility(stat.userId, stat.user.skillTier, leagueSkillTier, [
-            nextTierType(leagueTierType),
-          ]);
-        }
+        const promotionEligibility = getPromotionEligibility(leagueSkillTier, leagueTierType);
+        await mergeEligibility(
+          stat.userId,
+          stat.user.skillTier,
+          promotionEligibility.skillTier,
+          promotionEligibility.allowedTierTypes,
+        );
         if (!elitePremier) {
-          const promoSkillTier = leagueSkillTier;
-          const promoAllowed: TierType[] =
-            leagueTierType === 'PREMIER'
-              ? ['PREMIER']
-              : [nextTierType(leagueTierType)];
           await this.processPromotion(
             stat.userId,
             season.leagueId,
             seasonId,
-            toEligPayload(promoSkillTier, promoAllowed),
+            toEligPayload(
+              promotionEligibility.skillTier,
+              promotionEligibility.allowedTierTypes,
+            ),
           );
           promotionsCount += 1;
         }
@@ -584,20 +582,6 @@ export class PromotionRelegationService {
           leagueSkillTier,
           [leagueTierType],
         );
-      }
-    } else if (leagueTierType != null && leagueSkillTier != null) {
-      for (const stat of top3) {
-        if (!elitePremier) {
-          await this.processPromotion(stat.userId, season.leagueId, seasonId);
-          promotionsCount += 1;
-        }
-      }
-      for (const stat of bottom3ForRelegation) {
-        if (intermediateAcademy) {
-          continue;
-        }
-        await this.processRelegation(stat.userId, season.leagueId, seasonId);
-        relegationsCount += 1;
       }
     }
 

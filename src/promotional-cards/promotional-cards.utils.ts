@@ -58,6 +58,11 @@ export function canUserApplyPromotionalCard(
   return skillTierIndex(userSkillTier) >= skillTierIndex(cardSkillTier);
 }
 
+export function nextSkillTier(current: SkillTier): SkillTier {
+  const i = SKILL_TIER_ORDER.indexOf(current);
+  return i < SKILL_TIER_ORDER.length - 1 ? SKILL_TIER_ORDER[i + 1]! : current;
+}
+
 export function nextTierType(current: TierType): TierType {
   const i = TIER_TYPE_ORDER.indexOf(current);
   return i < TIER_TYPE_ORDER.length - 1 ? TIER_TYPE_ORDER[i + 1]! : current;
@@ -134,7 +139,7 @@ export function promotionDestinationForCard(
     return null;
   }
   if (leagueTierType === 'PREMIER') {
-    return { skillTier: leagueSkillTier, tierType: 'PREMIER' };
+    return { skillTier: nextSkillTier(leagueSkillTier), tierType: 'ACADEMY' };
   }
   return { skillTier: leagueSkillTier, tierType: nextTierType(leagueTierType) };
 }

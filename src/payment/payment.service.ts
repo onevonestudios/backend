@@ -312,6 +312,84 @@ export class PaymentService {
     return { updated: true };
   }
 
+  async confirmPromotionalCardStoreOrder(
+    orderId: string,
+  ): Promise<{ updated: boolean }> {
+    const order = await this.prisma.promotionalCardStoreOrder.findUnique({
+      where: { id: orderId },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Store order not found');
+    }
+
+    if (order.status === PromotionalCardStoreOrderStatus.SUCCEEDED) {
+      return { updated: false };
+    }
+
+    if (!order.stripePaymentIntentId) {
+      throw new BadRequestException(
+        'Store order has no Stripe PaymentIntent; cannot confirm from Stripe',
+      );
+    }
+
+    const intent = await this.stripeService.retrievePaymentIntent(
+      order.stripePaymentIntentId,
+    );
+
+    if (intent.status !== 'succeeded') {
+      throw new BadRequestException(
+        `Stripe payment status is "${intent.status}", not succeeded. Cannot mark as paid.`,
+      );
+    }
+
+    await this.promotionalCardsService.fulfillStoreOrderFromPaymentIntent(intent);
+
+    return { updated: true };
+  }
+
+  async cancelPendingPromotionalCardStoreOrder(
+    orderId: string,
+    userId: string,
+  ): Promise<{ deleted: boolean; fulfilled: boolean }> {
+    const order = await this.prisma.promotionalCardStoreOrder.findUnique({
+      where: { id: orderId },
+    });
+
+    if (!order || order.userId !== userId) {
+      throw new NotFoundException('Store order not found');
+    }
+
+    if (order.status === PromotionalCardStoreOrderStatus.SUCCEEDED) {
+      return { deleted: false, fulfilled: true };
+    }
+
+    if (order.status !== PromotionalCardStoreOrderStatus.PENDING) {
+      throw new BadRequestException('Only pending store orders can be removed');
+    }
+
+    if (order.stripePaymentIntentId) {
+      const intent = await this.stripeService.retrievePaymentIntent(
+        order.stripePaymentIntentId,
+      );
+
+      if (intent.status === 'succeeded') {
+        await this.promotionalCardsService.fulfillStoreOrderFromPaymentIntent(intent);
+        return { deleted: false, fulfilled: true };
+      }
+
+      if (intent.status !== 'canceled') {
+        await this.stripeService.cancelPaymentIntent(order.stripePaymentIntentId);
+      }
+    }
+
+    await this.prisma.promotionalCardStoreOrder.delete({
+      where: { id: order.id },
+    });
+
+    return { deleted: true, fulfilled: false };
+  }
+
   async getSupportDonationsForAdmin(params: {
     userId?: string;
     dateFrom?: Date;

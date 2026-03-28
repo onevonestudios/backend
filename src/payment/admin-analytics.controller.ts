@@ -37,6 +37,12 @@ export class AdminAnalyticsController {
           select: { id: true },
         });
     const effectiveSeasonId = sid ?? activeSeason?.id;
+    const effectiveSeason = effectiveSeasonId
+      ? await this.prisma.season.findUnique({
+          where: { id: effectiveSeasonId },
+          select: { startDate: true, endDate: true },
+        })
+      : null;
 
     const leagueWhereSeason =
       effectiveSeasonId
@@ -50,13 +56,20 @@ export class AdminAnalyticsController {
 
     const [
       totalRevenueResult,
+      totalPromoRevenueResult,
       totalRefundResult,
       revenueThisSeasonResult,
+      promoRevenueThisSeasonResult,
       refundThisSeasonResult,
       totalRegistrationCount,
+      totalPromoOrderCount,
     ] = await Promise.all([
       this.prisma.payment.aggregate({
         where: { status: PaymentStatus.SUCCEEDED },
+        _sum: { amountCents: true },
+      }),
+      this.prisma.promotionalCardStoreOrder.aggregate({
+        where: { status: 'SUCCEEDED' as const },
         _sum: { amountCents: true },
       }),
       this.prisma.payment.aggregate({
@@ -68,6 +81,18 @@ export class AdminAnalyticsController {
             where: {
               status: PaymentStatus.SUCCEEDED,
               leagueRegistration: { league: leagueWhereSeason },
+            },
+            _sum: { amountCents: true },
+          })
+        : Promise.resolve({ _sum: { amountCents: 0 } }),
+      effectiveSeason
+        ? this.prisma.promotionalCardStoreOrder.aggregate({
+            where: {
+              status: 'SUCCEEDED' as const,
+              createdAt: {
+                gte: effectiveSeason.startDate,
+                lte: effectiveSeason.endDate,
+              },
             },
             _sum: { amountCents: true },
           })
@@ -89,23 +114,37 @@ export class AdminAnalyticsController {
             },
           })
         : Promise.resolve(0),
+      this.prisma.promotionalCardStoreOrder.count({
+        where: { status: 'SUCCEEDED' as const },
+      }),
     ]);
 
-    const totalRevenueCents = totalRevenueResult._sum.amountCents ?? 0;
+    const registrationRevenueCents = totalRevenueResult._sum.amountCents ?? 0;
+    const promotionalCardRevenueCents = totalPromoRevenueResult._sum.amountCents ?? 0;
+    const totalRevenueCents = registrationRevenueCents + promotionalCardRevenueCents;
     const totalRefundedCents = totalRefundResult._sum.amountCents ?? 0;
     const revenueThisSeasonCents =
-      revenueThisSeasonResult._sum.amountCents ?? 0;
+      (revenueThisSeasonResult._sum.amountCents ?? 0) +
+      (promoRevenueThisSeasonResult._sum.amountCents ?? 0);
     const refundThisSeasonCents =
       refundThisSeasonResult._sum.amountCents ?? 0;
 
     return response(
       {
         totalRevenueCents,
+        registrationRevenueCents,
+        promotionalCardRevenueCents,
         totalRefundedCents,
         netRevenueCents: Math.max(0, totalRevenueCents - totalRefundedCents),
         revenueThisSeasonCents,
+        promotionalCardRevenueThisSeasonCents: promoRevenueThisSeasonResult._sum.amountCents ?? 0,
         refundThisSeasonCents,
         totalRegistrationCount,
+        totalPromotionalCardOrderCount: totalPromoOrderCount,
+        revenueBySource: {
+          LEAGUE_REGISTRATIONS: registrationRevenueCents,
+          PROMOTIONAL_CARD_STORE: promotionalCardRevenueCents,
+        },
       },
       'Overview retrieved',
     );
@@ -288,8 +327,58 @@ export class AdminAnalyticsController {
       },
     });
 
+    const promoWhere: any = { status: 'SUCCEEDED' as const };
+    if (!leagueId) {
+      if (dateFrom || dateTo) {
+        promoWhere.createdAt = {};
+        if (dateFrom) {
+          promoWhere.createdAt.gte = new Date(dateFrom);
+        }
+        if (dateTo) {
+          const end = new Date(dateTo);
+          end.setHours(23, 59, 59, 999);
+          promoWhere.createdAt.lte = end;
+        }
+      }
+      if (seasonId) {
+        const season = await this.prisma.season.findUnique({
+          where: { id: seasonId },
+          select: { startDate: true, endDate: true },
+        });
+        if (season) {
+          promoWhere.createdAt = {
+            ...(promoWhere.createdAt ?? {}),
+            gte: season.startDate,
+            lte: season.endDate,
+          };
+        } else {
+          promoWhere.id = '__season_not_found__';
+        }
+      }
+    } else {
+      promoWhere.id = '__league_filter_excludes_store_orders__';
+    }
+
+    const storeOrders = await this.prisma.promotionalCardStoreOrder.findMany({
+      where: promoWhere,
+      select: {
+        amountCents: true,
+        sku: {
+          select: {
+            catalog: {
+              select: {
+                skillTier: true,
+                tierType: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
     const byTier: Record<string, { revenueCents: number; count: number }> = {};
     const byTierType: Record<string, { revenueCents: number; count: number }> = {};
+    const bySource: Record<string, { revenueCents: number; count: number }> = {};
 
     const normalizeType = (v: string | null | undefined): string => {
       const s = (v ?? '').toString().trim().toUpperCase();
@@ -314,12 +403,42 @@ export class AdminAnalyticsController {
       }
       byTierType[typeKey].revenueCents += p.amountCents;
       byTierType[typeKey].count += 1;
+
+      if (!bySource.LEAGUE_REGISTRATIONS) {
+        bySource.LEAGUE_REGISTRATIONS = { revenueCents: 0, count: 0 };
+      }
+      bySource.LEAGUE_REGISTRATIONS.revenueCents += p.amountCents;
+      bySource.LEAGUE_REGISTRATIONS.count += 1;
+    }
+
+    for (const order of storeOrders) {
+      const tierKey = String(order.sku.catalog.skillTier ?? 'UNKNOWN');
+      const typeKey = normalizeType(order.sku.catalog.tierType);
+
+      if (!byTier[tierKey]) {
+        byTier[tierKey] = { revenueCents: 0, count: 0 };
+      }
+      byTier[tierKey].revenueCents += order.amountCents;
+      byTier[tierKey].count += 1;
+
+      if (!byTierType[typeKey]) {
+        byTierType[typeKey] = { revenueCents: 0, count: 0 };
+      }
+      byTierType[typeKey].revenueCents += order.amountCents;
+      byTierType[typeKey].count += 1;
+
+      if (!bySource.PROMOTIONAL_CARD_STORE) {
+        bySource.PROMOTIONAL_CARD_STORE = { revenueCents: 0, count: 0 };
+      }
+      bySource.PROMOTIONAL_CARD_STORE.revenueCents += order.amountCents;
+      bySource.PROMOTIONAL_CARD_STORE.count += 1;
     }
 
     return response(
       {
         byTier,
         byTierType,
+        bySource,
       },
       'Breakdown retrieved',
     );

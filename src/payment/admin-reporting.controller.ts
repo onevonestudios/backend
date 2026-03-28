@@ -35,6 +35,12 @@ export class AdminReportingController {
   ): Promise<ReturnType<typeof response>> {
     const sid = seasonId?.trim() || null;
     const leagueWhere = sid ? leagueSeasonWhere(sid) : undefined;
+    const season = sid
+      ? await this.prisma.season.findUnique({
+          where: { id: sid },
+          select: { startDate: true, endDate: true },
+        })
+      : null;
 
     const paymentWhere = sid
       ? {
@@ -53,6 +59,21 @@ export class AdminReportingController {
           },
         }
       : { status: PaymentStatus.REFUNDED };
+
+    const storeOrderWhere = sid
+      ? season
+        ? {
+            status: 'SUCCEEDED' as const,
+            createdAt: {
+              gte: season.startDate,
+              lte: season.endDate,
+            },
+          }
+        : {
+            status: 'SUCCEEDED' as const,
+            id: '__season_not_found__',
+          }
+      : { status: 'SUCCEEDED' as const };
 
     const disputeWherePending = sid
       ? { status: DisputeStatus.PENDING, matchResult: { match: { league: leagueSeasonWhere(sid) } } }
@@ -74,8 +95,10 @@ export class AdminReportingController {
       cancelled,
       draft,
       revenueAgg,
+      storeRevenueAgg,
       refundAgg,
       paidCount,
+      paidStoreOrdersCount,
       openDisputes,
       resolvedDisputes,
       seasonsCount,
@@ -106,11 +129,16 @@ export class AdminReportingController {
         where: paymentWhere,
         _sum: { amountCents: true },
       }),
+      this.prisma.promotionalCardStoreOrder.aggregate({
+        where: storeOrderWhere,
+        _sum: { amountCents: true },
+      }),
       this.prisma.payment.aggregate({
         where: refundWhere,
         _sum: { amountCents: true },
       }),
       this.prisma.payment.count({ where: paymentWhere }),
+      this.prisma.promotionalCardStoreOrder.count({ where: storeOrderWhere }),
       this.prisma.matchDispute.count({ where: disputeWherePending }),
       this.prisma.matchDispute.count({ where: disputeWhereResolved }),
       this.prisma.season.count(),
@@ -125,16 +153,25 @@ export class AdminReportingController {
       DRAFT: draft,
     };
 
-    const totalRevenueCents = revenueAgg._sum.amountCents ?? 0;
+    const registrationRevenueCents = revenueAgg._sum.amountCents ?? 0;
+    const promotionalCardRevenueCents = storeRevenueAgg._sum.amountCents ?? 0;
+    const totalRevenueCents = registrationRevenueCents + promotionalCardRevenueCents;
     const totalRefundedCents = refundAgg._sum.amountCents ?? 0;
     const data = {
       totalUsers,
       totalLeagues,
       leaguesByStatus,
       totalRevenueCents,
+      registrationRevenueCents,
+      promotionalCardRevenueCents,
       totalRefundedCents,
       netRevenueCents: Math.max(0, totalRevenueCents - totalRefundedCents),
       paidRegistrationCount: paidCount,
+      paidPromotionalCardOrderCount: paidStoreOrdersCount,
+      revenueBySource: {
+        LEAGUE_REGISTRATIONS: registrationRevenueCents,
+        PROMOTIONAL_CARD_STORE: promotionalCardRevenueCents,
+      },
       openDisputesCount: openDisputes,
       resolvedDisputesCount: resolvedDisputes,
       seasonsCount,

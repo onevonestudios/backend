@@ -55,4 +55,9 @@ export class StripeService {
     const stripe = this.getClient();
     return stripe.paymentIntents.retrieve(paymentIntentId);
   }
+
+  async cancelPaymentIntent(paymentIntentId: string): Promise<Stripe.PaymentIntent> {
+    const stripe = this.getClient();
+    return stripe.paymentIntents.cancel(paymentIntentId);
+  }
 }

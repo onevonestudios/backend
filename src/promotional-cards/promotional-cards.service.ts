@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
@@ -361,6 +361,207 @@ export class PromotionalCardsService {
     });
   }
 
+  private async getAdminCatalogEntry(id: string) {
+    const entry = await this.prisma.promotionalCardCatalog.findUnique({
+      where: { id },
+      include: {
+        storeSkus: {
+          orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
+        },
+        _count: {
+          select: { instances: true },
+        },
+      },
+    });
+    if (!entry) {
+      throw new NotFoundException('Promotional card catalog entry not found');
+    }
+
+    const { storeSkus, _count, ...catalog } = entry;
+    return {
+      ...catalog,
+      storeSku: storeSkus.find((storeSku) => storeSku.isActive) ?? storeSkus[0] ?? null,
+      instanceCount: _count.instances,
+    };
+  }
+
+  async getAdminCatalog() {
+    const entries = await this.prisma.promotionalCardCatalog.findMany({
+      orderBy: [{ skillTier: 'desc' }, { tierType: 'desc' }],
+      include: {
+        storeSkus: {
+          orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
+        },
+        _count: {
+          select: { instances: true },
+        },
+      },
+    });
+
+    return entries.map(({ storeSkus, _count, ...catalog }) => ({
+      ...catalog,
+      storeSku: storeSkus.find((storeSku) => storeSku.isActive) ?? storeSkus[0] ?? null,
+      instanceCount: _count.instances,
+    }));
+  }
+
+  async createAdminCatalogEntry(dto: {
+    skillTier: SkillTier;
+    tierType: TierType;
+    label?: string | null;
+    isActive?: boolean;
+    priceCents: number;
+    currency?: string;
+    skuActive?: boolean;
+  }) {
+    const existing = await this.prisma.promotionalCardCatalog.findUnique({
+      where: {
+        skillTier_tierType: {
+          skillTier: dto.skillTier,
+          tierType: dto.tierType,
+        },
+      },
+    });
+    if (existing) {
+      throw new ConflictException('A promotional card catalog entry already exists for this tier and division');
+    }
+
+    const currency = (dto.currency ?? 'usd').trim().toLowerCase();
+    const label = dto.label?.trim() || defaultCatalogLabel(dto.skillTier, dto.tierType);
+    const id = promotionalCatalogId(dto.skillTier, dto.tierType);
+
+    await this.prisma.$transaction(async (tx) => {
+      const catalog = await tx.promotionalCardCatalog.create({
+        data: {
+          id,
+          skillTier: dto.skillTier,
+          tierType: dto.tierType,
+          label,
+          isActive: dto.isActive ?? true,
+        },
+      });
+
+      await tx.promotionalCardStoreSku.create({
+        data: {
+          catalogId: catalog.id,
+          priceCents: dto.priceCents,
+          currency,
+          isActive: dto.skuActive ?? true,
+        },
+      });
+    });
+
+    const created = await this.prisma.promotionalCardCatalog.findUnique({
+      where: {
+        skillTier_tierType: {
+          skillTier: dto.skillTier,
+          tierType: dto.tierType,
+        },
+      },
+      select: { id: true },
+    });
+    if (!created) {
+      throw new NotFoundException('Promotional card catalog entry not found after creation');
+    }
+
+    return this.getAdminCatalogEntry(created.id);
+  }
+
+  async updateAdminCatalogEntry(
+    id: string,
+    dto: {
+      label?: string | null;
+      isActive?: boolean;
+      priceCents?: number;
+      currency?: string;
+      skuActive?: boolean;
+    },
+  ) {
+    const existing = await this.prisma.promotionalCardCatalog.findUnique({
+      where: { id },
+      include: {
+        storeSkus: {
+          orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
+        },
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException('Promotional card catalog entry not found');
+    }
+
+    const shouldUpdateSku =
+      dto.priceCents !== undefined || dto.currency !== undefined || dto.skuActive !== undefined;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.promotionalCardCatalog.update({
+        where: { id },
+        data: {
+          ...(dto.label !== undefined && { label: dto.label?.trim() || null }),
+          ...(dto.isActive !== undefined && { isActive: dto.isActive }),
+        },
+      });
+
+      if (!shouldUpdateSku) {
+        return;
+      }
+
+      const primarySku = existing.storeSkus.find((storeSku) => storeSku.isActive) ?? existing.storeSkus[0];
+      if (primarySku) {
+        await tx.promotionalCardStoreSku.update({
+          where: { id: primarySku.id },
+          data: {
+            ...(dto.priceCents !== undefined && { priceCents: dto.priceCents }),
+            ...(dto.currency !== undefined && { currency: dto.currency.trim().toLowerCase() }),
+            ...(dto.skuActive !== undefined && { isActive: dto.skuActive }),
+          },
+        });
+        return;
+      }
+
+      await tx.promotionalCardStoreSku.create({
+        data: {
+          catalogId: id,
+          priceCents: dto.priceCents ?? 0,
+          currency: dto.currency?.trim().toLowerCase() ?? 'usd',
+          isActive: dto.skuActive ?? true,
+        },
+      });
+    });
+
+    return this.getAdminCatalogEntry(id);
+  }
+
+  async deleteAdminCatalogEntry(id: string) {
+    const catalog = await this.prisma.promotionalCardCatalog.findUnique({
+      where: { id },
+      include: {
+        _count: {
+          select: { instances: true },
+        },
+      },
+    });
+    if (!catalog) {
+      throw new NotFoundException('Promotional card catalog entry not found');
+    }
+
+    const storeOrderCount = await this.prisma.promotionalCardStoreOrder.count({
+      where: {
+        sku: {
+          catalogId: id,
+        },
+      },
+    });
+
+    if (catalog._count.instances > 0 || storeOrderCount > 0) {
+      throw new BadRequestException(
+        'This promotional card catalog entry already has issued cards or store orders. Deactivate it instead.',
+      );
+    }
+
+    await this.prisma.promotionalCardCatalog.delete({ where: { id } });
+    return { ok: true };
+  }
+
   async getMyCards(userId: string) {
     return this.prisma.promotionalCardInstance.findMany({
       where: { userId },
@@ -370,6 +571,188 @@ export class PromotionalCardsService {
         marketplaceListing: true,
         consumedByRegistration: {
           include: { league: { select: { id: true, name: true } } },
+        },
+      },
+    });
+  }
+
+  private async getAdminCardInstance(id: string) {
+    const card = await this.prisma.promotionalCardInstance.findUnique({
+      where: { id },
+      include: {
+        catalog: { select: { label: true } },
+        user: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+        marketplaceListing: {
+          select: { id: true, priceCents: true, currency: true, status: true, createdAt: true },
+        },
+        consumedByRegistration: {
+          select: {
+            id: true,
+            status: true,
+            league: { select: { id: true, name: true } },
+          },
+        },
+        sourceLeagueSeason: {
+          select: {
+            id: true,
+            league: { select: { id: true, name: true } },
+          },
+        },
+      },
+    });
+    if (!card) {
+      throw new NotFoundException('Promotional card instance not found');
+    }
+    return card;
+  }
+
+  async getAdminCardInstances() {
+    return this.prisma.promotionalCardInstance.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        catalog: { select: { label: true } },
+        user: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+        marketplaceListing: {
+          select: { id: true, priceCents: true, currency: true, status: true, createdAt: true },
+        },
+        consumedByRegistration: {
+          select: {
+            id: true,
+            status: true,
+            league: { select: { id: true, name: true } },
+          },
+        },
+        sourceLeagueSeason: {
+          select: {
+            id: true,
+            league: { select: { id: true, name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async voidAdminCardInstance(id: string) {
+    const card = await this.getAdminCardInstance(id);
+
+    if (card.status === PromotionalCardInstanceStatus.VOIDED) {
+      return card;
+    }
+
+    if (card.status === PromotionalCardInstanceStatus.CONSUMED) {
+      throw new BadRequestException('Consumed cards cannot be voided');
+    }
+
+    if (card.status === PromotionalCardInstanceStatus.RESERVED) {
+      throw new BadRequestException(
+        'Reserved cards are attached to a registration. Release the registration first before voiding the card.',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (card.marketplaceListing?.status === PromotionalCardListingStatus.ACTIVE) {
+        await tx.promotionalCardMarketplaceListing.update({
+          where: { id: card.marketplaceListing.id },
+          data: {
+            status: PromotionalCardListingStatus.CANCELLED,
+            cancelledAt: new Date(),
+          },
+        });
+      }
+
+      await tx.promotionalCardInstance.update({
+        where: { id },
+        data: { status: PromotionalCardInstanceStatus.VOIDED },
+      });
+    });
+
+    return this.getAdminCardInstance(id);
+  }
+
+  private async getAdminMarketplaceListing(id: string) {
+    const listing = await this.prisma.promotionalCardMarketplaceListing.findUnique({
+      where: { id },
+      include: {
+        cardInstance: {
+          include: {
+            catalog: { select: { label: true } },
+            user: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+          },
+        },
+        seller: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+        buyer: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+      },
+    });
+    if (!listing) {
+      throw new NotFoundException('Marketplace listing not found');
+    }
+    return listing;
+  }
+
+  async getAdminMarketplaceListings() {
+    return this.prisma.promotionalCardMarketplaceListing.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        cardInstance: {
+          include: {
+            catalog: { select: { label: true } },
+            user: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+          },
+        },
+        seller: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+        buyer: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+      },
+    });
+  }
+
+  async cancelAdminMarketplaceListing(id: string) {
+    const listing = await this.getAdminMarketplaceListing(id);
+
+    if (listing.status !== PromotionalCardListingStatus.ACTIVE) {
+      throw new BadRequestException('Only active marketplace listings can be cancelled');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.promotionalCardMarketplaceListing.update({
+        where: { id },
+        data: {
+          status: PromotionalCardListingStatus.CANCELLED,
+          cancelledAt: new Date(),
+        },
+      });
+
+      await tx.promotionalCardInstance.updateMany({
+        where: {
+          id: listing.cardInstanceId,
+          status: PromotionalCardInstanceStatus.LISTED,
+        },
+        data: { status: PromotionalCardInstanceStatus.OWNED },
+      });
+    });
+
+    return this.getAdminMarketplaceListing(id);
+  }
+
+  async getAdminStoreOrders() {
+    return this.prisma.promotionalCardStoreOrder.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+        sku: {
+          select: {
+            id: true,
+            priceCents: true,
+            currency: true,
+            isActive: true,
+            catalog: {
+              select: {
+                id: true,
+                skillTier: true,
+                tierType: true,
+                label: true,
+              },
+            },
+          },
         },
       },
     });
@@ -808,19 +1191,35 @@ export class PromotionalCardsService {
     userId: string,
     cardInstanceId: string,
     priceCents: number,
+    currency: string,
     listingEndsAt: Date | null,
   ): Promise<void> {
     await tx.promotionalCardInstance.update({
       where: { id: cardInstanceId },
       data: { status: PromotionalCardInstanceStatus.LISTED },
     });
-    const listing = await tx.promotionalCardMarketplaceListing.create({
-      data: {
+    const listing = await tx.promotionalCardMarketplaceListing.upsert({
+      where: { cardInstanceId },
+      create: {
         cardInstanceId,
         sellerId: userId,
         priceCents,
+        currency,
         status: PromotionalCardListingStatus.ACTIVE,
         listingEndsAt,
+      },
+      update: {
+        sellerId: userId,
+        buyerId: null,
+        priceCents,
+        currency,
+        status: PromotionalCardListingStatus.ACTIVE,
+        stripePaymentIntentId: null,
+        platformFeeCents: 0,
+        checkoutReservedUntil: null,
+        listingEndsAt,
+        soldAt: null,
+        cancelledAt: null,
       },
       select: { id: true },
     });
@@ -846,7 +1245,14 @@ export class PromotionalCardsService {
     await this.assertListingPriceAgainstRate(card, priceCents);
 
     await this.prisma.$transaction(async (tx) => {
-      await this.applyMarketplaceListingInTransaction(tx, userId, cardInstanceId, priceCents, listingEndsAt);
+      await this.applyMarketplaceListingInTransaction(
+        tx,
+        userId,
+        cardInstanceId,
+        priceCents,
+        card.currency.toLowerCase(),
+        listingEndsAt,
+      );
     });
 
     return this.prisma.promotionalCardMarketplaceListing.findUnique({
@@ -964,7 +1370,14 @@ export class PromotionalCardsService {
         where: { id: otpRecord!.id },
         data: { used: true },
       });
-      await this.applyMarketplaceListingInTransaction(tx, userId, cardInstanceId, priceCents, listingEndsAt);
+      await this.applyMarketplaceListingInTransaction(
+        tx,
+        userId,
+        cardInstanceId,
+        priceCents,
+        card.currency.toLowerCase(),
+        listingEndsAt,
+      );
     });
 
     return this.prisma.promotionalCardMarketplaceListing.findUnique({
