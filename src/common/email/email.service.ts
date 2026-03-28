@@ -78,23 +78,25 @@ export class EmailService {
   }
 
   async sendVerificationEmail(email: string, otp: string): Promise<void> {
+    const subject = 'Your oneVone verification code';
     const html = this.templateService.renderTemplate('verification-email', {
-      title: 'Verify your oneVone account',
+      title: subject,
       otp,
       email,
     });
 
-    await this.sendEmail(email, 'Verify your oneVone account', html);
+    await this.sendEmail(email, subject, html);
   }
 
   async sendWithdrawalConfirmationEmail(email: string, otp: string): Promise<void> {
+    const subject = 'Confirm your wallet withdrawal — oneVone';
     const html = this.templateService.renderTemplate('withdrawal-confirmation-email', {
-      title: 'Confirm your withdrawal',
+      title: subject,
       otp,
       email,
     });
 
-    await this.sendEmail(email, 'Confirm your withdrawal', html);
+    await this.sendEmail(email, subject, html);
   }
 
   async sendMarketplaceListingOtpEmail(
@@ -104,15 +106,16 @@ export class EmailService {
     priceCents: number,
   ): Promise<void> {
     const priceDollars = (priceCents / 100).toFixed(2);
+    const subject = 'Confirm your listing — oneVone marketplace';
     const html = this.templateService.renderTemplate('marketplace-listing-otp', {
-      title: 'Confirm your marketplace listing',
+      title: subject,
       otp,
       email,
       cardLabel,
       priceDollars,
     });
 
-    await this.sendEmail(email, 'Confirm your marketplace listing', html);
+    await this.sendEmail(email, subject, html);
   }
 
   async sendMarketplaceBuyOtpEmail(
@@ -122,66 +125,74 @@ export class EmailService {
     priceCents: number,
   ): Promise<void> {
     const priceDollars = (priceCents / 100).toFixed(2);
+    const subject = 'Confirm your purchase — oneVone marketplace';
     const html = this.templateService.renderTemplate('marketplace-buy-otp', {
-      title: 'Confirm your marketplace purchase',
+      title: subject,
       otp,
       email,
       cardLabel,
       priceDollars,
     });
 
-    await this.sendEmail(email, 'Confirm your marketplace purchase', html);
+    await this.sendEmail(email, subject, html);
   }
 
   async sendPasswordResetEmail(email: string, token: string): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const resetUrl = `${frontendUrl}/reset-password?token=${token}`;
 
+    const subject = 'Reset your password — oneVone';
     const html = this.templateService.renderTemplate('password-reset', {
-      title: 'Reset your oneVone password',
+      title: subject,
       resetUrl,
       frontendUrl,
     });
 
-    await this.sendEmail(email, 'Reset your oneVone password', html);
+    await this.sendEmail(email, subject, html);
   }
 
   async sendAdminInvitationEmail(email: string, firstName: string, token: string): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const inviteUrl = `${frontendUrl}/auth/invite?token=${token}`;
 
+    const subject = "You're invited — oneVone Admin";
     const html = this.templateService.renderTemplate('admin-invitation', {
-      title: 'You have been invited to join oneVone',
+      title: subject,
       firstName,
       inviteUrl,
       frontendUrl,
     });
 
-    await this.sendEmail(email, 'Invitation to join oneVone Admin', html);
+    await this.sendEmail(email, subject, html);
   }
 
   async sendSkillVerificationNotification(email: string, status: 'approved' | 'rejected', notes?: string): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
+    const subject =
+      status === 'approved'
+        ? 'Your skill verification was approved'
+        : 'Update on your skill verification';
     const html = this.templateService.renderTemplate('skill-verification', {
-      title: `Skill Verification ${status === 'approved' ? 'Approved' : 'Rejected'}`,
+      title: subject,
       status,
       notes,
       frontendUrl,
     });
 
-    await this.sendEmail(email, `Skill Verification ${status === 'approved' ? 'Approved' : 'Rejected'}`, html);
+    await this.sendEmail(email, subject, html);
   }
 
   async sendMatchResultConfirmationRequest(email: string, opponentName: string, score: string): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
+    const subject = 'Confirm your match result — oneVone';
     const html = this.templateService.renderTemplate('match-confirmation', {
-      title: 'Match Result Confirmation Required',
+      title: subject,
       opponentName,
       score,
       frontendUrl,
     });
 
-    await this.sendEmail(email, 'Match Result Confirmation Required', html);
+    await this.sendEmail(email, subject, html);
   }
 
   async sendPromotionRelegationNotification(
@@ -192,10 +203,13 @@ export class EmailService {
     eligibilitySeasonName?: string,
   ): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
-    const subject = type === 'promotion' ? 'Promotion' : 'Relegation';
+    const subject =
+      type === 'promotion'
+        ? "You're promoted — next season is set"
+        : 'Your league placement for next season';
 
     const html = this.templateService.renderTemplate('promotion-relegation', {
-      title: `${subject} Notice`,
+      title: subject,
       type,
       currentPlacementLabel,
       frontendUrl,
@@ -203,7 +217,7 @@ export class EmailService {
       eligibilitySeasonName: eligibilitySeasonName ?? null,
     });
 
-    await this.sendEmail(email, `${subject} Notice`, html);
+    await this.sendEmail(email, subject, html);
   }
 
   async sendMatchReminderEmail(
@@ -218,10 +232,10 @@ export class EmailService {
     },
   ): Promise<void> {
     const subject = options.minutesBefore
-      ? `Match in ${options.minutesBefore} minutes – oneVoneStudios`
+      ? `Match in ${options.minutesBefore} minutes — oneVone`
       : options.isOneHour
-        ? 'Match in 1 hour – oneVoneStudios'
-        : 'Match in 24 hours – oneVoneStudios';
+        ? 'Match in 1 hour — oneVone'
+        : 'Match in 24 hours — oneVone';
 
     const html = this.templateService.renderTemplate('match-reminder', {
       title: subject,
@@ -241,7 +255,7 @@ export class EmailService {
       leagueUrl: string;
     },
   ): Promise<void> {
-    const subject = `Match Schedule Updated – oneVoneStudios`;
+    const subject = 'Match time updated — oneVone';
     const html = this.templateService.renderTemplate('match-schedule-updated', {
       title: subject,
       ...options,

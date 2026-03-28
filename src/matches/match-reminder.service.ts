@@ -11,7 +11,6 @@ import { formatDateTimeForTimezone } from '../common/utils/timezone.util';
 const TWENTY_FOUR_HOUR_MS = 24 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const WINDOW_MINUTES = 15;
-const ONE_MINUTE_MS = 60 * 1000;
 
 const REMINDER_TYPE_TO_NOTIFICATION: Record<MatchReminderType, NotificationType> = {
   [MatchReminderType.TWENTY_FOUR_HOUR]: NotificationType.MATCH_REMINDER_24H,
@@ -162,20 +161,16 @@ export class MatchReminderService {
   async sendKickOffReminders() {
     const now = new Date();
     this.logger.log(
-      `League kick-off reminders (15/5/1 min): running (now=${now.toISOString()})`,
+      `League kick-off reminders (15/5 min): running (now=${now.toISOString()})`,
     );
     const frontendUrl = this.configService.app.frontendUrl ?? '';
 
     const WINDOW_HALF_SEC = 30;
-    for (const minutes of [15, 5, 1] as const) {
+    for (const minutes of [15, 5] as const) {
       const windowStart = new Date(Math.floor((now.getTime() + (minutes * 60 - WINDOW_HALF_SEC) * 1000) / 1000) * 1000);
       const windowEnd = new Date(Math.floor((now.getTime() + (minutes * 60 + WINDOW_HALF_SEC) * 1000) / 1000) * 1000);
       const type =
-        minutes === 15
-          ? MatchReminderType.FIFTEEN_MINUTES
-          : minutes === 5
-            ? MatchReminderType.FIVE_MINUTES
-            : MatchReminderType.ONE_MINUTE;
+        minutes === 15 ? MatchReminderType.FIFTEEN_MINUTES : MatchReminderType.FIVE_MINUTES;
 
       await this.sendShortRemindersInWindow(windowStart, windowEnd, type, minutes, frontendUrl);
     }

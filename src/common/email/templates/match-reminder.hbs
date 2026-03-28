@@ -1,35 +1,63 @@
-<h1 style="font-size: 36px; font-weight: 900; line-height: 1.1; color: #0f172a; text-transform: uppercase; margin: 0 0 16px 0; text-align: center; letter-spacing: -1px;">
-  MATCH <span style="color: #eab308;">REMINDER</span>
-</h1>
-<p style="font-size: 16px; font-weight: 500; line-height: 1.6; color: #475569; margin: 0 0 32px 0; text-align: center;">
-  Your league match is coming up <strong style="color: #eab308;">{{#if minutesBefore}}in {{minutesBefore}} minutes{{else}}{{#if isOneHour}}in 1 hour{{else}}in 24 hours{{/if}}{{/if}}</strong>.
-</p>
+<table class="paragraph_block block-1" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation" style="mso-table-lspace: 0pt; mso-table-rspace: 0pt; word-break: break-word;">
+	<tr>
+		<td class="pad" style="padding-bottom:5px;padding-left:10px;padding-right:10px;padding-top:10px;">
+			<div style="color:#B1AED1;font-family:'Inconsolata', 'Courier New', Courier, monospace;font-size:20px;line-height:1.2;text-align:center;mso-line-height-alt:24px;">
+				<p style="margin: 0; word-break: break-word;"><span style="word-break: break-word; text-transform: uppercase;">UPCOMING</span></p>
+			</div>
+		</td>
+	</tr>
+</table>
+<table class="paragraph_block block-2" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation" style="mso-table-lspace: 0pt; mso-table-rspace: 0pt; word-break: break-word;">
+	<tr>
+		<td class="pad" style="padding-bottom:5px;padding-left:5px;padding-right:5px;">
+			<div style="color:#454562;font-family:'Inconsolata', 'Courier New', Courier, monospace;font-size:38px;line-height:1.2;text-align:center;mso-line-height-alt:46px;">
+				<p style="margin: 0; word-break: break-word;"><span style="word-break: break-word; text-transform: uppercase;"><strong>MATCH REMINDER</strong></span></p>
+			</div>
+		</td>
+	</tr>
+</table>
+<table class="paragraph_block block-3" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation" style="mso-table-lspace: 0pt; mso-table-rspace: 0pt; word-break: break-word;">
+	<tr>
+		<td class="pad" style="padding-bottom:10px;padding-left:25px;padding-right:25px;padding-top:10px;">
+			<div style="color:#555555;font-family:'Inconsolata', 'Courier New', Courier, monospace;font-size:14px;line-height:1.5;text-align:center;mso-line-height-alt:21px;">
+				<p style="margin: 0; word-break: break-word;">Your league match starts <strong>{{#if minutesBefore}}in {{minutesBefore}} minutes{{else}}{{#if isOneHour}}in 1 hour{{else}}in 24 hours{{/if}}{{/if}}</strong>. Be on time and ready to compete.</p>
+			</div>
+		</td>
+	</tr>
+</table>
 
-<table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 32px;">
+<table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-top: 20px; margin-bottom: 20px;">
   <tr>
     <td align="center">
-      <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 20px; padding: 32px; width: 100%; box-sizing: border-box; text-align: center;">
-        
-        <div style="display: inline-block; background-color: #e2e8f0; color: #475569; font-size: 12px; font-weight: 900; padding: 6px 12px; border-radius: 8px; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 1px;">{{leagueName}}</div>
-        
-        <div style="font-size: 32px; font-weight: 900; color: #0f172a; margin-bottom: 8px; text-transform: uppercase;">VS {{opponentName}}</div>
-        
-        <div style="font-size: 18px; font-weight: 700; color: #00D195;">{{scheduledAt}}</div>
+      <div style="background-color: #f1f5f9; border: 1px dashed #cbd5e1; border-radius: 20px; padding: 32px; display: inline-block; min-width: 250px;">
+        <div style="font-family:'Inconsolata', 'Courier New', Courier, monospace; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 2px; color: #64748b; margin-bottom: 12px; text-align: center;">{{leagueName}}</div>
+        <div style="font-family:'Inconsolata', 'Courier New', Courier, monospace; font-size: 32px; font-weight: 900; letter-spacing: 2px; color: #454562; line-height: 1; text-align: center; margin-bottom: 12px;">VS {{opponentName}}</div>
+        <div style="font-family:'Inconsolata', 'Courier New', Courier, monospace; font-size: 18px; font-weight: 800; color: #00d1a7; text-align: center;">{{scheduledAt}}</div>
       </div>
     </td>
   </tr>
 </table>
 
-<p style="font-size: 16px; font-weight: 500; color: #475569; margin: 0 0 32px 0; text-align: center;">
-  Be ready to play and submit your result after the match. GLHF!
-</p>
+<table class="paragraph_block block-3" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation" style="mso-table-lspace: 0pt; mso-table-rspace: 0pt; word-break: break-word;">
+	<tr>
+		<td class="pad" style="padding-bottom:10px;padding-left:25px;padding-right:25px;padding-top:10px;">
+			<div style="color:#64748b;font-family:'Inconsolata', 'Courier New', Courier, monospace;font-size:13px;line-height:1.5;text-align:center;mso-line-height-alt:21px;">
+				<p style="margin: 0; word-break: break-word;">After you play, submit your result from the app so your standings stay accurate. Good luck, have fun!</p>
+			</div>
+		</td>
+	</tr>
+</table>
 
-<table width="100%" border="0" cellpadding="0" cellspacing="0">
-  <tr>
-    <td align="center">
-      <a href="{{leagueUrl}}" style="display: inline-block; background-color: #facc15; color: #0f172a; font-size: 16px; font-weight: 900; text-transform: uppercase; letter-spacing: 1.5px; text-decoration: none; padding: 20px 48px; border-radius: 12px; box-shadow: 0 10px 20px -5px rgba(250, 204, 21, 0.4);">
-        VIEW LEAGUE
-      </a>
-    </td>
-  </tr>
+<table class="button_block block-4" width="100%" border="0" cellpadding="10" cellspacing="0" role="presentation" style="mso-table-lspace: 0pt; mso-table-rspace: 0pt;">
+	<tr>
+		<td class="pad">
+			<div class="alignment" align="center"><a href="{{leagueUrl}}" target="_blank" style="color:#ffffff;text-decoration:none;"><!--[if mso]>
+<v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word"  href="{{leagueUrl}}"  style="height:42px;width:211px;v-text-anchor:middle;" arcsize="120%" fillcolor="#00d1a7">
+<v:stroke dashstyle="Solid" weight="0px" color="#00d1a7"/>
+<w:anchorlock/>
+<v:textbox inset="0px,0px,0px,0px">
+<center dir="false" style="color:#ffffff;font-family:'Inconsolata', 'Courier New', Courier, monospace;font-size:16px">
+<![endif]--><span class="button" style="background-color: #00d1a7; border-bottom: 0px solid transparent; border-left: 0px solid transparent; border-radius: 50px; border-right: 0px solid transparent; border-top: 0px solid transparent; color: #ffffff; display: inline-block; font-family: 'Inconsolata', 'Courier New', Courier, monospace; font-size: 16px; font-weight: undefined; mso-border-alt: none; text-align: center; width: auto; word-break: keep-all; letter-spacing: normal;"><span class="btn-pad" style="word-break: break-word; padding-left: 50px; padding-right: 50px; padding-top: 5px; padding-bottom: 5px; display: block;"><span style="word-break: break-word; line-height: 32px;"><strong>VIEW LEAGUE</strong></span></span></span><!--[if mso]></center></v:textbox></v:roundrect><![endif]--></a></div>
+		</td>
+	</tr>
 </table>
