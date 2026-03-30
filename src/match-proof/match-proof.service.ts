@@ -46,7 +46,7 @@ export class MatchProofService {
       where: { id: matchRoomId },
       include: {
         match: { select: { player1Id: true, player2Id: true } },
-        matchReview: {
+        review: {
           select: { decision: true, additionalProofDeadline: true },
         },
       },
@@ -54,7 +54,7 @@ export class MatchProofService {
 
     if (!room) throw new NotFoundException('Match room not found');
 
-    const { match, matchReview } = room;
+    const { match, review: matchReview } = room;
     if (match.player1Id !== userId && match.player2Id !== userId) {
       throw new ForbiddenException('You are not a participant in this match');
     }

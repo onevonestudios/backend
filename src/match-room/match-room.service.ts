@@ -90,7 +90,7 @@ export class MatchRoomService {
         match: {
           select: { id: true, player1Id: true, player2Id: true, status: true },
         },
-        matchReview: {
+        review: {
           select: { decision: true, additionalProofDeadline: true },
         },
       },
@@ -100,9 +100,9 @@ export class MatchRoomService {
 
     const isPendingProof = room.match.status === MatchStatus.PENDING_PROOF;
     const isInfoRequested =
-      room.matchReview?.decision === 'INFO_REQUESTED' &&
-      room.matchReview?.additionalProofDeadline &&
-      new Date() < room.matchReview.additionalProofDeadline;
+      room.review?.decision === 'INFO_REQUESTED' &&
+      room.review?.additionalProofDeadline &&
+      new Date() < room.review.additionalProofDeadline;
     const inGracePeriod =
       room.matchStartedAt &&
       !room.matchEndedAt &&
@@ -377,7 +377,7 @@ export class MatchRoomService {
           },
         },
         proofs: { select: { id: true, playerId: true, proofType: true, submittedAt: true, validationStatus: true } },
-        matchReview: { select: { decision: true, additionalProofDeadline: true, notes: true } },
+        review: { select: { decision: true, additionalProofDeadline: true, notes: true } },
       },
     });
 
@@ -393,7 +393,7 @@ export class MatchRoomService {
           select: { id: true, player1Id: true, player2Id: true, status: true },
         },
         proofs: true,
-        matchReview: { select: { decision: true, additionalProofDeadline: true } },
+        review: { select: { decision: true, additionalProofDeadline: true } },
       },
     });
     return room;
