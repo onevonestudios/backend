@@ -525,15 +525,17 @@ export class LeaguesService {
       throw new NotFoundException('No active season found');
     }
 
+    const scoresStatuses = [
+      MatchStatus.SCHEDULED,
+      MatchStatus.ROOM_ACTIVE,
+      MatchStatus.IN_PROGRESS,
+      MatchStatus.PENDING_PROOF,
+      MatchStatus.COMPLETED,
+    ];
+
     const seasonMatchDates = await this.prisma.match.findMany({
       where: {
-        status: {
-          in: [
-            MatchStatus.SCHEDULED,
-            MatchStatus.IN_PROGRESS,
-            MatchStatus.COMPLETED,
-          ],
-        },
+        status: { in: scoresStatuses },
         league: {
           seasonId: activeSeason.id,
           status: { not: LeagueStatus.DRAFT },
@@ -569,13 +571,7 @@ export class LeaguesService {
           gte: dayStart,
           lte: dayEnd,
         },
-        status: {
-          in: [
-            MatchStatus.SCHEDULED,
-            MatchStatus.IN_PROGRESS,
-            MatchStatus.COMPLETED,
-          ],
-        },
+        status: { in: scoresStatuses },
         league: {
           seasonId: activeSeason.id,
           status: { not: LeagueStatus.DRAFT },
@@ -604,9 +600,18 @@ export class LeaguesService {
           },
         },
         result: true,
+        matchRoom: {
+          select: {
+            livePlayer1Score: true,
+            livePlayer2Score: true,
+          },
+        },
       },
       orderBy: [{ scheduledDate: 'asc' }],
     });
+
+    const isLiveStatus = (s: MatchStatus) =>
+      s === MatchStatus.IN_PROGRESS || s === MatchStatus.ROOM_ACTIVE;
 
     const groupsMap = new Map<
       string,
@@ -621,6 +626,7 @@ export class LeaguesService {
           player1: (typeof matches)[number]['player1'];
           player2: (typeof matches)[number]['player2'];
           result: (typeof matches)[number]['result'];
+          liveScores: { player1Score: number; player2Score: number } | null;
         }>;
         counts: { scheduled: number; live: number; completed: number };
       }
@@ -637,6 +643,13 @@ export class LeaguesService {
       }
 
       const group = groupsMap.get(match.leagueId)!;
+      const liveScores = isLiveStatus(match.status) && match.matchRoom
+        ? {
+            player1Score: match.matchRoom.livePlayer1Score,
+            player2Score: match.matchRoom.livePlayer2Score,
+          }
+        : null;
+
       group.matches.push({
         id: match.id,
         scheduledDate: match.scheduledDate,
@@ -646,13 +659,14 @@ export class LeaguesService {
         player1: match.player1,
         player2: match.player2,
         result: this.sanitizeResultForPublicScores(match.result),
+        liveScores,
       });
 
       if (match.status === MatchStatus.SCHEDULED) {
         group.counts.scheduled += 1;
-      } else if (match.status === MatchStatus.IN_PROGRESS) {
+      } else if (isLiveStatus(match.status)) {
         group.counts.live += 1;
-      } else if (match.status === MatchStatus.COMPLETED) {
+      } else {
         group.counts.completed += 1;
       }
     }
@@ -706,12 +720,20 @@ export class LeaguesService {
           this.prisma.match.findMany({
             where: {
               leagueId: reg.leagueId,
-              status: MatchStatus.IN_PROGRESS,
+              status: { in: [MatchStatus.ROOM_ACTIVE, MatchStatus.IN_PROGRESS, MatchStatus.PENDING_PROOF] },
               OR: [{ player1Id: userId }, { player2Id: userId }],
             },
             include: {
               player1: { include: { profile: true } },
               player2: { include: { profile: true } },
+              matchRoom: {
+                select: {
+                  roomCode: true, status: true, expiresAt: true, proofDeadline: true,
+                  matchStartedAt: true, matchEndedAt: true,
+                  proofs: { where: { playerId: userId }, select: { id: true }, take: 1 },
+                  review: { select: { decision: true } },
+                },
+              },
             },
             orderBy: { scheduledDate: 'asc' },
           }),
@@ -725,21 +747,35 @@ export class LeaguesService {
             include: {
               player1: { include: { profile: true } },
               player2: { include: { profile: true } },
+              matchRoom: { select: { roomCode: true, status: true, expiresAt: true, proofDeadline: true, matchStartedAt: true, matchEndedAt: true } },
             },
             orderBy: { scheduledDate: 'asc' },
             take: 5,
           }),
         ]);
-        const matchesWithOpponent = (list: typeof liveMatches) =>
-          list.map((m) => {
-            const opponent = m.player1Id === userId ? m.player2 : m.player1;
-            return {
-              id: m.id,
-              scheduledDate: m.scheduledDate,
-              status: m.status,
-              opponent: opponent ? { id: opponent.id, profile: opponent.profile } : null,
-            };
-          });
+        const mapMatch = (m: (typeof liveMatches)[number] | (typeof upcomingMatches)[number]) => {
+          const opponent = m.player1Id === userId ? m.player2 : m.player1;
+          const mr = 'matchRoom' in m ? m.matchRoom : null;
+          const room = mr
+            ? {
+                roomCode: mr.roomCode,
+                status: mr.status,
+                expiresAt: mr.expiresAt.toISOString(),
+                proofDeadline: (mr as any).proofDeadline?.toISOString() ?? null,
+                matchStartedAt: (mr as any).matchStartedAt?.toISOString() ?? null,
+                matchEndedAt: (mr as any).matchEndedAt?.toISOString() ?? null,
+                userProofSubmitted: !!((mr as any).proofs?.length),
+                reviewDecision: (mr as any).review?.decision ?? null,
+              }
+            : undefined;
+          return {
+            id: m.id,
+            scheduledDate: m.scheduledDate,
+            status: m.status,
+            opponent: opponent ? { id: opponent.id, profile: opponent.profile } : null,
+            matchRoom: room,
+          };
+        };
         return {
           league: {
             id: reg.league.id,
@@ -754,8 +790,8 @@ export class LeaguesService {
           registrationId: reg.id,
           registrationStatus: reg.status,
           payment: reg.payment ?? undefined,
-          liveMatches: matchesWithOpponent(liveMatches),
-          upcomingMatches: matchesWithOpponent(upcomingMatches),
+          liveMatches: liveMatches.map(mapMatch),
+          upcomingMatches: upcomingMatches.map(mapMatch),
         };
       }),
     );
@@ -868,6 +904,14 @@ export class LeaguesService {
               },
             },
             result: true,
+            matchRoom: {
+              select: {
+                roomCode: true, status: true, expiresAt: true, proofDeadline: true,
+                matchStartedAt: true, matchEndedAt: true,
+                proofs: { select: { playerId: true }, },
+                review: { select: { decision: true } },
+              },
+            },
             rescheduleRequests: {
               where: { status: RescheduleRequestStatus.PENDING },
               include: { requestedBy: { include: { profile: true } } },

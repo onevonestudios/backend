@@ -81,10 +81,52 @@ enum RegistrationStatus {
 
 enum MatchStatus {
   SCHEDULED
+  ROOM_ACTIVE
   IN_PROGRESS
+  PENDING_PROOF
   COMPLETED
   CANCELLED
   POSTPONED
+}
+
+enum MatchRoomStatus {
+  WAITING
+  ACTIVE
+  EXPIRED
+  COMPLETED
+}
+
+enum ProofType {
+  SCREENSHOT
+  VIDEO
+  STREAM
+}
+
+enum ProofValidationStatus {
+  PENDING
+  VALID
+  INVALID
+}
+
+enum StreamPlatform {
+  TWITCH
+  YOUTUBE
+  OTHER
+}
+
+enum RiskAction {
+  AUTO_APPROVE
+  SOFT_FLAG
+  HARD_FLAG
+  BLOCK
+}
+
+enum ReviewDecision {
+  PENDING
+  APPROVED
+  REJECTED
+  ESCALATED
+  INFO_REQUESTED
 }
 
 enum ResultStatus {
@@ -251,6 +293,11 @@ model User {
   marketplaceListingsAsBuyer    PromotionalCardMarketplaceListing[] @relation("MarketplaceBuyer")
   promotionalCardOwnershipEventsFrom PromotionalCardOwnershipEvent[] @relation("PromotionalCardOwnershipFrom")
   promotionalCardOwnershipEventsTo   PromotionalCardOwnershipEvent[] @relation("PromotionalCardOwnershipTo")
+  matchProofs             MatchProof[]
+  matchStreams            MatchStream[]
+  proofChallenges         ProofChallenge[]
+  playerReputation        PlayerReputation?
+  matchReviewsPerformed   MatchReview[]            @relation("ReviewPerformedBy")
 
   @@index([email])
   @@index([emailVerified])
@@ -690,6 +737,7 @@ model Match {
   player1      User           @relation("Player1Matches", fields: [player1Id], references: [id])
   player2      User           @relation("Player2Matches", fields: [player2Id], references: [id])
   result       MatchResult?
+  matchRoom    MatchRoom?
   matchHistory MatchHistory[]
   reminderSent         MatchReminderSent[]
   rescheduleRequests   MatchRescheduleRequest[]
@@ -1115,6 +1163,9 @@ enum NotificationType {
   PROMOTIONAL_CARD_EARNED
   MARKETPLACE_LISTED
   MARKETPLACE_PURCHASED
+  MATCH_ROOM_READY
+  MATCH_REVIEW_COMPLETED
+  MATCH_REVIEW_FLAGGED
 }
 
 model Notification {
@@ -1368,4 +1419,187 @@ model AuditLog {
   @@index([action])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+// ─── Anti-Cheat System Models ────────────────────────────────────────────────
+
+model MatchRoom {
+  id              String          @id @default(cuid())
+  matchId         String          @unique
+  roomCode        String          @unique
+  status          MatchRoomStatus @default(WAITING)
+  expiresAt       DateTime
+  playerAJoinedAt DateTime?
+  playerBJoinedAt DateTime?
+  matchStartedAt   DateTime?
+  matchEndedAt     DateTime?
+  proofDeadline    DateTime?
+  livePlayer1Score Int             @default(0)
+  livePlayer2Score Int             @default(0)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  match           Match              @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  proofs          MatchProof[]
+  streams         MatchStream[]
+  riskAssessment  MatchRiskAssessment?
+  challenges      ProofChallenge[]
+  review          MatchReview?
+
+  @@index([roomCode])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("match_rooms")
+}
+
+model MatchProof {
+  id               String                @id @default(cuid())
+  matchRoomId      String
+  playerId         String
+  proofType        ProofType
+  fileUrl          String?
+  fileHash         String?
+  perceptualHash   String?
+  fileSizeBytes    Int?
+  metadata         Json?
+  validationStatus ProofValidationStatus @default(PENDING)
+  validationErrors String[]
+  isLate           Boolean               @default(false)
+  validatedAt      DateTime?
+  submittedAt      DateTime              @default(now())
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+  player    User      @relation(fields: [playerId], references: [id])
+
+  @@index([matchRoomId])
+  @@index([playerId])
+  @@index([fileHash])
+  @@index([perceptualHash])
+  @@map("match_proofs")
+}
+
+model MatchStream {
+  id                String                @id @default(cuid())
+  matchRoomId       String
+  playerId          String
+  platform          StreamPlatform
+  streamUrl         String
+  streamId          String?
+  streamStartedAt   DateTime?
+  streamEndedAt     DateTime?
+  isLiveVerified    Boolean               @default(false)
+  vodAvailable      Boolean               @default(false)
+  validationStatus  ProofValidationStatus @default(PENDING)
+  validationError   String?
+  validatedAt       DateTime?
+  createdAt         DateTime              @default(now())
+
+  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+  player    User      @relation(fields: [playerId], references: [id])
+
+  @@index([matchRoomId])
+  @@index([playerId])
+  @@map("match_streams")
+}
+
+model MatchRiskAssessment {
+  id              String     @id @default(cuid())
+  matchRoomId     String     @unique
+  totalScore      Int        @default(0)
+  normalizedScore Int        @default(0)
+  factors         Json
+  action          RiskAction @default(AUTO_APPROVE)
+  assessedAt      DateTime   @default(now())
+
+  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+
+  @@map("match_risk_assessments")
+}
+
+model MatchReview {
+  id              String         @id @default(cuid())
+  matchRoomId     String         @unique
+  decision        ReviewDecision @default(PENDING)
+  reviewerId      String?
+  reason          String?
+  notes           String?        @db.Text
+  additionalProofDeadline DateTime?
+  reviewedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+  reviewer  User?     @relation("ReviewPerformedBy", fields: [reviewerId], references: [id])
+
+  @@index([decision])
+  @@index([createdAt])
+  @@map("match_reviews")
+}
+
+model ProofChallenge {
+  id          String    @id @default(cuid())
+  matchRoomId String
+  playerId    String
+  triggeredAt DateTime  @default(now())
+  deadline    DateTime
+  respondedAt DateTime?
+  proofUrl    String?
+  isValid     Boolean?
+  createdAt   DateTime  @default(now())
+
+  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+  player    User      @relation(fields: [playerId], references: [id])
+
+  @@index([matchRoomId])
+  @@index([playerId])
+  @@map("proof_challenges")
+}
+
+model PlayerReputation {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  reputationScore      Int      @default(500)
+  verifiedMatchesCount Int      @default(0)
+  flaggedMatchesCount  Int      @default(0)
+  fraudConfirmedCount  Int      @default(0)
+  lastUpdatedAt        DateTime @default(now())
+  createdAt            DateTime @default(now())
+
+  user    User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  history ReputationHistory[]
+
+  @@map("player_reputations")
+}
+
+model ReputationHistory {
+  id           String   @id @default(cuid())
+  reputationId String
+  event        String
+  scoreDelta   Int
+  scoreBefore  Int
+  scoreAfter   Int
+  matchId      String?
+  createdAt    DateTime @default(now())
+
+  reputation PlayerReputation @relation(fields: [reputationId], references: [id], onDelete: Cascade)
+
+  @@index([reputationId])
+  @@index([createdAt])
+  @@map("reputation_history")
+}
+
+model RiskThresholdConfig {
+  id              String   @id @default(cuid())
+  version         Int      @unique
+  isActive        Boolean  @default(false)
+  autoApproveMax  Int      @default(30)
+  softFlagMax     Int      @default(50)
+  hardFlagMax     Int      @default(70)
+  factorWeights   Json
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("risk_threshold_configs")
 }

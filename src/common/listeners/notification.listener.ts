@@ -2,13 +2,17 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { ConfigService } from '../../config/config.service';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { MatchGateway } from '../../gateway/match.gateway';
+import { PrismaService } from '../../database/prisma.service';
 import {
   MatchResultSubmittedEvent,
   MatchResultConfirmedEvent,
   MatchDisputeResolvedEvent,
   PromotionRelegationProcessedEvent,
+  MatchRoomCreatedEvent,
+  MatchReviewDecisionEvent,
 } from '../events';
-import { NotificationType } from '@prisma/client';
+import { NotificationType, ReviewDecision } from '@prisma/client';
 import { formatEligibilityLabel } from '../../promotion-relegation/season-eligibility-messages';
 
 @Injectable()
@@ -18,6 +22,8 @@ export class NotificationListener {
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly configService: ConfigService,
+    private readonly matchGateway: MatchGateway,
+    private readonly prisma: PrismaService,
   ) {}
 
   @OnEvent('match.result.submitted')
@@ -66,6 +72,13 @@ export class NotificationListener {
         linkUrl,
         metadata: { matchId, autoConfirmedByOcr: event.autoConfirmedByOcr },
       });
+
+      this.matchGateway.broadcastToScoresFeed('scores:result-confirmed', {
+        matchId,
+        player1Score: event.player1Score,
+        player2Score: event.player2Score,
+        status: 'CONFIRMED',
+      });
     } catch (err: unknown) {
       this.logger.error(
         `Failed to create notification for match.result.confirmed: ${err instanceof Error ? err.message : String(err)}`,
@@ -95,6 +108,13 @@ export class NotificationListener {
           player1Score: event.player1Score,
           player2Score: event.player2Score,
         },
+      });
+
+      this.matchGateway.broadcastToScoresFeed('scores:result-confirmed', {
+        matchId: event.matchId,
+        player1Score: event.player1Score,
+        player2Score: event.player2Score,
+        status: event.finalResultStatus,
       });
     } catch (err: unknown) {
       this.logger.error(
@@ -140,6 +160,115 @@ export class NotificationListener {
     } catch (err: unknown) {
       this.logger.error(
         `Failed to create season eligibility notification: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+  }
+
+  @OnEvent('match.room.created')
+  async handleMatchRoomCreated(event: MatchRoomCreatedEvent) {
+    try {
+      const { matchId, roomCode, player1Id, player2Id } = event;
+      const frontendUrl = this.configService.app?.frontendUrl ?? '';
+      const linkUrl = `${frontendUrl}/dashboard/match-room?code=${roomCode}`;
+
+      for (const playerId of [player1Id, player2Id]) {
+        await this.notificationsService.create({
+          userId: playerId,
+          type: NotificationType.MATCH_ROOM_READY,
+          title: 'Match room is ready',
+          body: `Your match room ${roomCode} is ready. Join now to start the match.`,
+          linkUrl,
+          metadata: { matchId, roomCode },
+        });
+
+        this.matchGateway.emitToUser(playerId, 'room:assigned', {
+          matchId,
+          roomCode,
+          linkUrl,
+        });
+      }
+
+      this.logger.log(`Match room notification sent for room ${roomCode}`);
+    } catch (err: unknown) {
+      this.logger.error(
+        `Failed to create notification for match.room.created: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+  }
+
+  @OnEvent('match.review.decision')
+  async handleMatchReviewDecision(event: MatchReviewDecisionEvent) {
+    try {
+      const match = await this.prisma.match.findUnique({
+        where: { id: event.matchId },
+        select: {
+          player1Id: true,
+          player2Id: true,
+          leagueId: true,
+          matchRoom: { select: { roomCode: true } },
+        },
+      });
+      if (!match) return;
+
+      const frontendUrl = this.configService.app?.frontendUrl ?? '';
+      const leagueLink = match.leagueId
+        ? `${frontendUrl}/league/${match.leagueId}`
+        : `${frontendUrl}/my-leagues`;
+      const roomLink = match.matchRoom?.roomCode
+        ? `${frontendUrl}/dashboard/match-room?code=${match.matchRoom.roomCode}`
+        : leagueLink;
+
+      const messages: Record<string, { title: string; body: string; link: string }> = {
+        [ReviewDecision.APPROVED]: {
+          title: 'Match verified',
+          body: 'Your match has been reviewed and approved by an admin. Scores are now confirmed.',
+          link: leagueLink,
+        },
+        [ReviewDecision.REJECTED]: {
+          title: 'Match voided',
+          body: 'Your match has been flagged as invalid by an admin. You may submit results manually.',
+          link: leagueLink,
+        },
+        [ReviewDecision.ESCALATED]: {
+          title: 'Match under review',
+          body: 'Your match has been escalated for further review by a senior admin.',
+          link: leagueLink,
+        },
+        [ReviewDecision.INFO_REQUESTED]: {
+          title: 'Additional proof needed',
+          body: 'An admin has requested additional proof for your match. Please open the match room and upload more evidence within 24 hours.',
+          link: roomLink,
+        },
+      };
+
+      const msg = messages[event.decision];
+      if (!msg) return;
+
+      for (const playerId of [match.player1Id, match.player2Id]) {
+        await this.notificationsService.create({
+          userId: playerId,
+          type: NotificationType.MATCH_REVIEW_COMPLETED,
+          title: msg.title,
+          body: msg.body,
+          linkUrl: msg.link,
+          metadata: {
+            matchId: event.matchId,
+            decision: event.decision,
+            matchRoomId: event.matchRoomId,
+          },
+        });
+      }
+
+      this.logger.log(
+        `Review decision notifications sent for match ${event.matchId}: ${event.decision}`,
+      );
+    } catch (err: unknown) {
+      this.logger.error(
+        `Failed to create notification for match.review.decision: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );

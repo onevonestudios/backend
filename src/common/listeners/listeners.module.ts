@@ -5,6 +5,7 @@ import { SkillVerificationListener } from './skill-verification.listener';
 import { MatchDisputeListener } from './match-dispute.listener';
 import { NotificationListener } from './notification.listener';
 import { FollowNotificationListener } from './follow-notification.listener';
+import { ProofPipelineListener } from './proof-pipeline.listener';
 import { DatabaseModule } from '../../database/database.module';
 import { EmailModule } from '../email/email.module';
 import { NotificationsModule } from '../../notifications/notifications.module';
@@ -12,6 +13,9 @@ import { RankingModule } from '../../ranking/ranking.module';
 import { FollowsModule } from '../../follows/follows.module';
 import { AchievementsModule } from '../../achievements/achievements.module';
 import { ConfigModule } from '../../config/config.module';
+import { GatewayModule } from '../../gateway/gateway.module';
+import { RiskScoringModule } from '../../risk-scoring/risk-scoring.module';
+import { MatchReviewModule } from '../../match-review/match-review.module';
 
 @Module({
   imports: [
@@ -22,6 +26,9 @@ import { ConfigModule } from '../../config/config.module';
     FollowsModule,
     AchievementsModule,
     ConfigModule,
+    GatewayModule,
+    RiskScoringModule,
+    MatchReviewModule,
   ],
   providers: [
     EmailListener,
@@ -30,6 +37,7 @@ import { ConfigModule } from '../../config/config.module';
     MatchDisputeListener,
     NotificationListener,
     FollowNotificationListener,
+    ProofPipelineListener,
   ],
 })
 export class ListenersModule {}

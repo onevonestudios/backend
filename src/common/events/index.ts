@@ -12,4 +12,5 @@ export * from './promotion-relegation-processed.event';
 export * from './withdrawal-otp-requested.event';
 export * from './marketplace-listing-otp.event';
 export * from './marketplace-buy-otp.event';
+export * from './match-room.event';
 

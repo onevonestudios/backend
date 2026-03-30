@@ -72,6 +72,8 @@ export const configSchema = z.object({
   TWITCH_CLIENT_ID: z.string().optional(),
   TWITCH_CLIENT_SECRET: z.string().optional(),
   TWITCH_REDIRECT_URI: z.string().url().optional(),
+  TWITCH_ACCESS_TOKEN: z.string().optional(),
+  YOUTUBE_API_KEY: z.string().optional(),
   DISCORD_CLIENT_ID: z.string().optional(),
   DISCORD_CLIENT_SECRET: z.string().optional(),
   DISCORD_REDIRECT_URI: z.string().url().optional(),

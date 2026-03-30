@@ -48,6 +48,8 @@ export const PERMISSION_GROUPS = {
   MATCHES_DISPUTES: [
     Permission.VIEW_LIVE_MATCHES,
     Permission.RESOLVE_DISPUTES,
+    Permission.VIEW_MATCH_REVIEWS,
+    Permission.MANAGE_MATCH_REVIEWS,
   ] as const,
 
   SKILL_VERIFICATION: [

@@ -29,6 +29,12 @@ import { FileUploadModule } from './common/file-upload/file-upload.module';
 import { EmailModule } from './common/email/email.module';
 import { ListenersModule } from './common/listeners/listeners.module';
 import { PromotionalCardsModule } from './promotional-cards/promotional-cards.module';
+import { GatewayModule } from './gateway/gateway.module';
+import { MatchRoomModule } from './match-room/match-room.module';
+import { MatchProofModule } from './match-proof/match-proof.module';
+import { MatchReviewModule } from './match-review/match-review.module';
+import { RiskScoringModule } from './risk-scoring/risk-scoring.module';
+import { ReputationModule } from './reputation/reputation.module';
 import { AppController } from './app.controller';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
@@ -60,6 +66,12 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     FeedModule,
     AchievementsModule,
     PromotionalCardsModule,
+    GatewayModule,
+    MatchRoomModule,
+    MatchProofModule,
+    MatchReviewModule,
+    RiskScoringModule,
+    ReputationModule,
     FileUploadModule,
     EmailModule,
   ],
