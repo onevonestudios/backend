@@ -1,12 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { RiskAction } from '@prisma/client';
 
-interface ThresholdConfig {
+export interface ThresholdConfig {
   autoApproveMax: number;
   softFlagMax: number;
   hardFlagMax: number;
   factorWeights: Record<string, number>;
+  autoConfirmDelayMs: number;
 }
 
 const DEFAULT_THRESHOLD: ThresholdConfig = {
@@ -25,6 +26,7 @@ const DEFAULT_THRESHOLD: ThresholdConfig = {
     DUPLICATE_MEDIA: 50,
     METADATA_MISMATCH: 35,
   },
+  autoConfirmDelayMs: 86400000,
 };
 
 @Injectable()
@@ -46,6 +48,7 @@ export class RiskThresholdService {
       softFlagMax: active.softFlagMax,
       hardFlagMax: active.hardFlagMax,
       factorWeights: active.factorWeights as Record<string, number>,
+      autoConfirmDelayMs: Number(active.autoConfirmDelayMs),
     };
   }
 
@@ -61,6 +64,7 @@ export class RiskThresholdService {
     softFlagMax: number;
     hardFlagMax: number;
     factorWeights: Record<string, number>;
+    autoConfirmDelayMs?: number;
   }) {
     const latestVersion = await this.prisma.riskThresholdConfig.findFirst({
       orderBy: { version: 'desc' },
@@ -68,14 +72,111 @@ export class RiskThresholdService {
     });
 
     const newVersion = (latestVersion?.version ?? 0) + 1;
+    const { autoConfirmDelayMs: delayMs, ...rest } = data;
 
     return this.prisma.riskThresholdConfig.create({
       data: {
         version: newVersion,
         isActive: false,
-        ...data,
+        ...rest,
+        autoConfirmDelayMs: BigInt(delayMs ?? DEFAULT_THRESHOLD.autoConfirmDelayMs),
       },
     });
+  }
+
+  /** JSON-safe active row for admin UI; falls back to code defaults when no DB row exists. */
+  async getActiveConfigForAdmin(): Promise<{
+    id: string | null;
+    version: number;
+    isActive: boolean;
+    autoApproveMax: number;
+    softFlagMax: number;
+    hardFlagMax: number;
+    factorWeights: Record<string, number>;
+    autoConfirmDelayMs: number;
+    createdAt: string | null;
+    updatedAt: string | null;
+  }> {
+    const row = await this.prisma.riskThresholdConfig.findFirst({
+      where: { isActive: true },
+      orderBy: { version: 'desc' },
+    });
+
+    if (!row) {
+      const c = DEFAULT_THRESHOLD;
+      return {
+        id: null,
+        version: 0,
+        isActive: false,
+        autoApproveMax: c.autoApproveMax,
+        softFlagMax: c.softFlagMax,
+        hardFlagMax: c.hardFlagMax,
+        factorWeights: { ...c.factorWeights },
+        autoConfirmDelayMs: c.autoConfirmDelayMs,
+        createdAt: null,
+        updatedAt: null,
+      };
+    }
+
+    return {
+      id: row.id,
+      version: row.version,
+      isActive: row.isActive,
+      autoApproveMax: row.autoApproveMax,
+      softFlagMax: row.softFlagMax,
+      hardFlagMax: row.hardFlagMax,
+      factorWeights: row.factorWeights as Record<string, number>,
+      autoConfirmDelayMs: Number(row.autoConfirmDelayMs),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  /**
+   * Creates a new config version, activates it, and deactivates all others (audit trail preserved).
+   */
+  async replaceActiveConfig(input: {
+    autoApproveMax: number;
+    softFlagMax: number;
+    hardFlagMax: number;
+    factorWeights: Record<string, number>;
+    autoConfirmDelayMs: number;
+  }) {
+    const requiredKeys = Object.keys(DEFAULT_THRESHOLD.factorWeights);
+    for (const key of requiredKeys) {
+      if (typeof input.factorWeights[key] !== 'number' || !Number.isFinite(input.factorWeights[key])) {
+        throw new BadRequestException(`Missing or invalid factor weight: ${key}`);
+      }
+    }
+
+    const latest = await this.prisma.riskThresholdConfig.findFirst({
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
+    const newVersion = (latest?.version ?? 0) + 1;
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      await tx.riskThresholdConfig.updateMany({
+        where: { isActive: true },
+        data: { isActive: false },
+      });
+
+      return tx.riskThresholdConfig.create({
+        data: {
+          version: newVersion,
+          isActive: true,
+          autoApproveMax: input.autoApproveMax,
+          softFlagMax: input.softFlagMax,
+          hardFlagMax: input.hardFlagMax,
+          factorWeights: input.factorWeights,
+          autoConfirmDelayMs: BigInt(input.autoConfirmDelayMs),
+        },
+      });
+    });
+
+    this.logger.log(`Risk threshold config v${created.version} activated`);
+
+    return this.getActiveConfigForAdmin();
   }
 
   async activateConfig(version: number) {

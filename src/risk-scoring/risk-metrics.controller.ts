@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -7,6 +7,7 @@ import { UserRole } from '@prisma/client';
 import { RiskMetricsService } from './risk-metrics.service';
 import { RiskThresholdService } from './risk-threshold.service';
 import { FraudPatternService } from './fraud-pattern.service';
+import { UpdateRiskThresholdDto } from './dto/update-risk-threshold.dto';
 import { response } from '../common/utils/response.util';
 
 @ApiTags('Anti-Cheat Metrics (Admin)')
@@ -27,6 +28,22 @@ export class RiskMetricsController {
     const windowDays = days ? parseInt(days, 10) : 30;
     const metrics = await this.metricsService.getMetrics(windowDays);
     return response(metrics, 'Metrics retrieved');
+  }
+
+  @Get('threshold/active')
+  @ApiOperation({ summary: 'Get active risk threshold configuration (for admin editor)' })
+  async getActiveThreshold() {
+    const config = await this.thresholdService.getActiveConfigForAdmin();
+    return response(config, 'Active risk threshold');
+  }
+
+  @Put('threshold')
+  @ApiOperation({
+    summary: 'Save risk thresholds (creates new version and activates it)',
+  })
+  async updateThreshold(@Body() dto: UpdateRiskThresholdDto) {
+    const config = await this.thresholdService.replaceActiveConfig(dto);
+    return response(config, 'Risk threshold updated');
   }
 
   @Get('thresholds')

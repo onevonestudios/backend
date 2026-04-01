@@ -13,7 +13,9 @@ export class CrossValidationService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async validateCrossPlayer(matchRoomId: string): Promise<CrossValidationResult> {
+  async validateCrossPlayer(
+    matchRoomId: string,
+  ): Promise<CrossValidationResult> {
     const proofs = await this.prisma.matchProof.findMany({
       where: { matchRoomId },
       include: {
@@ -57,7 +59,11 @@ export class CrossValidationService {
       }
     }
 
-    if (proof1.fileHash && proof2.fileHash && proof1.fileHash === proof2.fileHash) {
+    if (
+      proof1.fileHash &&
+      proof2.fileHash &&
+      proof1.fileHash === proof2.fileHash
+    ) {
       issues.push('Both players submitted identical files');
     }
 

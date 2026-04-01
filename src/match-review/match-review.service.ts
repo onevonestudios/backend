@@ -4,6 +4,7 @@ import {
   BadRequestException,
   Logger,
 } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import {
@@ -17,6 +18,7 @@ import {
   MatchResultConfirmedEvent,
 } from '../common/events';
 import { MatchGateway } from '../gateway/match.gateway';
+import { CronSchedule } from '../common/constants/cron-schedule';
 
 @Injectable()
 export class MatchReviewService {
@@ -126,14 +128,18 @@ export class MatchReviewService {
     });
   }
 
-  async createReviewEntry(matchRoomId: string) {
+  async createReviewEntry(matchRoomId: string, autoApproveAt?: Date) {
     const existing = await this.prisma.matchReview.findUnique({
       where: { matchRoomId },
     });
     if (existing) return existing;
 
     return this.prisma.matchReview.create({
-      data: { matchRoomId, decision: ReviewDecision.PENDING },
+      data: {
+        matchRoomId,
+        decision: ReviewDecision.PENDING,
+        autoApproveAt: autoApproveAt ?? null,
+      },
     });
   }
 
@@ -353,5 +359,121 @@ export class MatchReviewService {
 
     if (!review) throw new NotFoundException('Review not found');
     return review;
+  }
+
+  @Cron(CronSchedule.EVERY_15_MINUTES)
+  async autoApproveSoftFlags() {
+    const now = new Date();
+
+    const expiredReviews = await this.prisma.matchReview.findMany({
+      where: {
+        decision: ReviewDecision.PENDING,
+        autoApproveAt: { lte: now },
+      },
+      include: {
+        matchRoom: {
+          select: {
+            id: true,
+            matchId: true,
+            roomCode: true,
+            livePlayer1Score: true,
+            livePlayer2Score: true,
+            match: {
+              select: {
+                id: true,
+                player1Id: true,
+                player2Id: true,
+                leagueId: true,
+                seasonId: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    for (const review of expiredReviews) {
+      try {
+        const { matchRoom } = review;
+        const matchId = matchRoom.matchId;
+        const p1 = matchRoom.livePlayer1Score;
+        const p2 = matchRoom.livePlayer2Score;
+
+        await this.prisma.matchReview.update({
+          where: { id: review.id },
+          data: {
+            decision: ReviewDecision.APPROVED,
+            reviewerId: null,
+            notes: 'Auto-approved: no admin action within review window',
+            reviewedAt: now,
+          },
+        });
+
+        await this.prisma.matchResult.upsert({
+          where: { matchId },
+          create: {
+            matchId,
+            player1Score: p1,
+            player2Score: p2,
+            submittedBy: matchRoom.match.player1Id,
+            confirmedBy: 'SYSTEM',
+            status: ResultStatus.CONFIRMED,
+            confirmedAt: now,
+          },
+          update: {
+            player1Score: p1,
+            player2Score: p2,
+            confirmedBy: 'SYSTEM',
+            status: ResultStatus.CONFIRMED,
+            confirmedAt: now,
+          },
+        });
+
+        await this.prisma.matchRoom.update({
+          where: { id: matchRoom.id },
+          data: { status: MatchRoomStatus.COMPLETED },
+        });
+
+        await this.prisma.match.update({
+          where: { id: matchId },
+          data: { status: MatchStatus.COMPLETED },
+        });
+
+        this.matchGateway.broadcastToScoresFeed('scores:result-confirmed', {
+          matchId,
+          player1Score: p1,
+          player2Score: p2,
+        });
+
+        this.eventEmitter.emit(
+          'match.result.confirmed',
+          new MatchResultConfirmedEvent(
+            matchId,
+            matchRoom.match.leagueId ?? '',
+            matchRoom.match.seasonId ?? '',
+            matchRoom.match.player1Id,
+            matchRoom.match.player2Id,
+            p1,
+            p2,
+            'SYSTEM',
+            false,
+          ),
+        );
+
+        this.logger.log(
+          `SOFT_FLAG auto-approved match ${matchId}: ${p1}-${p2} (review window expired)`,
+        );
+      } catch (err: unknown) {
+        this.logger.error(
+          `Failed to auto-approve soft-flagged review ${review.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    if (expiredReviews.length > 0) {
+      this.logger.log(
+        `Auto-approved ${expiredReviews.length} soft-flagged review(s)`,
+      );
+    }
   }
 }

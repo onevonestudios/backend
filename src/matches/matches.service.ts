@@ -28,8 +28,10 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
 import { StatisticsRecalculationService } from '../statistics/statistics-recalculation.service';
+import { RiskThresholdService } from '../risk-scoring/risk-threshold.service';
 
 const OCR_AUTO_DISPUTE_WINDOW_MS = 60 * 60 * 1000;
+const DEFAULT_AUTO_CONFIRM_DELAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class MatchesService {
@@ -42,6 +44,7 @@ export class MatchesService {
     private configService: ConfigService,
     private notificationsService: NotificationsService,
     private statisticsRecalculationService: StatisticsRecalculationService,
+    private riskThresholdService: RiskThresholdService,
   ) {}
 
   async submitResult(userId: string, submitResultDto: SubmitResultDto, file?: Express.Multer.File) {
@@ -971,13 +974,15 @@ export class MatchesService {
 
   @Cron(CronSchedule.EVERY_HOUR)
   async autoConfirmPendingResults() {
-    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const config = await this.riskThresholdService.getActiveConfig();
+    const delayMs = config.autoConfirmDelayMs || DEFAULT_AUTO_CONFIRM_DELAY_MS;
+    const cutoff = new Date(Date.now() - delayMs);
 
     const pendingResults = await this.prisma.matchResult.findMany({
       where: {
         status: ResultStatus.PENDING,
         submittedAt: {
-          lte: oneDayAgo,
+          lte: cutoff,
         },
       },
       include: {

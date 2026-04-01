@@ -1526,6 +1526,7 @@ model MatchReview {
   reason          String?
   notes           String?        @db.Text
   additionalProofDeadline DateTime?
+  autoApproveAt   DateTime?
   reviewedAt      DateTime?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
@@ -1535,6 +1536,7 @@ model MatchReview {
 
   @@index([decision])
   @@index([createdAt])
+  @@index([autoApproveAt])
   @@map("match_reviews")
 }
 
@@ -1591,15 +1593,16 @@ model ReputationHistory {
 }
 
 model RiskThresholdConfig {
-  id              String   @id @default(cuid())
-  version         Int      @unique
-  isActive        Boolean  @default(false)
-  autoApproveMax  Int      @default(30)
-  softFlagMax     Int      @default(50)
-  hardFlagMax     Int      @default(70)
-  factorWeights   Json
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                  String   @id @default(cuid())
+  version             Int      @unique
+  isActive            Boolean  @default(false)
+  autoApproveMax      Int      @default(30)
+  softFlagMax         Int      @default(50)
+  hardFlagMax         Int      @default(70)
+  factorWeights       Json
+  autoConfirmDelayMs  BigInt   @default(86400000)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   @@map("risk_threshold_configs")
 }

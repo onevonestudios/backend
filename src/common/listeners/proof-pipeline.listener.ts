@@ -4,6 +4,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../database/prisma.service';
 import { RiskScoringService } from '../../risk-scoring/risk-scoring.service';
 import { MatchReviewService } from '../../match-review/match-review.service';
+import { CrossValidationService } from '../../match-proof/cross-validation.service';
 import { MatchGateway } from '../../gateway/match.gateway';
 import { NotificationsService } from '../../notifications/notifications.service';
 import {
@@ -19,6 +20,8 @@ import {
   NotificationType,
 } from '@prisma/client';
 
+const SOFT_FLAG_AUTO_APPROVE_DELAY_MS = 4 * 60 * 60 * 1000;
+
 @Injectable()
 export class ProofPipelineListener {
   private readonly logger = new Logger(ProofPipelineListener.name);
@@ -27,6 +30,7 @@ export class ProofPipelineListener {
     private readonly prisma: PrismaService,
     private readonly riskScoringService: RiskScoringService,
     private readonly matchReviewService: MatchReviewService,
+    private readonly crossValidationService: CrossValidationService,
     private readonly matchGateway: MatchGateway,
     private readonly eventEmitter: EventEmitter2,
     private readonly notificationsService: NotificationsService,
@@ -82,18 +86,64 @@ export class ProofPipelineListener {
     try {
       if (action === RiskAction.AUTO_APPROVE) {
         await this.autoApproveMatch(matchRoomId, matchId);
-      } else {
-        await this.matchReviewService.createReviewEntry(matchRoomId);
+        return;
+      }
+
+      if (action === RiskAction.SOFT_FLAG) {
+        const overridden = await this.trySoftFlagOverride(matchRoomId, matchId, normalizedScore);
+        if (overridden) return;
+
+        const autoApproveAt = new Date(Date.now() + SOFT_FLAG_AUTO_APPROVE_DELAY_MS);
+        await this.matchReviewService.createReviewEntry(matchRoomId, autoApproveAt);
         this.logger.log(
-          `Review entry created for room ${matchRoomId} (risk=${normalizedScore}, action=${action})`,
+          `Review entry created for SOFT_FLAG room ${matchRoomId} (risk=${normalizedScore}, autoApproveAt=${autoApproveAt.toISOString()})`,
         );
         await this.notifyAdminsOfFlaggedMatch(matchRoomId, matchId, normalizedScore, action);
+        return;
       }
+
+      await this.matchReviewService.createReviewEntry(matchRoomId);
+      this.logger.log(
+        `Review entry created for room ${matchRoomId} (risk=${normalizedScore}, action=${action})`,
+      );
+      await this.notifyAdminsOfFlaggedMatch(matchRoomId, matchId, normalizedScore, action);
     } catch (err) {
       this.logger.error(
         `Failed to handle risk assessment for room ${matchRoomId}: ${(err as Error).message}`,
       );
     }
+  }
+
+  private async trySoftFlagOverride(
+    matchRoomId: string,
+    matchId: string,
+    normalizedScore: number,
+  ): Promise<boolean> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
+      select: { livePlayer1Score: true, livePlayer2Score: true },
+    });
+    if (!room) return false;
+
+    const crossResult = await this.crossValidationService.validateCrossPlayer(matchRoomId);
+    const scoreResult = await this.crossValidationService.validateScoreAlignment(
+      matchRoomId,
+      room.livePlayer1Score,
+      room.livePlayer2Score,
+    );
+
+    if (crossResult.isAligned && scoreResult.isAligned) {
+      this.logger.log(
+        `SOFT_FLAG override for room ${matchRoomId} (risk=${normalizedScore}): cross-validation aligned — auto-approving`,
+      );
+      await this.autoApproveMatch(matchRoomId, matchId);
+      return true;
+    }
+
+    this.logger.log(
+      `SOFT_FLAG for room ${matchRoomId} not overridden: cross=${crossResult.issues.join('; ') || 'ok'}, score=${scoreResult.issues.join('; ') || 'ok'}`,
+    );
+    return false;
   }
 
   private async notifyAdminsOfFlaggedMatch(

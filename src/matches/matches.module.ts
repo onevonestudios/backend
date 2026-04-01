@@ -11,6 +11,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { ScoreScannerModule } from '../score-scanner/score-scanner.module';
 import { StatisticsModule } from '../statistics/statistics.module';
 import { MatchRoomModule } from '../match-room/match-room.module';
+import { RiskScoringModule } from '../risk-scoring/risk-scoring.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { MatchRoomModule } from '../match-room/match-room.module';
     AuditModule,
     NotificationsModule,
     StatisticsModule,
+    RiskScoringModule,
     forwardRef(() => MatchRoomModule),
   ],
   controllers: [MatchesController],
