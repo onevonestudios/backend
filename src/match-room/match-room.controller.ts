@@ -12,6 +12,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { MatchRoomService } from './match-room.service';
 import { JoinRoomDto } from './dto/join-room.dto';
 import { EndMatchDto } from './dto/end-match.dto';
+import { SubmitStreamDto } from './dto/submit-stream.dto';
 import { response } from '../common/utils/response.util';
 
 @ApiTags('Match Rooms')
@@ -49,6 +50,23 @@ export class MatchRoomController {
   ) {
     const result = await this.matchRoomService.startMatch(roomCode, user.id);
     return response(result, 'Match started');
+  }
+
+  @Post(':roomCode/stream')
+  @ApiOperation({
+    summary: 'Submit a Twitch or YouTube stream URL for this match room',
+  })
+  async submitStream(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+    @Body() dto: SubmitStreamDto,
+  ) {
+    const result = await this.matchRoomService.submitStreamForRoom(
+      roomCode,
+      user.id,
+      dto.streamUrl,
+    );
+    return response(result, 'Stream submitted');
   }
 
   @Post('end')

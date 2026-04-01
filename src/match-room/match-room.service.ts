@@ -9,6 +9,7 @@ import { Cron } from '@nestjs/schedule';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import { MatchGateway } from '../gateway/match.gateway';
+import { StreamValidationService } from '../match-proof/stream-validation.service';
 import { MatchRoomStatus, MatchStatus } from '@prisma/client';
 import {
   MatchRoomCreatedEvent,
@@ -30,6 +31,7 @@ export class MatchRoomService {
     private readonly prisma: PrismaService,
     private readonly gateway: MatchGateway,
     private readonly eventEmitter: EventEmitter2,
+    private readonly streamValidation: StreamValidationService,
   ) {}
 
   private generateRoomCode(): string {
@@ -361,6 +363,28 @@ export class MatchRoomService {
     return { endedAt: now, proofDeadline };
   }
 
+  async submitStreamForRoom(
+    roomCode: string,
+    userId: string,
+    streamUrl: string,
+  ): Promise<{ streamId: string; isValid: boolean; error?: string }> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { roomCode },
+      include: {
+        match: { select: { player1Id: true, player2Id: true } },
+      },
+    });
+
+    if (!room) throw new NotFoundException('Room not found');
+
+    const { match } = room;
+    if (match.player1Id !== userId && match.player2Id !== userId) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+
+    return this.streamValidation.submitStream(room.id, userId, streamUrl.trim());
+  }
+
   async getRoomByCode(roomCode: string) {
     const room = await this.prisma.matchRoom.findUnique({
       where: { roomCode },
@@ -377,6 +401,18 @@ export class MatchRoomService {
           },
         },
         proofs: { select: { id: true, playerId: true, proofType: true, submittedAt: true, validationStatus: true } },
+        streams: {
+          select: {
+            id: true,
+            playerId: true,
+            streamUrl: true,
+            platform: true,
+            validationStatus: true,
+            validationError: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'desc' },
+        },
         review: { select: { decision: true, additionalProofDeadline: true, notes: true } },
       },
     });

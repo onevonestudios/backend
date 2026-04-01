@@ -197,6 +197,7 @@ export class StreamValidationService {
       });
 
       const streamData = streamsRes.data?.data?.[0];
+      console.log('streamData', streamData);
       if (streamData) {
         return {
           isLive: true,
@@ -216,8 +217,9 @@ export class StreamValidationService {
         },
         timeout: 5000,
       });
+      console.log('usersRes', usersRes);
       const userId = usersRes.data?.data?.[0]?.id;
-
+      console.log('userId', userId);
       if (userId) {
         const videosRes = await axios.get('https://api.twitch.tv/helix/videos', {
           params: { user_id: userId, first: 1, type: 'archive' },
