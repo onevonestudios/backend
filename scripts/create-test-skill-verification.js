@@ -1,38 +1,17 @@
-const { PrismaClient } = require('@prisma/client');
-
-const prisma = new PrismaClient();
-
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const client_1 = require("@prisma/client");
+const prisma = new client_1.PrismaClient();
 async function createSkillVerification() {
     try {
-        // Find the test user
         const user = await prisma.user.findUnique({
             where: { email: 'testuser123@example.com' },
         });
-
         if (!user) {
             console.error('User not found');
             process.exit(1);
         }
-
         console.log('Found user:', user.id);
-
-        // Check if verifications already exist
-        const existing = await prisma.skillVerification.findMany({
-            where: { userId: user.id },
-        });
-
-        if (existing.length > 0) {
-            console.log('Skill verifications already exist for this user:');
-            existing.forEach(v => {
-                console.log(`  - ${v.gameVersion}: ${v.skillTier} (${v.status})`);
-            });
-            console.log('\nDeleting existing verifications...');
-            await prisma.skillVerification.deleteMany({
-                where: { userId: user.id },
-            });
-        }
-
-        // Create a BEGINNER skill verification (approved) for FC25
         const beginnerVerification = await prisma.skillVerification.create({
             data: {
                 userId: user.id,
@@ -44,10 +23,7 @@ async function createSkillVerification() {
                 reviewedAt: new Date(),
             },
         });
-
-        console.log('\n✅ Created BEGINNER verification for FC25:', beginnerVerification.id);
-
-        // Create an INTERMEDIATE skill verification (approved) for FC26
+        console.log('Created BEGINNER verification:', beginnerVerification.id);
         const intermediateVerification = await prisma.skillVerification.create({
             data: {
                 userId: user.id,
@@ -59,19 +35,18 @@ async function createSkillVerification() {
                 reviewedAt: new Date(),
             },
         });
-
-        console.log('✅ Created INTERMEDIATE verification for FC26:', intermediateVerification.id);
-
-        console.log('\n🎉 Successfully created skill verifications for test user!');
+        console.log('Created INTERMEDIATE verification:', intermediateVerification.id);
+        console.log('\n✅ Successfully created skill verifications for test user!');
         console.log('User can now join:');
         console.log('  - BEGINNER leagues (FC25)');
         console.log('  - INTERMEDIATE leagues (FC26)');
-    } catch (error) {
-        console.error('❌ Error:', error.message);
-        process.exit(1);
-    } finally {
+    }
+    catch (error) {
+        console.error('Error:', error);
+    }
+    finally {
         await prisma.$disconnect();
     }
 }
-
 createSkillVerification();
+//# sourceMappingURL=create-test-skill-verification.js.map
