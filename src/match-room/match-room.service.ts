@@ -727,7 +727,7 @@ export class MatchRoomService {
             },
           });
 
-          await tx.matchResult.create({
+          const createdResult = await tx.matchResult.create({
             data: {
               matchId: room.match.id,
               player1Score,
@@ -741,7 +741,10 @@ export class MatchRoomService {
 
           await tx.match.update({
             where: { id: room.match.id },
-            data: { status: MatchStatus.COMPLETED },
+            data: {
+              status: MatchStatus.COMPLETED,
+              resultId: createdResult.id,
+            },
           });
 
           await tx.auditLog.create({
@@ -822,6 +825,13 @@ export class MatchRoomService {
 
     for (const room of staleRooms) {
       if (room.match.result) continue;
+
+      // Do not bare-expire pre-match waiting rooms: resolveForfeitRooms creates the
+      // FORFEIT result and EXPIRED status on the same deadline. Running this first
+      // would leave EXPIRED with no result and the forfeit cron would skip the room.
+      if (room.status === MatchRoomStatus.WAITING && !room.matchStartedAt) {
+        continue;
+      }
 
       if (room.matchStartedAt && !room.matchEndedAt) {
         const originalExpiry =
