@@ -207,6 +207,7 @@ enum OAuthProvider {
   EA
   PSN
   STEAM
+  YOUTUBE
 }
 
 enum Gender {
@@ -1427,6 +1428,7 @@ model MatchRoom {
   id              String          @id @default(cuid())
   matchId         String          @unique
   roomCode        String          @unique
+  verificationCode String         @unique
   status          MatchRoomStatus @default(WAITING)
   expiresAt       DateTime
   playerAJoinedAt DateTime?
@@ -1436,6 +1438,19 @@ model MatchRoom {
   proofDeadline    DateTime?
   livePlayer1Score Int             @default(0)
   livePlayer2Score Int             @default(0)
+  /// When both players have joined; kickoff stream ritual must complete by this time (PRD timeout).
+  streamSetupDeadlineAt DateTime?
+  player1StreamPlatform   StreamPlatform?
+  player1StreamSubject    String?
+  player1StreamActivatedAt DateTime?
+  player2StreamPlatform   StreamPlatform?
+  player2StreamSubject    String?
+  player2StreamActivatedAt DateTime?
+  streamGateLiveSince       DateTime?
+  streamGateConsecutiveLive Int       @default(0)
+  streamFeaturedTwitchLogin   String?
+  streamFeaturedYoutubeVideoId String?
+  streamLastProbeAt           DateTime?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 

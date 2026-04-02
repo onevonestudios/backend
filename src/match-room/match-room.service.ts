@@ -10,6 +10,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import { MatchGateway } from '../gateway/match.gateway';
 import { StreamValidationService } from '../match-proof/stream-validation.service';
+import { MatchRoomStreamGateService } from './match-room-stream-gate.service';
 import { MatchRoomStatus, MatchStatus } from '@prisma/client';
 import {
   MatchRoomCreatedEvent,
@@ -19,9 +20,10 @@ import {
   MatchRoomEndedEvent,
 } from '../common/events';
 
-const ROOM_EXPIRY_MINUTES = 15;
+const ROOM_EXPIRY_MINUTES = 30;
 const PROOF_DEADLINE_MINUTES = 10;
-const ROOM_GRACE_MINUTES = 10;
+const ROOM_GRACE_MINUTES = 15;
+const STREAM_SETUP_MINUTES = 20;
 
 @Injectable()
 export class MatchRoomService {
@@ -32,6 +34,7 @@ export class MatchRoomService {
     private readonly gateway: MatchGateway,
     private readonly eventEmitter: EventEmitter2,
     private readonly streamValidation: StreamValidationService,
+    private readonly streamGate: MatchRoomStreamGateService,
   ) {}
 
   private generateRoomCode(): string {
@@ -67,10 +70,22 @@ export class MatchRoomService {
 
     const expiresAt = new Date(Date.now() + ROOM_EXPIRY_MINUTES * 60 * 1000);
 
+    let verificationCode = this.generateRoomCode();
+    let vAttempts = 0;
+    while (vAttempts < 15) {
+      const vExists = await this.prisma.matchRoom.findUnique({
+        where: { verificationCode },
+      });
+      if (!vExists) break;
+      verificationCode = this.generateRoomCode();
+      vAttempts++;
+    }
+
     const room = await this.prisma.matchRoom.create({
       data: {
         matchId,
         roomCode,
+        verificationCode,
         status: MatchRoomStatus.WAITING,
         expiresAt,
       },
@@ -155,11 +170,20 @@ export class MatchRoomService {
       updateData.status = MatchRoomStatus.ACTIVE as unknown as Date;
     }
 
+    const streamSetupDeadlineAt = bothJoined
+      ? new Date(Date.now() + STREAM_SETUP_MINUTES * 60 * 1000)
+      : undefined;
+
     const updated = await this.prisma.matchRoom.update({
       where: { id: room.id },
       data: {
         ...updateData,
-        ...(bothJoined ? { status: MatchRoomStatus.ACTIVE } : {}),
+        ...(bothJoined
+          ? {
+              status: MatchRoomStatus.ACTIVE,
+              streamSetupDeadlineAt,
+            }
+          : {}),
       },
     });
 
@@ -168,7 +192,7 @@ export class MatchRoomService {
       bothReady: bothJoined,
     });
 
-    if (bothJoined) {
+    if (bothJoined && streamSetupDeadlineAt) {
       await this.prisma.match.update({
         where: { id: match.id },
         data: { status: MatchStatus.ROOM_ACTIVE },
@@ -177,6 +201,7 @@ export class MatchRoomService {
       this.gateway.emitToRoom(roomCode, 'room:both-ready', {
         roomCode,
         matchId: match.id,
+        streamSetupDeadlineAt: streamSetupDeadlineAt.toISOString(),
       });
 
       this.eventEmitter.emit(
@@ -227,6 +252,18 @@ export class MatchRoomService {
           ? { playerAJoinedAt: null }
           : { playerBJoinedAt: null }),
         status: MatchRoomStatus.WAITING,
+        streamSetupDeadlineAt: null,
+        player1StreamPlatform: null,
+        player1StreamSubject: null,
+        player1StreamActivatedAt: null,
+        player2StreamPlatform: null,
+        player2StreamSubject: null,
+        player2StreamActivatedAt: null,
+        streamGateLiveSince: null,
+        streamGateConsecutiveLive: 0,
+        streamFeaturedTwitchLogin: null,
+        streamFeaturedYoutubeVideoId: null,
+        streamLastProbeAt: null,
       },
     });
 
@@ -266,6 +303,8 @@ export class MatchRoomService {
     if (match.player1Id !== userId && match.player2Id !== userId) {
       throw new ForbiddenException('You are not a participant in this match');
     }
+
+    await this.streamGate.assertKickoffAllowed(roomCode);
 
     const now = new Date();
     await this.prisma.matchRoom.update({
@@ -426,13 +465,33 @@ export class MatchRoomService {
       where: { matchId },
       include: {
         match: {
-          select: { id: true, player1Id: true, player2Id: true, status: true },
+          select: {
+            id: true,
+            leagueId: true,
+            player1Id: true,
+            player2Id: true,
+            status: true,
+            player1: { select: { id: true, profile: { select: { displayName: true } } } },
+            player2: { select: { id: true, profile: { select: { displayName: true } } } },
+          },
         },
         proofs: true,
-        review: { select: { decision: true, additionalProofDeadline: true } },
+        review: { select: { decision: true, additionalProofDeadline: true, notes: true } },
       },
     });
     return room;
+  }
+
+  async activateStreamForRoom(
+    roomCode: string,
+    userId: string,
+    platform: 'TWITCH' | 'YOUTUBE',
+  ) {
+    return this.streamGate.activateStream(roomCode, userId, platform);
+  }
+
+  async getStreamGateSnapshot(roomCode: string) {
+    return this.streamGate.probeByRoomCode(roomCode);
   }
 
   @Cron('*/1 * * * *')

@@ -21,6 +21,7 @@ import { DiscordOAuthService } from './oauth/discord-oauth.service';
 import { EAOAuthService } from './oauth/ea-oauth.service';
 import { PSNOAuthService } from './oauth/psn-oauth.service';
 import { SteamOAuthService } from './oauth/steam-oauth.service';
+import { YoutubeOAuthService } from './oauth/youtube-oauth.service';
 import { OAuthStateStore } from './oauth-state.store';
 import { RegisterDto, registerSchema } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -50,6 +51,7 @@ export class AuthController {
     private readonly eaOAuthService: EAOAuthService,
     private readonly psnOAuthService: PSNOAuthService,
     private readonly steamOAuthService: SteamOAuthService,
+    private readonly youtubeOAuthService: YoutubeOAuthService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) { }
@@ -302,6 +304,94 @@ export class AuthController {
         message = 'Authorization was cancelled.';
       }
       const isAlreadyLinkedError = typeof message === 'string' && message.toLowerCase().includes('already linked');
+      if (linkUserId || isAlreadyLinkedError) {
+        return res?.redirect(`${redirect}?error=${encodeURIComponent(message)}`);
+      }
+      const frontendUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
+      return res?.redirect(`${frontendUrl}?error=${encodeURIComponent(message)}`);
+    }
+  }
+
+  @Public()
+  @Get('youtube')
+  @ApiOperation({ summary: 'Initiate YouTube (Google) OAuth for channel linking or login' })
+  @SwaggerApiResponse({ status: 302, description: 'Redirects to Google authorization' })
+  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
+  @ApiQuery({ name: 'linkToken', required: false, description: 'JWT for linking to current user' })
+  getYoutubeAuth(
+    @Query('redirect') redirect?: string,
+    @Query('linkToken') linkToken?: string,
+    @Res() res?: Response,
+  ) {
+    const state = randomBytes(32).toString('hex');
+    if (linkToken && redirect) {
+      this.oauthStateStore.set(state, { linkToken, redirect });
+    }
+    const authUrl = this.youtubeOAuthService.getAuthorizationUrl(state);
+    return res?.redirect(authUrl);
+  }
+
+  @Public()
+  @Get('youtube/callback')
+  @ApiOperation({ summary: 'YouTube (Google) OAuth callback' })
+  @ApiQuery({ name: 'code', description: 'Authorization code from Google' })
+  @ApiQuery({ name: 'state', description: 'State parameter' })
+  @SwaggerApiResponse({ status: 302, description: 'Redirects to frontend' })
+  async youtubeCallback(
+    @Query('code') code: string,
+    @Query('state') state?: string,
+    @Query('error') providerError?: string,
+    @Res() res?: Response,
+  ) {
+    const defaultProfileUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/profile`;
+    const defaultCallbackUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
+    const defaultErrorUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
+
+    let linkUserId: string | undefined;
+    let redirect = defaultProfileUrl;
+    if (state) {
+      const payload = this.oauthStateStore.getAndDelete(state);
+      if (payload?.linkToken) {
+        try {
+          const jwtPayload = this.jwtService.verify(payload.linkToken, {
+            secret: this.configService.jwt.secret,
+          });
+          linkUserId = jwtPayload.sub;
+        } catch {
+          /* login flow */
+        }
+        if (payload.redirect) {
+          redirect = payload.redirect;
+        }
+      }
+    }
+
+    if (providerError) {
+      const friendlyMessage =
+        providerError === 'access_denied'
+          ? 'Authorization was cancelled.'
+          : `Sign in was not completed: ${providerError}.`;
+      const target = linkUserId ? redirect : defaultErrorUrl;
+      return res?.redirect(`${target}?error=${encodeURIComponent(friendlyMessage)}`);
+    }
+
+    try {
+      const result = await this.youtubeOAuthService.handleCallback(code, linkUserId);
+      if (linkUserId) {
+        return res?.redirect(`${redirect}?linked=success&provider=youtube`);
+      }
+      const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
+      return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
+    } catch (error) {
+      let message = (error as Error)?.message || 'YouTube authentication failed';
+      if (
+        typeof message === 'string' &&
+        (message.includes('status code 400') || message.includes('400'))
+      ) {
+        message = 'Authorization was cancelled.';
+      }
+      const isAlreadyLinkedError =
+        typeof message === 'string' && message.toLowerCase().includes('already linked');
       if (linkUserId || isAlreadyLinkedError) {
         return res?.redirect(`${redirect}?error=${encodeURIComponent(message)}`);
       }

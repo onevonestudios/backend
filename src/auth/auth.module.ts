@@ -11,6 +11,7 @@ import { DiscordOAuthService } from './oauth/discord-oauth.service';
 import { EAOAuthService } from './oauth/ea-oauth.service';
 import { PSNOAuthService } from './oauth/psn-oauth.service';
 import { SteamOAuthService } from './oauth/steam-oauth.service';
+import { YoutubeOAuthService } from './oauth/youtube-oauth.service';
 import { OAuthStateStore } from './oauth-state.store';
 import { ConfigModule } from '../config/config.module';
 import { ConfigService } from '../config/config.service';
@@ -56,8 +57,9 @@ import { EmailModule } from '../common/email/email.module';
     EAOAuthService,
     PSNOAuthService,
     SteamOAuthService,
+    YoutubeOAuthService,
   ],
-  exports: [AuthService, TwitchOAuthService],
+  exports: [AuthService, TwitchOAuthService, YoutubeOAuthService],
 })
 export class AuthModule { }
 

@@ -4,6 +4,7 @@ import { PrismaService } from '../database/prisma.service';
 import { MatchRoomService } from '../match-room/match-room.service';
 import { MatchStatus } from '@prisma/client';
 import { CronSchedule } from '../common/constants/cron-schedule';
+import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 
 /** Maximum fixture duration in minutes; after this, match is marked COMPLETED by cron. */
 const FIXTURE_DURATION_MINUTES = 8;
@@ -21,8 +22,10 @@ export class MatchLifecycleService {
 
   /**
    * Every minute: move match status by time.
+   * - SCHEDULED + no room: create match room when kickoff is within MATCH_ROOM_JOIN_WINDOW_MINUTES
+   *   (match stays SCHEDULED until scheduledDate; players can join early)
    * - SCHEDULED → IN_PROGRESS when scheduledDate <= now
-   *   (also creates match rooms for newly live matches)
+   *   (also creates match rooms if missing)
    * - IN_PROGRESS / ROOM_ACTIVE → COMPLETED when scheduledDate + fixture duration <= now
    *   and the match has no room or the room is EXPIRED
    */
@@ -30,6 +33,30 @@ export class MatchLifecycleService {
   async updateMatchStatusByTime() {
     const now = new Date();
     const windowEnd = new Date(now.getTime() - FIXTURE_DURATION_MINUTES * 60 * 1000);
+    const joinWindowMs = MATCH_ROOM_JOIN_WINDOW_MINUTES * 60 * 1000;
+    const joinWindowEnd = new Date(now.getTime() + joinWindowMs);
+
+    const earlyRoomMatches = await this.prisma.match.findMany({
+      where: {
+        status: MatchStatus.SCHEDULED,
+        scheduledDate: { gt: now, lte: joinWindowEnd },
+        matchRoom: null,
+      },
+      select: { id: true },
+    });
+
+    for (const match of earlyRoomMatches) {
+      try {
+        await this.matchRoomService.createRoom(match.id);
+        this.logger.log(
+          `Early match room created for match ${match.id} (${MATCH_ROOM_JOIN_WINDOW_MINUTES}m before kickoff window)`,
+        );
+      } catch (err) {
+        this.logger.error(
+          `Failed early room create for match ${match.id}: ${(err as Error).message}`,
+        );
+      }
+    }
 
     const scheduledMatches = await this.prisma.match.findMany({
       where: {
@@ -80,9 +107,13 @@ export class MatchLifecycleService {
     });
 
     const totalCompleted = toCompleted.count + proofExpired.count;
-    if (scheduledMatches.length > 0 || totalCompleted > 0) {
+    if (
+      earlyRoomMatches.length > 0 ||
+      scheduledMatches.length > 0 ||
+      totalCompleted > 0
+    ) {
       this.logger.log(
-        `Match lifecycle: ${scheduledMatches.length} → IN_PROGRESS (rooms created), ${toCompleted.count} → COMPLETED (expired), ${proofExpired.count} → COMPLETED (proof grace expired)`,
+        `Match lifecycle: ${earlyRoomMatches.length} early rooms, ${scheduledMatches.length} → IN_PROGRESS (rooms created), ${toCompleted.count} → COMPLETED (expired), ${proofExpired.count} → COMPLETED (proof grace expired)`,
       );
     }
   }
