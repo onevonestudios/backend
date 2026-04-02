@@ -20,10 +20,98 @@ export class StreamValidationService {
   private readonly logger = new Logger(StreamValidationService.name);
   private readonly metadataCache = new Map<string, { data: StreamMetadata; expiresAt: number }>();
 
+  /** Cached app access token from client_credentials (when TWITCH_ACCESS_TOKEN is not set). */
+  private twitchAppAccessToken: string | null = null;
+  private twitchAppTokenExpiresAt = 0;
+  private twitchAppTokenInFlight: Promise<string | null> | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
   ) {}
+
+  /**
+   * Bearer token for Twitch Helix. Uses TWITCH_ACCESS_TOKEN if set; otherwise
+   * obtains an app access token with client_id + client_secret (same creds as user OAuth).
+   */
+  private async getTwitchHelixAuth(): Promise<{
+    clientId: string;
+    accessToken: string;
+  } | null> {
+    const clientId = (this.configService.get('TWITCH_CLIENT_ID') as string | undefined)?.trim();
+    if (!clientId) {
+      this.logger.warn('TWITCH_CLIENT_ID is not configured');
+      return null;
+    }
+
+    const staticToken = (
+      this.configService.get('TWITCH_ACCESS_TOKEN') as string | undefined
+    )?.trim();
+    if (staticToken) {
+      return { clientId, accessToken: staticToken };
+    }
+
+    const clientSecret = (
+      this.configService.get('TWITCH_CLIENT_SECRET') as string | undefined
+    )?.trim();
+    if (!clientSecret) {
+      this.logger.warn(
+        'Twitch Helix: set TWITCH_ACCESS_TOKEN or TWITCH_CLIENT_SECRET (for automatic app token) to enable live checks',
+      );
+      return null;
+    }
+
+    const now = Date.now();
+    if (
+      this.twitchAppAccessToken &&
+      this.twitchAppTokenExpiresAt > now + 60_000
+    ) {
+      return { clientId, accessToken: this.twitchAppAccessToken };
+    }
+
+    if (this.twitchAppTokenInFlight) {
+      const token = await this.twitchAppTokenInFlight;
+      return token ? { clientId, accessToken: token } : null;
+    }
+
+    this.twitchAppTokenInFlight = (async () => {
+      try {
+        const params = new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'client_credentials',
+        });
+        const res = await axios.post<{
+          access_token: string;
+          expires_in: number;
+        }>('https://id.twitch.tv/oauth2/token', params.toString(), {
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          timeout: 10_000,
+        });
+        const token = res.data?.access_token;
+        const expiresIn = res.data?.expires_in ?? 3600;
+        if (!token) {
+          this.logger.error('Twitch client_credentials response missing access_token');
+          return null;
+        }
+        this.twitchAppAccessToken = token;
+        this.twitchAppTokenExpiresAt = Date.now() + expiresIn * 1000;
+        return token;
+      } catch (err) {
+        this.logger.error(
+          `Twitch client_credentials error: ${(err as Error).message}`,
+        );
+        this.twitchAppAccessToken = null;
+        this.twitchAppTokenExpiresAt = 0;
+        return null;
+      } finally {
+        this.twitchAppTokenInFlight = null;
+      }
+    })();
+
+    const token = await this.twitchAppTokenInFlight;
+    return token ? { clientId, accessToken: token } : null;
+  }
 
   async validateStream(matchStreamId: string): Promise<{
     isValid: boolean;
@@ -178,11 +266,8 @@ export class StreamValidationService {
     if (!channelMatch) return null;
 
     const channelName = channelMatch[1];
-    const clientId = this.configService.get('TWITCH_CLIENT_ID') as string | undefined;
-    const accessToken = this.configService.get('TWITCH_ACCESS_TOKEN') as string | undefined;
-
-    if (!clientId || !accessToken) {
-      this.logger.warn('Twitch API credentials not configured');
+    const auth = await this.getTwitchHelixAuth();
+    if (!auth) {
       return null;
     }
 
@@ -190,14 +275,13 @@ export class StreamValidationService {
       const streamsRes = await axios.get('https://api.twitch.tv/helix/streams', {
         params: { user_login: channelName },
         headers: {
-          'Client-ID': clientId,
-          Authorization: `Bearer ${accessToken}`,
+          'Client-ID': auth.clientId,
+          Authorization: `Bearer ${auth.accessToken}`,
         },
         timeout: 5000,
       });
 
       const streamData = streamsRes.data?.data?.[0];
-      console.log('streamData', streamData);
       if (streamData) {
         return {
           isLive: true,
@@ -212,20 +296,18 @@ export class StreamValidationService {
       const usersRes = await axios.get('https://api.twitch.tv/helix/users', {
         params: { login: channelName },
         headers: {
-          'Client-ID': clientId,
-          Authorization: `Bearer ${accessToken}`,
+          'Client-ID': auth.clientId,
+          Authorization: `Bearer ${auth.accessToken}`,
         },
         timeout: 5000,
       });
-      console.log('usersRes', usersRes);
       const userId = usersRes.data?.data?.[0]?.id;
-      console.log('userId', userId);
       if (userId) {
         const videosRes = await axios.get('https://api.twitch.tv/helix/videos', {
           params: { user_id: userId, first: 1, type: 'archive' },
           headers: {
-            'Client-ID': clientId,
-            Authorization: `Bearer ${accessToken}`,
+            'Client-ID': auth.clientId,
+            Authorization: `Bearer ${auth.accessToken}`,
           },
           timeout: 5000,
         });
@@ -299,6 +381,85 @@ export class StreamValidationService {
     } catch (err) {
       this.logger.error(`YouTube API error: ${(err as Error).message}`);
       throw err;
+    }
+  }
+
+  /** Live check by Twitch login (lowercase) for match-room kickoff gate. */
+  async isTwitchUserLive(login: string): Promise<{
+    isLive: boolean;
+    streamId: string | null;
+    title: string | null;
+    startedAt: Date | null;
+  }> {
+    const channelName = login.replace(/^#/, '').toLowerCase();
+    const auth = await this.getTwitchHelixAuth();
+    if (!auth) {
+      return { isLive: false, streamId: null, title: null, startedAt: null };
+    }
+
+    try {
+      const streamsRes = await axios.get('https://api.twitch.tv/helix/streams', {
+        params: { user_login: channelName },
+        headers: {
+          'Client-ID': auth.clientId,
+          Authorization: `Bearer ${auth.accessToken}`,
+        },
+        timeout: 5000,
+      });
+
+      const streamData = streamsRes.data?.data?.[0];
+      if (streamData) {
+        return {
+          isLive: true,
+          streamId: streamData.id,
+          title: streamData.title ?? null,
+          startedAt: new Date(streamData.started_at),
+        };
+      }
+      return { isLive: false, streamId: null, title: null, startedAt: null };
+    } catch (err) {
+      this.logger.error(`Twitch live check error: ${(err as Error).message}`);
+      return { isLive: false, streamId: null, title: null, startedAt: null };
+    }
+  }
+
+  /** Live broadcast for a YouTube channel (channel id UC…). */
+  async isYouTubeChannelLive(channelId: string): Promise<{
+    isLive: boolean;
+    videoId: string | null;
+    title: string | null;
+  }> {
+    const apiKey = this.configService.get('YOUTUBE_API_KEY') as string | undefined;
+    if (!apiKey) {
+      this.logger.warn('YouTube API key not configured');
+      return { isLive: false, videoId: null, title: null };
+    }
+
+    try {
+      const res = await axios.get('https://www.googleapis.com/youtube/v3/search', {
+        params: {
+          part: 'snippet',
+          channelId: channelId.trim(),
+          eventType: 'live',
+          type: 'video',
+          maxResults: 1,
+          key: apiKey,
+        },
+        timeout: 5000,
+      });
+
+      const item = res.data?.items?.[0];
+      if (item?.id?.videoId) {
+        return {
+          isLive: true,
+          videoId: item.id.videoId,
+          title: item.snippet?.title ?? null,
+        };
+      }
+      return { isLive: false, videoId: null, title: null };
+    } catch (err) {
+      this.logger.error(`YouTube live search error: ${(err as Error).message}`);
+      return { isLive: false, videoId: null, title: null };
     }
   }
 

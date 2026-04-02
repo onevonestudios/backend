@@ -1,13 +1,14 @@
 # OAuth Authentication Setup Guide
 
-This guide explains how to set up OAuth authentication for Twitch, Discord, and EA accounts.
+This guide explains how to set up OAuth authentication for Twitch, YouTube (Google), Discord, EA, and other accounts.
 
 ## Overview
 
-The backend supports OAuth login/registration through three providers:
-- **Twitch** - For Twitch account authentication
-- **Discord** - For Discord account authentication  
-- **EA** - For Electronic Arts account authentication
+The backend supports OAuth login/registration through multiple providers, including:
+- **Twitch** - Twitch account authentication
+- **YouTube** - Google OAuth; links the user’s YouTube **channel** (for profile + match room streaming)
+- **Discord** - Discord account authentication  
+- **EA** - Electronic Arts account authentication
 
 ## Environment Variables
 
@@ -21,6 +22,11 @@ FRONTEND_URL=http://localhost:3001
 TWITCH_CLIENT_ID=your_twitch_client_id
 TWITCH_CLIENT_SECRET=your_twitch_client_secret
 TWITCH_REDIRECT_URI=http://localhost:3000/api/v1/auth/twitch/callback
+
+# YouTube (Google OAuth) — links the user’s YouTube channel
+GOOGLE_CLIENT_ID=your_google_oauth_client_id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your_google_oauth_client_secret
+GOOGLE_REDIRECT_URI=http://localhost:3000/api/v1/auth/youtube/callback
 
 # Discord OAuth
 DISCORD_CLIENT_ID=your_discord_client_id
@@ -62,10 +68,25 @@ PSN_REDIRECT_URI=http://localhost:3000/api/v1/auth/psn/callback
    - Click "New Secret" to generate a **Client Secret**
    - Add these to your `.env` file along with `TWITCH_REDIRECT_URI`
 
-4. **Scopes Used**
+4. **Twitch Helix (live stream checks for match rooms)**  
+   With `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` set, the backend automatically requests an **app access token** (client credentials) for Helix calls such as “is this channel live?”. You do **not** need a separate `TWITCH_ACCESS_TOKEN` unless you prefer to supply one manually (for example in constrained deployments).
+
+5. **Scopes Used**
    - `user:read:email` - To access user email
 
 **Important**: The redirect URL in Twitch Developer Console must exactly match the `TWITCH_REDIRECT_URI` in your `.env` file.
+
+### YouTube (Google) OAuth Setup
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) → APIs & Services → Credentials.
+2. Create an **OAuth 2.0 Client ID** (Web application).
+3. Add **Authorized redirect URI**: `http://localhost:3000/api/v1/auth/youtube/callback` (adjust host/port to your API).
+4. Enable **YouTube Data API v3** for the project.
+5. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` in `.env`.
+
+Scopes used: `openid`, `email`, `profile`, `https://www.googleapis.com/auth/youtube.readonly` (to resolve the signed-in user’s channel via `channels.list?mine=true`).
+
+The user must have a **YouTube channel** (not only a Google account) or linking will fail with a clear error.
 
 ### Discord OAuth Setup
 

@@ -21,7 +21,7 @@ By default, snapshots contain **data only** (no `CREATE TABLE`, enums, or indexe
 1. Apply the current schema with Prisma migrations.
 2. Load an older snapshot; rows still fit as long as new columns are nullable or have defaults.
 
-If you add a **NOT NULL** column **without** a default, restoring an older snapshot into that schema can fail until you backfill or adjust the migration.
+If you add a **NOT NULL** column **without** a default, restoring an older snapshot into that schema can fail until you backfill or adjust the migration. For example, `match_rooms.verificationCode` has a PostgreSQL `DEFAULT` so older data-only dumps that omit that column still load after `prisma migrate deploy`.
 
 ### Snapshot options
 

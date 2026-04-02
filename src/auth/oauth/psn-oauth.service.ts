@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { JwtService } from '@nestjs/jwt';
-import axios from 'axios';
+import axios, { type AxiosResponse } from 'axios';
 
 interface PSNTokenResponse {
   access_token: string;
@@ -57,7 +57,7 @@ export class PSNOAuthService {
     const redirectUri = `${this.configService.app.frontendUrl}/auth/psn/callback`;
 
     // Exchange code for access token
-    let tokenResponse: axios.AxiosResponse<PSNTokenResponse>;
+    let tokenResponse: AxiosResponse<PSNTokenResponse>;
     try {
       tokenResponse = await axios.post<PSNTokenResponse>(
         this.tokenUrl,

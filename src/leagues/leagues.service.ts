@@ -35,6 +35,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
 import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
 import { resolveLeagueTierType } from '../promotional-cards/promotional-cards.utils';
+import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 
 type LeagueForRegistrationEligibility = {
   name: string;
@@ -716,12 +717,34 @@ export class LeaguesService {
 
     const result = await Promise.all(
       registrations.map(async (reg) => {
+        const joinWindowEnd = new Date(
+          now.getTime() +
+            MATCH_ROOM_JOIN_WINDOW_MINUTES * 60 * 1000,
+        );
         const [liveMatches, upcomingMatches] = await Promise.all([
           this.prisma.match.findMany({
             where: {
               leagueId: reg.leagueId,
-              status: { in: [MatchStatus.ROOM_ACTIVE, MatchStatus.IN_PROGRESS, MatchStatus.PENDING_PROOF] },
               OR: [{ player1Id: userId }, { player2Id: userId }],
+              AND: [
+                {
+                  OR: [
+                    {
+                      status: {
+                        in: [
+                          MatchStatus.ROOM_ACTIVE,
+                          MatchStatus.IN_PROGRESS,
+                          MatchStatus.PENDING_PROOF,
+                        ],
+                      },
+                    },
+                    {
+                      status: MatchStatus.SCHEDULED,
+                      scheduledDate: { lte: joinWindowEnd },
+                    },
+                  ],
+                },
+              ],
             },
             include: {
               player1: { include: { profile: true } },
@@ -741,7 +764,7 @@ export class LeaguesService {
             where: {
               leagueId: reg.leagueId,
               status: MatchStatus.SCHEDULED,
-              scheduledDate: { gte: now },
+              scheduledDate: { gt: joinWindowEnd },
               OR: [{ player1Id: userId }, { player2Id: userId }],
             },
             include: {

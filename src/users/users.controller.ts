@@ -122,7 +122,7 @@ export class UsersController {
   }
 
   @Delete('me/oauth/:provider')
-  @ApiOperation({ summary: 'Disconnect linked OAuth account (Twitch, Discord, EA, PSN, Steam)' })
+  @ApiOperation({ summary: 'Disconnect linked OAuth account (Twitch, YouTube, Discord, EA, PSN, Steam)' })
   @ApiResponse({ status: 200, description: 'Account disconnected successfully' })
   async unlinkOAuth(
     @CurrentUser() user: any,

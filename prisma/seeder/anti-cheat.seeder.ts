@@ -339,6 +339,7 @@ export async function seedAntiCheat(prisma: PrismaClient) {
       data: {
         matchId: pair.matchId,
         roomCode: code,
+        verificationCode: randomBytes(4).toString('hex').toUpperCase().slice(0, 8),
         status: sc.roomStatus,
         expiresAt: isCompleted ? hoursAgo(1) : new Date(Date.now() + 3600_000),
         playerAJoinedAt: isCompleted || sc.roomStatus === 'ACTIVE' ? hoursAgo(3) : null,
