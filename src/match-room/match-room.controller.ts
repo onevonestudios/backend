@@ -55,6 +55,22 @@ export class MatchRoomController {
     return response(room, 'Room details');
   }
 
+  @Post('ensure/:matchId')
+  @ApiOperation({
+    summary:
+      'Ensure a room exists for a match (creates on demand when within join window)',
+  })
+  async ensureRoomForMatch(
+    @CurrentUser() user: { id: string },
+    @Param('matchId') matchId: string,
+  ) {
+    const room = await this.matchRoomService.ensureRoomForMatch(
+      matchId,
+      user.id,
+    );
+    return response(room, 'Room ensured');
+  }
+
   @Get(':roomCode/stream-gate')
   @ApiOperation({
     summary: 'Probe Twitch/YouTube live state and stream kickoff gate (poll while pre-match)',

@@ -62,5 +62,10 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 /generated/prisma
 
+# prisma.config.ts must not be compiled to root CJS — Prisma CLI parses ESM-shaped config only
+/prisma.config.js
+/prisma.config.js.map
+/prisma.config.d.ts
+
 # Uploads
 /uploads

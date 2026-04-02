@@ -11,7 +11,8 @@ import { PrismaService } from '../database/prisma.service';
 import { MatchGateway } from '../gateway/match.gateway';
 import { StreamValidationService } from '../match-proof/stream-validation.service';
 import { MatchRoomStreamGateService } from './match-room-stream-gate.service';
-import { MatchRoomStatus, MatchStatus } from '@prisma/client';
+import { MatchRoomStatus, MatchStatus, Prisma } from '@prisma/client';
+import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 import {
   MatchRoomCreatedEvent,
   MatchRoomBothJoinedEvent,
@@ -46,6 +47,63 @@ export class MatchRoomService {
     return code;
   }
 
+  private async allocateUniqueVerificationCode(): Promise<string> {
+    const maxAttempts = 20;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const verificationCode = this.generateRoomCode();
+      const taken = await this.prisma.matchRoom.findUnique({
+        where: { verificationCode },
+        select: { id: true },
+      });
+      if (!taken) return verificationCode;
+    }
+    throw new Error('Could not allocate unique verificationCode for match room');
+  }
+
+  /**
+   * On-demand room creation for match participants.
+   * Creates a room if the match is within the join window and none exists yet.
+   * Returns the room (existing or freshly created) or null when it's too early.
+   */
+  async ensureRoomForMatch(matchId: string, userId: string) {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      select: {
+        id: true,
+        player1Id: true,
+        player2Id: true,
+        status: true,
+        scheduledDate: true,
+      },
+    });
+
+    if (!match) throw new NotFoundException('Match not found');
+
+    if (match.player1Id !== userId && match.player2Id !== userId) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+
+    const now = new Date();
+    const joinWindowMs = MATCH_ROOM_JOIN_WINDOW_MINUTES * 60 * 1000;
+    const withinWindow =
+      match.scheduledDate.getTime() - now.getTime() <= joinWindowMs;
+    const matchInFutureOrJustStarted =
+      match.status === MatchStatus.SCHEDULED ||
+      match.status === MatchStatus.IN_PROGRESS ||
+      match.status === MatchStatus.ROOM_ACTIVE;
+
+    if (!withinWindow || !matchInFutureOrJustStarted) {
+      const existing = await this.prisma.matchRoom.findUnique({ where: { matchId } });
+      if (existing) {
+        return this.getRoomByMatchId(matchId);
+      }
+      return null;
+    }
+
+    await this.createRoom(matchId);
+    return this.getRoomByMatchId(matchId);
+  }
+
   async createRoom(matchId: string): Promise<{ roomCode: string; matchRoomId: string }> {
     const match = await this.prisma.match.findUnique({
       where: { id: matchId },
@@ -69,27 +127,16 @@ export class MatchRoomService {
     }
 
     const expiresAt = new Date(Date.now() + ROOM_EXPIRY_MINUTES * 60 * 1000);
+    const verificationCode = await this.allocateUniqueVerificationCode();
 
-    let verificationCode = this.generateRoomCode();
-    let vAttempts = 0;
-    while (vAttempts < 15) {
-      const vExists = await this.prisma.matchRoom.findUnique({
-        where: { verificationCode },
-      });
-      if (!vExists) break;
-      verificationCode = this.generateRoomCode();
-      vAttempts++;
-    }
-
-    const room = await this.prisma.matchRoom.create({
-      data: {
-        matchId,
-        roomCode,
-        verificationCode,
-        status: MatchRoomStatus.WAITING,
-        expiresAt,
-      },
-    });
+    const data: Prisma.MatchRoomUncheckedCreateInput = {
+      matchId,
+      roomCode,
+      verificationCode,
+      status: MatchRoomStatus.WAITING,
+      expiresAt,
+    };
+    const room = await this.prisma.matchRoom.create({ data });
 
     this.eventEmitter.emit(
       'match.room.created',
@@ -460,8 +507,8 @@ export class MatchRoomService {
     return room;
   }
 
-  async getRoomByMatchId(matchId: string) {
-    const room = await this.prisma.matchRoom.findUnique({
+  private findRoomByMatch(matchId: string) {
+    return this.prisma.matchRoom.findUnique({
       where: { matchId },
       include: {
         match: {
@@ -471,6 +518,7 @@ export class MatchRoomService {
             player1Id: true,
             player2Id: true,
             status: true,
+            scheduledDate: true,
             player1: { select: { id: true, profile: { select: { displayName: true } } } },
             player2: { select: { id: true, profile: { select: { displayName: true } } } },
           },
@@ -479,6 +527,34 @@ export class MatchRoomService {
         review: { select: { decision: true, additionalProofDeadline: true, notes: true } },
       },
     });
+  }
+
+  async getRoomByMatchId(matchId: string) {
+    let room = await this.findRoomByMatch(matchId);
+
+    if (!room) {
+      const match = await this.prisma.match.findUnique({
+        where: { id: matchId },
+        select: { id: true, status: true, scheduledDate: true },
+      });
+      if (match) {
+        const now = Date.now();
+        const joinWindowMs = MATCH_ROOM_JOIN_WINDOW_MINUTES * 60 * 1000;
+        const withinWindow = match.scheduledDate.getTime() - now <= joinWindowMs;
+        const eligible =
+          match.status === MatchStatus.SCHEDULED ||
+          match.status === MatchStatus.IN_PROGRESS;
+        if (withinWindow && eligible) {
+          try {
+            await this.createRoom(matchId);
+            room = await this.findRoomByMatch(matchId);
+          } catch {
+            // createRoom may fail (race, etc.) — next poll retries
+          }
+        }
+      }
+    }
+
     return room;
   }
 

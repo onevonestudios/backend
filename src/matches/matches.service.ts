@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
@@ -29,12 +30,15 @@ import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
 import { StatisticsRecalculationService } from '../statistics/statistics-recalculation.service';
 import { RiskThresholdService } from '../risk-scoring/risk-threshold.service';
-
+import { MatchRoomService } from '../match-room/match-room.service';
+import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 const OCR_AUTO_DISPUTE_WINDOW_MS = 60 * 60 * 1000;
 const DEFAULT_AUTO_CONFIRM_DELAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class MatchesService {
+  private readonly logger = new Logger(MatchesService.name);
+
   constructor(
     private prisma: PrismaService,
     private fileUploadService: FileUploadService,
@@ -45,6 +49,7 @@ export class MatchesService {
     private notificationsService: NotificationsService,
     private statisticsRecalculationService: StatisticsRecalculationService,
     private riskThresholdService: RiskThresholdService,
+    private readonly matchRoomService: MatchRoomService,
   ) {}
 
   async submitResult(userId: string, submitResultDto: SubmitResultDto, file?: Express.Multer.File) {
@@ -1269,10 +1274,14 @@ export class MatchesService {
     const now = new Date();
 
     if (dto.action === 'APPROVE') {
+      const proposed = request.proposedScheduledDate;
       await this.prisma.$transaction(async (tx) => {
         await tx.match.update({
           where: { id: matchId },
-          data: { scheduledDate: request.proposedScheduledDate },
+          data: {
+            scheduledDate: proposed,
+            ...(proposed > now ? { status: MatchStatus.SCHEDULED } : {}),
+          },
         });
         await tx.matchRescheduleRequest.update({
           where: { id: requestId },
@@ -1285,7 +1294,24 @@ export class MatchesService {
         await tx.matchReminderSent.deleteMany({
           where: { matchId },
         });
+        // Old room (WAITING/EXPIRED) blocks lifecycle early-room cron (`matchRoom: null`) and
+        // `createRoom` returns the stale row without recreating — clear so the new kickoff can get a room.
+        await tx.matchRoom.deleteMany({
+          where: { matchId },
+        });
       });
+
+      const joinWindowMs = MATCH_ROOM_JOIN_WINDOW_MINUTES * 60 * 1000;
+      const joinWindowEnd = new Date(now.getTime() + joinWindowMs);
+      if (proposed > now && proposed <= joinWindowEnd) {
+        try {
+          await this.matchRoomService.createRoom(matchId);
+        } catch (err) {
+          this.logger.warn(
+            `Post-reschedule createRoom failed for ${matchId}; lifecycle will retry: ${(err as Error).message}`,
+          );
+        }
+      }
 
       const requesterName =
         request.requestedBy.profile?.displayName ??

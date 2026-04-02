@@ -9,6 +9,8 @@ import {
   Query,
   UseGuards,
   Header,
+  DefaultValuePipe,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { LeaguesService } from './leagues.service';
@@ -26,7 +28,7 @@ import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Permission } from '../common/permissions/permission.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
-import { UserRole, LeagueStatus } from '@prisma/client';
+import { UserRole, LeagueStatus, SkillTier } from '@prisma/client';
 import { SkipThrottle } from '@nestjs/throttler';
 import { response } from '../common/utils/response.util';
 import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
@@ -141,11 +143,28 @@ export class LeaguesController {
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @RequirePermissions(Permission.VIEW_FINANCIALS)
   @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'List registrations due refund (Admin only)' })
-  @ApiResponse({ status: 200, description: 'Registrations eligible for refund' })
-  async getRegistrationsDueRefund(): Promise<ApiResponseInterface<any[]>> {
-    const list = await this.leaguesService.getRegistrationsDueRefund();
-    return response(list, 'Registrations due refund retrieved');
+  @ApiOperation({ summary: 'List registrations due refund (Admin only), paginated' })
+  @ApiResponse({ status: 200, description: 'Paginated registrations eligible for refund' })
+  async getRegistrationsDueRefund(
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+    @Query('search') search?: string,
+    @Query('tier') tier?: string,
+    @Query('divisionId') divisionId?: string,
+  ) {
+    const safePage = Math.max(1, page);
+    const safeLimit = Math.min(100, Math.max(1, limit));
+    const validTier = tier && Object.values(SkillTier).includes(tier as SkillTier)
+      ? (tier as SkillTier)
+      : undefined;
+    const result = await this.leaguesService.getRegistrationsDueRefund({
+      page: safePage,
+      limit: safeLimit,
+      search: search?.trim() || undefined,
+      tier: validTier,
+      divisionId: divisionId || undefined,
+    });
+    return response(result, 'Registrations due refund retrieved');
   }
 
   @SkipThrottle()

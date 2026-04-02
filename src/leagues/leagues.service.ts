@@ -8,6 +8,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { SkillVerificationService } from '../skill-verification/skill-verification.service';
 import { CreateLeagueDto } from './dto/create-league.dto';
 import { UpdateLeagueDto } from './dto/update-league.dto';
@@ -16,6 +17,7 @@ import {
   LeagueStatus,
   MatchStatus,
   PaymentStatus,
+  Prisma,
   PromotionalCardInstanceStatus,
   RegistrationStatus,
   RescheduleRequestStatus,
@@ -23,6 +25,7 @@ import {
   SeasonStatus,
   SkillTier,
   TierType,
+  NotificationType,
 } from '@prisma/client';
 import { buildRegistrationEligibilityMismatchMessage } from '../promotion-relegation/season-eligibility-messages';
 import {
@@ -36,6 +39,43 @@ import { AuditAction } from '@prisma/client';
 import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
 import { resolveLeagueTierType } from '../promotional-cards/promotional-cards.utils';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
+
+/** When DB `tiers` is empty, infer skill tier from league tier type (common for season-tier leagues). */
+const TIER_TYPE_TO_SKILL_TIER: Partial<Record<TierType, SkillTier>> = {
+  [TierType.PREMIER]: SkillTier.ELITE,
+  [TierType.CONFERENCE]: SkillTier.ADVANCED,
+  [TierType.REGIONAL]: SkillTier.INTERMEDIATE,
+  [TierType.ACADEMY]: SkillTier.BEGINNER,
+  [TierType.LEAGUE]: SkillTier.ELITE,
+};
+
+function effectiveSkillTiersForMyLeague(league: {
+  tiers: SkillTier[];
+  seasonTier: { tier: SkillTier } | null;
+  tierType: TierType | null;
+}): SkillTier[] {
+  if (league.seasonTier?.tier != null) {
+    return [league.seasonTier.tier];
+  }
+  if (league.tiers?.length) {
+    return [...league.tiers];
+  }
+  if (league.tierType != null) {
+    const mapped = TIER_TYPE_TO_SKILL_TIER[league.tierType];
+    if (mapped != null) {
+      return [mapped];
+    }
+  }
+  return [];
+}
+
+/** Highest skill first (Elite → Beginner) for my-leagues ordering */
+const MY_LEAGUES_TIER_SORT_ORDER: SkillTier[] = [
+  SkillTier.ELITE,
+  SkillTier.ADVANCED,
+  SkillTier.INTERMEDIATE,
+  SkillTier.BEGINNER,
+];
 
 type LeagueForRegistrationEligibility = {
   name: string;
@@ -58,6 +98,7 @@ export class LeaguesService {
     private walletService: WalletService,
     private paymentService: PaymentService,
     private audit: AuditService,
+    private notificationsService: NotificationsService,
     @Inject(forwardRef(() => PromotionalCardsService))
     private promotionalCardsService: PromotionalCardsService,
   ) {}
@@ -708,6 +749,7 @@ export class LeaguesService {
           include: {
             division: true,
             season: true,
+            seasonTier: { select: { tier: true } },
           },
         },
         payment: true,
@@ -799,6 +841,14 @@ export class LeaguesService {
             matchRoom: room,
           };
         };
+        const tiersEffective = effectiveSkillTiersForMyLeague({
+          tiers: reg.league.tiers ?? [],
+          seasonTier: reg.league.seasonTier,
+          tierType: reg.league.tierType,
+        });
+        const tiersOut =
+          tiersEffective.length > 0 ? tiersEffective : (reg.league.tiers ?? []);
+
         return {
           league: {
             id: reg.league.id,
@@ -806,6 +856,11 @@ export class LeaguesService {
             gameVersion: reg.league.gameVersion,
             division: reg.league.division,
             status: reg.league.status,
+            tierType: reg.league.tierType,
+            tiers: tiersOut,
+            seasonTier: reg.league.seasonTier
+              ? { tier: reg.league.seasonTier.tier }
+              : null,
             season: reg.league.season
               ? { id: reg.league.season.id, name: reg.league.season.name, startDate: reg.league.season.startDate }
               : null,
@@ -829,11 +884,47 @@ export class LeaguesService {
     };
     const getStatusRank = (s: string) => statusOrder[s] ?? 99;
 
+    /** Lower = higher skill (Elite first, then ADVANCED, INTERMEDIATE, BEGINNER). */
+    const tierSortRank = (league: {
+      tiers: SkillTier[];
+      seasonTier: { tier: SkillTier } | null;
+    }): number => {
+      const rankOf = (t: SkillTier) => {
+        const i = MY_LEAGUES_TIER_SORT_ORDER.indexOf(t);
+        return i === -1 ? 99 : i;
+      };
+      if (league.seasonTier?.tier != null) {
+        return rankOf(league.seasonTier.tier);
+      }
+      if (league.tiers?.length) {
+        return Math.min(...league.tiers.map((t) => rankOf(t)));
+      }
+      return 99;
+    };
+
+    const seasonSortKey = (league: { season?: { startDate: Date | string } | null }) =>
+      league.season?.startDate ? new Date(league.season.startDate).getTime() : 0;
+
+    /** Lower `division.order` first (schema: 1 = Premier … toward Academy). */
+    const divisionSortKey = (league: { division?: { order: number } }) =>
+      typeof league.division?.order === 'number' ? league.division.order : 999;
+
+    /** Season (newest first) → skill tier (Elite→Beginner) → division (Premier→Academy) → status. */
     result.sort((a, b) => {
-      const aStart = a.league.season?.startDate ? new Date(a.league.season.startDate).getTime() : 0;
-      const bStart = b.league.season?.startDate ? new Date(b.league.season.startDate).getTime() : 0;
-      if (bStart !== aStart) {
-        return bStart - aStart;
+      const aSeason = seasonSortKey(a.league);
+      const bSeason = seasonSortKey(b.league);
+      if (bSeason !== aSeason) {
+        return bSeason - aSeason;
+      }
+      const ta = tierSortRank(a.league as { tiers: SkillTier[]; seasonTier: { tier: SkillTier } | null });
+      const tb = tierSortRank(b.league as { tiers: SkillTier[]; seasonTier: { tier: SkillTier } | null });
+      if (ta !== tb) {
+        return ta - tb;
+      }
+      const aDiv = divisionSortKey(a.league);
+      const bDiv = divisionSortKey(b.league);
+      if (aDiv !== bDiv) {
+        return aDiv - bDiv;
       }
       return getStatusRank(a.league.status) - getStatusRank(b.league.status);
     });
@@ -1615,13 +1706,20 @@ export class LeaguesService {
   }
 
   /**
-   * List registrations that are eligible for refund (Admin only).
-   * Eligible: WITHDRAWN + paid not refunded, or APPROVED + league CANCELLED + paid not refunded.
-   * Two explicit queries so CANCELLED leagues are always considered.
+   * List registrations that are eligible for refund (Admin only), paginated.
+   * Eligible: WITHDRAWN + paid not refunded, or PENDING/APPROVED + league CANCELLED + paid not refunded.
+   * Excludes registrations with $0 payments (free leagues).
    */
-  async getRegistrationsDueRefund() {
+  async getRegistrationsDueRefund(params: {
+    page: number;
+    limit: number;
+    search?: string;
+    tier?: SkillTier;
+    divisionId?: string;
+  }) {
+    const { page, limit, search, tier, divisionId } = params;
     const includeRef = {
-      league: { select: { id: true, name: true, status: true } },
+      league: { select: { id: true, name: true, status: true, tiers: true, divisionId: true } },
       payment: { select: { id: true, amountCents: true, status: true } },
       user: {
         select: {
@@ -1632,37 +1730,69 @@ export class LeaguesService {
       },
     } as const;
 
-    const [withdrawn, cancelledLeague] = await Promise.all([
-      this.prisma.leagueRegistration.findMany({
-        where: {
-          status: RegistrationStatus.WITHDRAWN,
-          payment: { status: PaymentStatus.SUCCEEDED },
+    const baseConditions: Prisma.LeagueRegistrationWhereInput[] = [
+      {
+        payment: {
+          status: PaymentStatus.SUCCEEDED,
+          amountCents: { gt: 0 },
         },
+      },
+      {
+        OR: [
+          { status: RegistrationStatus.WITHDRAWN },
+          {
+            status: {
+              in: [RegistrationStatus.PENDING, RegistrationStatus.APPROVED],
+            },
+            league: { status: LeagueStatus.CANCELLED },
+          },
+        ],
+      },
+    ];
+
+    if (tier) {
+      baseConditions.push({ league: { tiers: { has: tier } } });
+    }
+
+    if (divisionId) {
+      baseConditions.push({ league: { divisionId } });
+    }
+
+    if (search) {
+      const term = search.trim();
+      if (term) {
+        baseConditions.push({
+          OR: [
+            { user: { email: { contains: term, mode: 'insensitive' } } },
+            { user: { profile: { displayName: { contains: term, mode: 'insensitive' } } } },
+            { league: { name: { contains: term, mode: 'insensitive' } } },
+          ],
+        });
+      }
+    }
+
+    const where: Prisma.LeagueRegistrationWhereInput = { AND: baseConditions };
+
+    const skip = (page - 1) * limit;
+
+    const [total, items] = await Promise.all([
+      this.prisma.leagueRegistration.count({ where }),
+      this.prisma.leagueRegistration.findMany({
+        where,
         include: includeRef,
         orderBy: { createdAt: 'desc' },
-      }),
-      this.prisma.leagueRegistration.findMany({
-        where: {
-          status: RegistrationStatus.APPROVED,
-          league: { status: LeagueStatus.CANCELLED },
-          payment: { status: PaymentStatus.SUCCEEDED },
-        },
-        include: includeRef,
-        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
       }),
     ]);
 
-    const byId = new Map(
-      [...withdrawn, ...cancelledLeague].map((r) => [r.id, r]),
-    );
-    return Array.from(byId.values()).sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
+    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+
+    return { items, total, page, limit, totalPages };
   }
 
   /**
-   * Issue refund for a withdrawn registration that had a successful payment. Admin only.
+   * Issue refund for a registration that had a successful payment. Admin only.
    * Credits the user's wallet with type REFUND and sets Payment.status to REFUNDED.
    */
   async refundWithdrawnRegistration(registrationId: string) {
@@ -1680,12 +1810,14 @@ export class LeaguesService {
 
     const league = registration.league as { id: string; name: string; status: string };
     const isWithdrawn = registration.status === RegistrationStatus.WITHDRAWN;
-    const isApprovedInCancelledLeague =
-      registration.status === RegistrationStatus.APPROVED && league?.status === LeagueStatus.CANCELLED;
+    const isPaidInCancelledLeague =
+      (registration.status === RegistrationStatus.PENDING ||
+        registration.status === RegistrationStatus.APPROVED) &&
+      league?.status === LeagueStatus.CANCELLED;
 
-    if (!isWithdrawn && !isApprovedInCancelledLeague) {
+    if (!isWithdrawn && !isPaidInCancelledLeague) {
       throw new BadRequestException(
-        'Refund is only allowed for withdrawn registrations or for approved registrations when the league is cancelled',
+        'Refund is only allowed for withdrawn registrations or paid registrations when the league is cancelled',
       );
     }
 
@@ -1714,6 +1846,16 @@ export class LeaguesService {
     await this.prisma.payment.update({
       where: { id: payment.id },
       data: { status: 'REFUNDED' },
+    });
+
+    const amountDollars = (payment.amountCents / 100).toFixed(2);
+    const leagueName = (registration.league as { name: string }).name;
+    await this.notificationsService.create({
+      userId: registration.userId,
+      type: NotificationType.WALLET_ADJUSTED,
+      title: 'Refund issued',
+      body: `You've been refunded $${amountDollars} for "${leagueName}". The amount has been credited to your wallet.`,
+      linkUrl: '/wallet',
     });
 
     return { refundedCents: payment.amountCents };
