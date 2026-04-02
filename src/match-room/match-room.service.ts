@@ -815,6 +815,7 @@ export class MatchRoomService {
       select: {
         id: true,
         roomCode: true,
+        status: true,
         expiresAt: true,
         createdAt: true,
         matchStartedAt: true,
