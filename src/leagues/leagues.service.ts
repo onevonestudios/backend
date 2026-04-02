@@ -524,6 +524,9 @@ export class LeaguesService {
     if (result.status === ResultStatus.ADMIN_OVERRIDE) {
       return result;
     }
+    if (result.status === ResultStatus.FORFEIT) {
+      return result;
+    }
     if (result.status === ResultStatus.DISPUTED || result.status === ResultStatus.PENDING) {
       return null;
     }
@@ -1022,6 +1025,7 @@ export class LeaguesService {
               select: {
                 roomCode: true, status: true, expiresAt: true, proofDeadline: true,
                 matchStartedAt: true, matchEndedAt: true,
+                forfeitType: true, forfeitResolvedAt: true, forfeitWinnerId: true,
                 proofs: { select: { playerId: true }, },
                 review: { select: { decision: true } },
               },

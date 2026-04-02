@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { ConfigService } from '../../config/config.service';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { EmailService } from '../email/email.service';
 import { MatchGateway } from '../../gateway/match.gateway';
 import { PrismaService } from '../../database/prisma.service';
 import {
@@ -22,6 +23,7 @@ export class NotificationListener {
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
     private readonly matchGateway: MatchGateway,
     private readonly prisma: PrismaService,
   ) {}
@@ -53,10 +55,16 @@ export class NotificationListener {
   @OnEvent('match.result.confirmed')
   async handleMatchResultConfirmed(event: MatchResultConfirmedEvent) {
     try {
-      const { matchId, player1Id, player2Id, confirmedBy } = event;
-      const recipientId = confirmedBy === player1Id ? player2Id : player1Id;
+      const { matchId, player1Id, player2Id, confirmedBy, forfeitOutcome } = event;
       const frontendUrl = this.configService.app?.frontendUrl ?? '';
       const linkUrl = `${frontendUrl}/league/${event.leagueId}`;
+
+      if (forfeitOutcome) {
+        await this.handleForfeitNotifications(event, linkUrl);
+        return;
+      }
+
+      const recipientId = confirmedBy === player1Id ? player2Id : player1Id;
       const title = event.autoConfirmedByOcr
         ? 'Match result auto-confirmed'
         : 'Match result confirmed';
@@ -84,6 +92,104 @@ export class NotificationListener {
         `Failed to create notification for match.result.confirmed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  private async handleForfeitNotifications(event: MatchResultConfirmedEvent, linkUrl: string) {
+    const { matchId, player1Id, player2Id, player1Score, player2Score, leagueId, forfeitOutcome } = event;
+    if (!forfeitOutcome) return;
+
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      select: {
+        league: { select: { name: true } },
+        player1: { select: { email: true } },
+        player2: { select: { email: true } },
+      },
+    });
+    const leagueName = match?.league?.name ?? 'League';
+    const scoreStr = `${player1Score}-${player2Score}`;
+
+    if (forfeitOutcome.kind === 'mutual') {
+      const title = 'Match forfeited — no show';
+      const body = 'Neither player joined the match room. The match has been recorded as a 0-0 forfeit.';
+
+      for (const playerId of [player1Id, player2Id]) {
+        await this.notificationsService.create({
+          userId: playerId,
+          type: NotificationType.MATCH_FORFEIT_MUTUAL,
+          title,
+          body,
+          linkUrl,
+          metadata: { matchId, forfeitType: 'MUTUAL_NO_SHOW' },
+        });
+      }
+
+      const emails = [match?.player1?.email, match?.player2?.email].filter(Boolean) as string[];
+      for (const email of emails) {
+        try {
+          await this.emailService.sendMatchForfeitEmail(email, {
+            title, body, score: scoreStr, leagueName, leagueUrl: linkUrl,
+          });
+        } catch (err) {
+          this.logger.warn(`Failed to send forfeit email to ${email}: ${(err as Error).message}`);
+        }
+      }
+    } else {
+      const winnerId = forfeitOutcome.winnerId!;
+      const loserId = winnerId === player1Id ? player2Id : player1Id;
+
+      const winTitle = 'Opponent forfeited — you win';
+      const winBody = 'Your opponent did not join the match room within the allowed time. You have been awarded a 3-0 win by forfeit.';
+      const loseTitle = 'Match forfeited — no show';
+      const loseBody = 'You did not join the match room within the allowed time. The match has been recorded as a 0-3 forfeit loss.';
+
+      await this.notificationsService.create({
+        userId: winnerId,
+        type: NotificationType.MATCH_FORFEIT_WIN,
+        title: winTitle,
+        body: winBody,
+        linkUrl,
+        metadata: { matchId, forfeitType: 'OPPONENT_NO_SHOW' },
+      });
+
+      await this.notificationsService.create({
+        userId: loserId,
+        type: NotificationType.MATCH_FORFEIT_WIN,
+        title: loseTitle,
+        body: loseBody,
+        linkUrl,
+        metadata: { matchId, forfeitType: 'OPPONENT_NO_SHOW' },
+      });
+
+      const winnerEmail = winnerId === player1Id ? match?.player1?.email : match?.player2?.email;
+      const loserEmail = loserId === player1Id ? match?.player1?.email : match?.player2?.email;
+
+      if (winnerEmail) {
+        try {
+          await this.emailService.sendMatchForfeitEmail(winnerEmail, {
+            title: winTitle, body: winBody, score: scoreStr, leagueName, leagueUrl: linkUrl,
+          });
+        } catch (err) {
+          this.logger.warn(`Failed to send forfeit win email: ${(err as Error).message}`);
+        }
+      }
+      if (loserEmail) {
+        try {
+          await this.emailService.sendMatchForfeitEmail(loserEmail, {
+            title: loseTitle, body: loseBody, score: scoreStr, leagueName, leagueUrl: linkUrl,
+          });
+        } catch (err) {
+          this.logger.warn(`Failed to send forfeit loss email: ${(err as Error).message}`);
+        }
+      }
+    }
+
+    this.matchGateway.broadcastToScoresFeed('scores:result-confirmed', {
+      matchId,
+      player1Score,
+      player2Score,
+      status: 'FORFEIT',
+    });
   }
 
   @OnEvent('match.dispute.resolved')

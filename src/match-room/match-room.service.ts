@@ -11,14 +11,15 @@ import { PrismaService } from '../database/prisma.service';
 import { MatchGateway } from '../gateway/match.gateway';
 import { StreamValidationService } from '../match-proof/stream-validation.service';
 import { MatchRoomStreamGateService } from './match-room-stream-gate.service';
-import { MatchRoomStatus, MatchStatus, Prisma } from '@prisma/client';
-import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
+import { MatchRoomStatus, MatchStatus, ResultStatus, RoomForfeitType, AuditAction, Prisma } from '@prisma/client';
+import { MATCH_ROOM_JOIN_WINDOW_MINUTES, FORFEIT_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 import {
   MatchRoomCreatedEvent,
   MatchRoomBothJoinedEvent,
   MatchRoomExpiredEvent,
   MatchRoomStartedEvent,
   MatchRoomEndedEvent,
+  MatchResultConfirmedEvent,
 } from '../common/events';
 
 const ROOM_EXPIRY_MINUTES = 30;
@@ -107,7 +108,7 @@ export class MatchRoomService {
   async createRoom(matchId: string): Promise<{ roomCode: string; matchRoomId: string }> {
     const match = await this.prisma.match.findUnique({
       where: { id: matchId },
-      select: { id: true, player1Id: true, player2Id: true, status: true },
+      select: { id: true, player1Id: true, player2Id: true, status: true, scheduledDate: true },
     });
 
     if (!match) throw new NotFoundException('Match not found');
@@ -126,7 +127,9 @@ export class MatchRoomService {
       attempts++;
     }
 
-    const expiresAt = new Date(Date.now() + ROOM_EXPIRY_MINUTES * 60 * 1000);
+    const now = Date.now();
+    const forfeitDeadline = Math.max(match.scheduledDate.getTime(), now) + FORFEIT_WINDOW_MINUTES * 60 * 1000;
+    const expiresAt = new Date(Math.min(now + ROOM_EXPIRY_MINUTES * 60 * 1000, forfeitDeadline));
     const verificationCode = await this.allocateUniqueVerificationCode();
 
     const data: Prisma.MatchRoomUncheckedCreateInput = {
@@ -178,7 +181,8 @@ export class MatchRoomService {
       room.status === MatchRoomStatus.EXPIRED &&
       !isPendingProof &&
       !isInfoRequested &&
-      !inGracePeriod
+      !inGracePeriod &&
+      room.match.status !== MatchStatus.COMPLETED
     ) {
       throw new BadRequestException('Room has expired');
     }
@@ -196,6 +200,11 @@ export class MatchRoomService {
     const isPlayer2 = match.player2Id === userId;
     if (!isPlayer1 && !isPlayer2) {
       throw new ForbiddenException('You are not a participant in this match');
+    }
+
+    if (match.status === MatchStatus.COMPLETED) {
+      const snapshot = await this.getRoomByCode(room.roomCode);
+      return { alreadyJoined: true, room: snapshot, bothReady: false };
     }
 
     const updateData: Record<string, Date> = {};
@@ -482,8 +491,17 @@ export class MatchRoomService {
             player1Id: true,
             player2Id: true,
             status: true,
+            scheduledDate: true,
             player1: { select: { id: true, profile: { select: { displayName: true } } } },
             player2: { select: { id: true, profile: { select: { displayName: true } } } },
+            result: {
+              select: {
+                id: true,
+                status: true,
+                player1Score: true,
+                player2Score: true,
+              },
+            },
           },
         },
         proofs: { select: { id: true, playerId: true, proofType: true, submittedAt: true, validationStatus: true } },
@@ -521,6 +539,14 @@ export class MatchRoomService {
             scheduledDate: true,
             player1: { select: { id: true, profile: { select: { displayName: true } } } },
             player2: { select: { id: true, profile: { select: { displayName: true } } } },
+            result: {
+              select: {
+                id: true,
+                status: true,
+                player1Score: true,
+                player2Score: true,
+              },
+            },
           },
         },
         proofs: true,
@@ -558,6 +584,50 @@ export class MatchRoomService {
     return room;
   }
 
+  async getRoomForfeitDetail(matchId: string) {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { matchId },
+      select: {
+        id: true,
+        roomCode: true,
+        status: true,
+        createdAt: true,
+        expiresAt: true,
+        playerAJoinedAt: true,
+        playerBJoinedAt: true,
+        matchStartedAt: true,
+        forfeitType: true,
+        forfeitResolvedAt: true,
+        forfeitWinnerId: true,
+        match: {
+          select: {
+            id: true,
+            scheduledDate: true,
+            status: true,
+            leagueId: true,
+            seasonId: true,
+            player1: { select: { id: true, profile: { select: { displayName: true } } } },
+            player2: { select: { id: true, profile: { select: { displayName: true } } } },
+            result: {
+              select: {
+                player1Score: true,
+                player2Score: true,
+                status: true,
+                confirmedAt: true,
+              },
+            },
+            league: { select: { name: true } },
+            season: { select: { name: true } },
+          },
+        },
+      },
+    });
+
+    if (!room) throw new NotFoundException('Match room not found');
+
+    return room;
+  }
+
   async activateStreamForRoom(
     roomCode: string,
     userId: string,
@@ -570,6 +640,166 @@ export class MatchRoomService {
     return this.streamGate.probeByRoomCode(roomCode);
   }
 
+  /**
+   * Every minute: resolve WAITING rooms that have passed the forfeit deadline
+   * (max(match.scheduledDate, room.createdAt) + FORFEIT_WINDOW_MINUTES).
+   *
+   * - One player joined → opponent_no_show, 3-0 win for the present player.
+   * - Neither joined → mutual_no_show, 0-0 draw.
+   */
+  @Cron('*/1 * * * *')
+  async resolveForfeitRooms() {
+    const now = new Date();
+
+    const candidates = await this.prisma.matchRoom.findMany({
+      where: {
+        status: MatchRoomStatus.WAITING,
+        matchStartedAt: null,
+        forfeitType: RoomForfeitType.NONE,
+        match: {
+          status: { in: [MatchStatus.IN_PROGRESS, MatchStatus.ROOM_ACTIVE, MatchStatus.SCHEDULED] },
+          result: null,
+        },
+      },
+      select: {
+        id: true,
+        roomCode: true,
+        createdAt: true,
+        playerAJoinedAt: true,
+        playerBJoinedAt: true,
+        match: {
+          select: {
+            id: true,
+            leagueId: true,
+            seasonId: true,
+            player1Id: true,
+            player2Id: true,
+            scheduledDate: true,
+          },
+        },
+      },
+    });
+
+    for (const room of candidates) {
+      const deadlineMs =
+        Math.max(room.match.scheduledDate.getTime(), room.createdAt.getTime()) +
+        FORFEIT_WINDOW_MINUTES * 60 * 1000;
+
+      if (now.getTime() < deadlineMs) continue;
+
+      const playerAJoined = !!room.playerAJoinedAt;
+      const playerBJoined = !!room.playerBJoinedAt;
+
+      if (playerAJoined && playerBJoined) continue;
+
+      const isMutual = !playerAJoined && !playerBJoined;
+      const forfeitType = isMutual
+        ? RoomForfeitType.MUTUAL_NO_SHOW
+        : RoomForfeitType.OPPONENT_NO_SHOW;
+
+      let player1Score: number;
+      let player2Score: number;
+      let forfeitWinnerId: string | null;
+
+      if (isMutual) {
+        player1Score = 0;
+        player2Score = 0;
+        forfeitWinnerId = null;
+      } else if (playerAJoined) {
+        player1Score = 3;
+        player2Score = 0;
+        forfeitWinnerId = room.match.player1Id;
+      } else {
+        player1Score = 0;
+        player2Score = 3;
+        forfeitWinnerId = room.match.player2Id;
+      }
+
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          await tx.matchRoom.update({
+            where: { id: room.id },
+            data: {
+              status: MatchRoomStatus.EXPIRED,
+              forfeitType,
+              forfeitResolvedAt: now,
+              forfeitWinnerId,
+            },
+          });
+
+          await tx.matchResult.create({
+            data: {
+              matchId: room.match.id,
+              player1Score,
+              player2Score,
+              submittedBy: room.match.player1Id,
+              confirmedBy: room.match.player1Id,
+              status: ResultStatus.FORFEIT,
+              confirmedAt: now,
+            },
+          });
+
+          await tx.match.update({
+            where: { id: room.match.id },
+            data: { status: MatchStatus.COMPLETED },
+          });
+
+          await tx.auditLog.create({
+            data: {
+              actorId: room.match.player1Id,
+              action: AuditAction.MATCH_FORFEIT_RESOLVED,
+              entityType: 'Match',
+              entityId: room.match.id,
+              details: {
+                roomCode: room.roomCode,
+                forfeitType,
+                forfeitWinnerId,
+                player1Score,
+                player2Score,
+              } as Prisma.InputJsonValue,
+            },
+          });
+        });
+
+        this.gateway.emitToRoom(room.roomCode, 'room:forfeit', {
+          roomCode: room.roomCode,
+          matchId: room.match.id,
+          forfeitType,
+          forfeitWinnerId,
+          player1Score,
+          player2Score,
+        });
+
+        this.eventEmitter.emit(
+          'match.result.confirmed',
+          new MatchResultConfirmedEvent(
+            room.match.id,
+            room.match.leagueId,
+            room.match.seasonId,
+            room.match.player1Id,
+            room.match.player2Id,
+            player1Score,
+            player2Score,
+            room.match.player1Id,
+            false,
+            {
+              kind: isMutual ? 'mutual' : 'opponent_no_show',
+              winnerId: forfeitWinnerId ?? undefined,
+            },
+          ),
+        );
+
+        this.logger.warn(
+          `Room ${room.roomCode} resolved as ${forfeitType} forfeit for match ${room.match.id} (${player1Score}-${player2Score})`,
+        );
+      } catch (err) {
+        this.logger.error(
+          `Failed to resolve forfeit for room ${room.roomCode}: ${(err as Error).message}`,
+        );
+      }
+    }
+  }
+
   @Cron('*/1 * * * *')
   async expireStaleRooms() {
     const now = new Date();
@@ -577,6 +807,7 @@ export class MatchRoomService {
       where: {
         status: { in: [MatchRoomStatus.WAITING, MatchRoomStatus.ACTIVE] },
         expiresAt: { lte: now },
+        forfeitType: RoomForfeitType.NONE,
       },
       select: {
         id: true,
@@ -585,11 +816,13 @@ export class MatchRoomService {
         createdAt: true,
         matchStartedAt: true,
         matchEndedAt: true,
-        match: { select: { id: true, status: true } },
+        match: { select: { id: true, status: true, result: { select: { id: true } } } },
       },
     });
 
     for (const room of staleRooms) {
+      if (room.match.result) continue;
+
       if (room.matchStartedAt && !room.matchEndedAt) {
         const originalExpiry =
           room.createdAt.getTime() + ROOM_EXPIRY_MINUTES * 60 * 1000;

@@ -134,6 +134,13 @@ enum ResultStatus {
   CONFIRMED
   DISPUTED
   ADMIN_OVERRIDE
+  FORFEIT
+}
+
+enum RoomForfeitType {
+  NONE
+  OPPONENT_NO_SHOW
+  MUTUAL_NO_SHOW
 }
 
 enum ChampionsLeagueStatus {
@@ -299,6 +306,7 @@ model User {
   proofChallenges         ProofChallenge[]
   playerReputation        PlayerReputation?
   matchReviewsPerformed   MatchReview[]            @relation("ReviewPerformedBy")
+  matchRoomForfeitsWon    MatchRoom[]              @relation("MatchRoomForfeitWinner")
 
   @@index([email])
   @@index([emailVerified])
@@ -1167,6 +1175,8 @@ enum NotificationType {
   MATCH_ROOM_READY
   MATCH_REVIEW_COMPLETED
   MATCH_REVIEW_FLAGGED
+  MATCH_FORFEIT_WIN
+  MATCH_FORFEIT_MUTUAL
 }
 
 model Notification {
@@ -1403,6 +1413,7 @@ enum AuditAction {
   ACCOUNT_DELETION_REQUESTED
   ACCOUNT_DELETION_CANCELLED
   ACCOUNT_DELETION_COMPLETED
+  MATCH_FORFEIT_RESOLVED
 }
 
 model AuditLog {
@@ -1451,10 +1462,14 @@ model MatchRoom {
   streamFeaturedTwitchLogin   String?
   streamFeaturedYoutubeVideoId String?
   streamLastProbeAt           DateTime?
+  forfeitType              RoomForfeitType @default(NONE)
+  forfeitResolvedAt        DateTime?
+  forfeitWinnerId          String?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 
   match           Match              @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  forfeitWinner   User?              @relation("MatchRoomForfeitWinner", fields: [forfeitWinnerId], references: [id])
   proofs          MatchProof[]
   streams         MatchStream[]
   riskAssessment  MatchRiskAssessment?

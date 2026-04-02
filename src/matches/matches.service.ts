@@ -346,6 +346,10 @@ export class MatchesService {
       throw new BadRequestException('Admin-overridden results cannot be disputed');
     }
 
+    if (result.status === ResultStatus.FORFEIT) {
+      throw new BadRequestException('Forfeit results cannot be disputed');
+    }
+
     let evidenceUrl: string | undefined;
     if (file) {
       evidenceUrl = await this.fileUploadService.uploadImage(file);

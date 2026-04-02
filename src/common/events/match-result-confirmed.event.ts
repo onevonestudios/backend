@@ -1,3 +1,8 @@
+export interface ForfeitOutcome {
+  kind: 'opponent_no_show' | 'mutual';
+  winnerId?: string;
+}
+
 export class MatchResultConfirmedEvent {
   constructor(
     public readonly matchId: string,
@@ -9,6 +14,7 @@ export class MatchResultConfirmedEvent {
     public readonly player2Score: number,
     public readonly confirmedBy: string,
     public readonly autoConfirmedByOcr = false,
+    public readonly forfeitOutcome?: ForfeitOutcome,
   ) {}
 }
 

@@ -263,4 +263,22 @@ export class EmailService {
 
     await this.sendEmail(email, subject, html);
   }
+
+  async sendMatchForfeitEmail(
+    email: string,
+    options: {
+      title: string;
+      body: string;
+      score: string;
+      leagueName: string;
+      leagueUrl: string;
+    },
+  ): Promise<void> {
+    const subject = `Match forfeited — oneVone`;
+    const html = this.templateService.renderTemplate('match-forfeit', {
+      ...options,
+    });
+
+    await this.sendEmail(email, subject, html);
+  }
 }

@@ -14,6 +14,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { MatchesService } from './matches.service';
+import { MatchRoomService } from '../match-room/match-room.service';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
 import { resolveDisputeSchema } from './dto/resolve-dispute.dto';
@@ -38,7 +39,10 @@ import { response } from '../common/utils/response.util';
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('JWT-auth')
 export class MatchesController {
-  constructor(private readonly matchesService: MatchesService) {}
+  constructor(
+    private readonly matchesService: MatchesService,
+    private readonly matchRoomService: MatchRoomService,
+  ) {}
 
   @Post('submit-result')
   @SkipThrottle()
@@ -161,6 +165,17 @@ export class MatchesController {
   async getLiveMatches() {
     const data = await this.matchesService.getLiveMatches();
     return response(data, 'Live matches retrieved successfully');
+  }
+
+  @Get('admin/:matchId/room-forfeit')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_MATCH_REVIEWS)
+  @ApiOperation({ summary: 'Get match room forfeit details (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Forfeit detail retrieved' })
+  async getRoomForfeitDetail(@Param('matchId') matchId: string) {
+    const data = await this.matchRoomService.getRoomForfeitDetail(matchId);
+    return response(data, 'Forfeit detail retrieved');
   }
 
   @Get('leagues/:leagueId')
