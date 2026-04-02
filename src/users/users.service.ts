@@ -3,6 +3,7 @@ import { PrismaService } from '../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EmailService } from '../common/email/email.service';
 import { TwitchOAuthService } from '../auth/oauth/twitch-oauth.service';
+import { YoutubeOAuthService } from '../auth/oauth/youtube-oauth.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LinkPlatformDto } from './dto/link-platform.dto';
 import { SetUserSkillTierDto } from './dto/set-user-skill-tier.dto';
@@ -47,6 +48,7 @@ export class UsersService {
     private emailService: EmailService,
     private gameVersionService: GameVersionService,
     private twitchOAuthService: TwitchOAuthService,
+    private youtubeOAuthService: YoutubeOAuthService,
     private rankingService: RankingService,
     private fileUploadService: FileUploadService,
     private configService: ConfigService,
@@ -424,7 +426,14 @@ export class UsersService {
     return { message: 'Platform unlinked successfully' };
   }
 
-  private static readonly OAUTH_PROVIDERS: OAuthProvider[] = ['TWITCH', 'DISCORD', 'EA', 'PSN', 'STEAM'];
+  private static readonly OAUTH_PROVIDERS: OAuthProvider[] = [
+    'TWITCH',
+    'DISCORD',
+    'EA',
+    'PSN',
+    'STEAM',
+    'YOUTUBE',
+  ];
 
   async unlinkOAuthAccount(userId: string, provider: string) {
     const providerEnum = provider.toUpperCase() as OAuthProvider;
@@ -464,6 +473,12 @@ export class UsersService {
 
     if (providerEnum === 'TWITCH') {
       await this.twitchOAuthService.revokeToken(
+        oauthAccount.accessToken ?? null,
+        oauthAccount.refreshToken ?? undefined,
+      );
+    }
+    if (providerEnum === 'YOUTUBE') {
+      await this.youtubeOAuthService.revokeToken(
         oauthAccount.accessToken ?? null,
         oauthAccount.refreshToken ?? undefined,
       );

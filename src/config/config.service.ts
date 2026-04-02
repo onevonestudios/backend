@@ -141,6 +141,11 @@ export class ConfigService {
         clientSecret: this.get('TWITCH_CLIENT_SECRET'),
         redirectUri: this.get('TWITCH_REDIRECT_URI') as string,
       },
+      google: {
+        clientId: this.get('GOOGLE_CLIENT_ID'),
+        clientSecret: this.get('GOOGLE_CLIENT_SECRET'),
+        redirectUri: this.get('GOOGLE_REDIRECT_URI') as string,
+      },
       discord: {
         clientId: this.get('DISCORD_CLIENT_ID'),
         clientSecret: this.get('DISCORD_CLIENT_SECRET'),

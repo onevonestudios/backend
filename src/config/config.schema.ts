@@ -73,6 +73,10 @@ export const configSchema = z.object({
   TWITCH_CLIENT_SECRET: z.string().optional(),
   TWITCH_REDIRECT_URI: z.string().url().optional(),
   TWITCH_ACCESS_TOKEN: z.string().optional(),
+  /** Google OAuth (YouTube channel linking). Separate from YOUTUBE_API_KEY used for Data API searches. */
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_REDIRECT_URI: z.string().url().optional(),
   YOUTUBE_API_KEY: z.string().optional(),
   DISCORD_CLIENT_ID: z.string().optional(),
   DISCORD_CLIENT_SECRET: z.string().optional(),

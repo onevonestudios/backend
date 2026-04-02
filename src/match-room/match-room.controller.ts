@@ -13,6 +13,7 @@ import { MatchRoomService } from './match-room.service';
 import { JoinRoomDto } from './dto/join-room.dto';
 import { EndMatchDto } from './dto/end-match.dto';
 import { SubmitStreamDto } from './dto/submit-stream.dto';
+import { ActivateStreamDto } from './dto/activate-stream.dto';
 import { response } from '../common/utils/response.util';
 
 @ApiTags('Match Rooms')
@@ -32,6 +33,54 @@ export class MatchRoomController {
     return response(result, 'Joined room');
   }
 
+  @Post('end')
+  @ApiOperation({ summary: 'End the match and open proof submission window' })
+  async endMatch(
+    @CurrentUser() user: { id: string },
+    @Body() dto: EndMatchDto,
+  ) {
+    const result = await this.matchRoomService.endMatch(
+      dto.roomCode,
+      user.id,
+      dto.player1Score,
+      dto.player2Score,
+    );
+    return response(result, 'Match ended');
+  }
+
+  @Get('match/:matchId')
+  @ApiOperation({ summary: 'Get match room by match ID' })
+  async getRoomByMatch(@Param('matchId') matchId: string) {
+    const room = await this.matchRoomService.getRoomByMatchId(matchId);
+    return response(room, 'Room details');
+  }
+
+  @Get(':roomCode/stream-gate')
+  @ApiOperation({
+    summary: 'Probe Twitch/YouTube live state and stream kickoff gate (poll while pre-match)',
+  })
+  async getStreamGate(@Param('roomCode') roomCode: string) {
+    const snapshot = await this.matchRoomService.getStreamGateSnapshot(roomCode);
+    return response(snapshot, 'Stream gate status');
+  }
+
+  @Post(':roomCode/stream-activation')
+  @ApiOperation({
+    summary: 'Activate Twitch or YouTube for this match (per player, both required before kickoff)',
+  })
+  async activateStream(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+    @Body() dto: ActivateStreamDto,
+  ) {
+    const result = await this.matchRoomService.activateStreamForRoom(
+      roomCode,
+      user.id,
+      dto.platform,
+    );
+    return response(result, 'Stream destination activated');
+  }
+
   @Post(':roomCode/leave')
   @ApiOperation({ summary: 'Leave a match room before the match starts' })
   async leaveRoom(
@@ -43,7 +92,10 @@ export class MatchRoomController {
   }
 
   @Post(':roomCode/start')
-  @ApiOperation({ summary: 'Start the match (both players must have joined)' })
+  @ApiOperation({
+    summary:
+      'Start the match (both joined, activations complete, stable live stream required)',
+  })
   async startMatch(
     @CurrentUser() user: { id: string },
     @Param('roomCode') roomCode: string,
@@ -69,32 +121,10 @@ export class MatchRoomController {
     return response(result, 'Stream submitted');
   }
 
-  @Post('end')
-  @ApiOperation({ summary: 'End the match and open proof submission window' })
-  async endMatch(
-    @CurrentUser() user: { id: string },
-    @Body() dto: EndMatchDto,
-  ) {
-    const result = await this.matchRoomService.endMatch(
-      dto.roomCode,
-      user.id,
-      dto.player1Score,
-      dto.player2Score,
-    );
-    return response(result, 'Match ended');
-  }
-
   @Get(':roomCode')
   @ApiOperation({ summary: 'Get match room details by room code' })
   async getRoom(@Param('roomCode') roomCode: string) {
     const room = await this.matchRoomService.getRoomByCode(roomCode);
-    return response(room, 'Room details');
-  }
-
-  @Get('match/:matchId')
-  @ApiOperation({ summary: 'Get match room by match ID' })
-  async getRoomByMatch(@Param('matchId') matchId: string) {
-    const room = await this.matchRoomService.getRoomByMatchId(matchId);
     return response(room, 'Room details');
   }
 }

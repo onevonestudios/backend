@@ -1,0 +1,416 @@
+import {
+  Injectable,
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service';
+import { StreamValidationService } from '../match-proof/stream-validation.service';
+import { MatchRoomStatus, MatchStatus, StreamPlatform } from '@prisma/client';
+
+export type TrustLevel = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'VERY_HIGH';
+
+export type RoomStreamPhase =
+  | 'WAITING_FOR_ACTIVATION'
+  | 'WAITING_FOR_STREAM'
+  | 'STREAM_DETECTED'
+  | 'READY_TO_START'
+  | 'IN_PROGRESS'
+  | 'COMPLETED';
+
+export interface StreamGateSnapshot {
+  verificationCode: string;
+  bothActivated: boolean;
+  atLeastOneLive: boolean;
+  streamStable: boolean;
+  liveCount: number;
+  streamSetupExpired: boolean;
+  streamSetupDeadlineAt: string | null;
+  trustLevel: TrustLevel;
+  confidence: number;
+  roomStreamPhase: RoomStreamPhase;
+  player1: {
+    activated: boolean;
+    platform: string | null;
+    subject: string | null;
+    isLive: boolean;
+  };
+  player2: {
+    activated: boolean;
+    platform: string | null;
+    subject: string | null;
+    isLive: boolean;
+  };
+  featuredEmbed: {
+    type: 'twitch' | 'youtube' | null;
+    twitchChannel: string | null;
+    youtubeVideoId: string | null;
+  };
+}
+
+const STABILITY_MS = 25_000;
+const MIN_CONSECUTIVE = 2;
+
+type RoomWithMatch = {
+  id: string;
+  roomCode: string;
+  verificationCode: string;
+  status: MatchRoomStatus;
+  matchStartedAt: Date | null;
+  matchEndedAt: Date | null;
+  streamSetupDeadlineAt: Date | null;
+  player1StreamPlatform: StreamPlatform | null;
+  player1StreamSubject: string | null;
+  player1StreamActivatedAt: Date | null;
+  player2StreamPlatform: StreamPlatform | null;
+  player2StreamSubject: string | null;
+  player2StreamActivatedAt: Date | null;
+  streamGateLiveSince: Date | null;
+  streamGateConsecutiveLive: number;
+  streamFeaturedTwitchLogin: string | null;
+  streamFeaturedYoutubeVideoId: string | null;
+  streamLastProbeAt: Date | null;
+  match: { player1Id: string; player2Id: string; status: MatchStatus };
+};
+
+@Injectable()
+export class MatchRoomStreamGateService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly streamValidation: StreamValidationService,
+  ) {}
+
+  async activateStream(roomCode: string, userId: string, platform: 'TWITCH' | 'YOUTUBE') {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { roomCode },
+      include: {
+        match: { select: { player1Id: true, player2Id: true, status: true } },
+      },
+    });
+
+    if (!room) throw new NotFoundException('Room not found');
+
+    const { match } = room;
+    if (match.player1Id !== userId && match.player2Id !== userId) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+
+    if (room.matchStartedAt) {
+      throw new BadRequestException('Cannot change stream activation after the match has started');
+    }
+
+    if (
+      room.streamSetupDeadlineAt &&
+      Date.now() > room.streamSetupDeadlineAt.getTime()
+    ) {
+      throw new BadRequestException({
+        code: 'STREAM_SETUP_DEADLINE',
+        message: 'Stream setup time has expired for this room.',
+      });
+    }
+
+    const isPlayer1 = match.player1Id === userId;
+    const prismaPlatform =
+      platform === 'TWITCH' ? StreamPlatform.TWITCH : StreamPlatform.YOUTUBE;
+
+    let subject: string;
+
+    if (platform === 'TWITCH') {
+      const oauth = await this.prisma.oAuthAccount.findUnique({
+        where: {
+          userId_provider: { userId, provider: 'TWITCH' },
+        },
+      });
+      if (!oauth?.username) {
+        throw new BadRequestException(
+          'Link your Twitch account in settings before choosing Twitch for this match.',
+        );
+      }
+      subject = oauth.username.toLowerCase();
+    } else {
+      const yt = await this.prisma.oAuthAccount.findUnique({
+        where: {
+          userId_provider: { userId, provider: 'YOUTUBE' },
+        },
+      });
+      if (!yt?.providerId) {
+        throw new BadRequestException(
+          'Link your YouTube channel under Profile → Linked Connections before choosing YouTube for this match.',
+        );
+      }
+      subject = yt.providerId;
+    }
+
+    const data = isPlayer1
+      ? {
+          player1StreamPlatform: prismaPlatform,
+          player1StreamSubject: subject,
+          player1StreamActivatedAt: new Date(),
+        }
+      : {
+          player2StreamPlatform: prismaPlatform,
+          player2StreamSubject: subject,
+          player2StreamActivatedAt: new Date(),
+        };
+
+    await this.prisma.matchRoom.update({
+      where: { id: room.id },
+      data,
+    });
+
+    return { activated: true, platform, subject };
+  }
+
+  async probeByRoomCode(roomCode: string): Promise<StreamGateSnapshot> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { roomCode },
+      include: {
+        match: { select: { player1Id: true, player2Id: true, status: true } },
+      },
+    });
+
+    if (!room) throw new NotFoundException('Room not found');
+
+    return this.probeAndPersist(room as RoomWithMatch);
+  }
+
+  async assertKickoffAllowed(roomCode: string): Promise<void> {
+    const snapshot = await this.probeByRoomCode(roomCode);
+
+    if (snapshot.streamSetupExpired) {
+      throw new BadRequestException({
+        code: 'STREAM_SETUP_DEADLINE',
+        message: 'Stream setup deadline passed. This room can no longer be started.',
+      });
+    }
+
+    if (!snapshot.bothActivated) {
+      throw new BadRequestException({
+        code: 'STREAM_ACTIVATION_INCOMPLETE',
+        message: 'Both players must activate Twitch or YouTube for this match.',
+      });
+    }
+
+    if (!snapshot.atLeastOneLive) {
+      throw new BadRequestException({
+        code: 'STREAM_NOT_LIVE',
+        message: 'At least one player must be live on their activated channel.',
+      });
+    }
+
+    if (!snapshot.streamStable) {
+      throw new BadRequestException({
+        code: 'STREAM_NOT_STABLE',
+        message:
+          'Stream must be live for at least 25 seconds with consecutive confirmations before kick off.',
+      });
+    }
+  }
+
+  private async probeAndPersist(room: RoomWithMatch): Promise<StreamGateSnapshot> {
+    const p1Act =
+      !!room.player1StreamPlatform &&
+      !!room.player1StreamSubject &&
+      !!room.player1StreamActivatedAt;
+    const p2Act =
+      !!room.player2StreamPlatform &&
+      !!room.player2StreamSubject &&
+      !!room.player2StreamActivatedAt;
+    const bothActivated = p1Act && p2Act;
+
+    let p1Live = false;
+    let p2Live = false;
+    let featuredTwitch: string | null = null;
+    let featuredYoutube: string | null = null;
+
+    const probePlayer = async (
+      platform: StreamPlatform | null,
+      subject: string | null,
+    ): Promise<{ live: boolean; youtubeVideoId: string | null }> => {
+      if (!platform || !subject) {
+        return { live: false, youtubeVideoId: null };
+      }
+      if (platform === StreamPlatform.TWITCH) {
+        const r = await this.streamValidation.isTwitchUserLive(subject);
+        return { live: r.isLive, youtubeVideoId: null };
+      }
+      if (platform === StreamPlatform.YOUTUBE) {
+        const r = await this.streamValidation.isYouTubeChannelLive(subject);
+        return { live: r.isLive, youtubeVideoId: r.videoId };
+      }
+      return { live: false, youtubeVideoId: null };
+    };
+
+    let p1YoutubeId: string | null = null;
+    let p2YoutubeId: string | null = null;
+
+    if (p1Act && room.player1StreamPlatform && room.player1StreamSubject) {
+      const r1 = await probePlayer(
+        room.player1StreamPlatform,
+        room.player1StreamSubject,
+      );
+      p1Live = r1.live;
+      p1YoutubeId = r1.youtubeVideoId;
+    }
+
+    if (p2Act && room.player2StreamPlatform && room.player2StreamSubject) {
+      const r2 = await probePlayer(
+        room.player2StreamPlatform,
+        room.player2StreamSubject,
+      );
+      p2Live = r2.live;
+      p2YoutubeId = r2.youtubeVideoId;
+    }
+
+    if (p1Live) {
+      if (room.player1StreamPlatform === StreamPlatform.TWITCH) {
+        featuredTwitch = room.player1StreamSubject;
+      } else {
+        featuredYoutube = p1YoutubeId;
+      }
+    } else if (p2Live) {
+      if (room.player2StreamPlatform === StreamPlatform.TWITCH) {
+        featuredTwitch = room.player2StreamSubject;
+      } else {
+        featuredYoutube = p2YoutubeId;
+      }
+    }
+
+    const liveCount = (p1Live ? 1 : 0) + (p2Live ? 1 : 0);
+    const atLeastOneLive = liveCount >= 1;
+
+    const now = Date.now();
+    let nextLiveSince = room.streamGateLiveSince;
+    let nextConsecutive = room.streamGateConsecutiveLive;
+
+    if (atLeastOneLive) {
+      if (!nextLiveSince) {
+        nextLiveSince = new Date();
+      }
+      nextConsecutive = room.streamGateConsecutiveLive + 1;
+    } else {
+      nextLiveSince = null;
+      nextConsecutive = 0;
+    }
+
+    const streamStable =
+      atLeastOneLive &&
+      nextLiveSince != null &&
+      now - nextLiveSince.getTime() >= STABILITY_MS &&
+      nextConsecutive >= MIN_CONSECUTIVE;
+
+    const streamSetupExpired =
+      !!room.streamSetupDeadlineAt &&
+      now > room.streamSetupDeadlineAt.getTime() &&
+      !room.matchStartedAt;
+
+    await this.prisma.matchRoom.update({
+      where: { id: room.id },
+      data: {
+        streamGateLiveSince: nextLiveSince,
+        streamGateConsecutiveLive: nextConsecutive,
+        streamFeaturedTwitchLogin: featuredTwitch,
+        streamFeaturedYoutubeVideoId: featuredYoutube,
+        streamLastProbeAt: new Date(),
+      },
+    });
+
+    const { trustLevel, confidence } = this.computeTrust(
+      bothActivated,
+      liveCount,
+      streamStable,
+    );
+
+    const roomStreamPhase = this.resolvePhase(
+      room,
+      bothActivated,
+      atLeastOneLive,
+      streamStable,
+    );
+
+    const featuredEmbedType: 'twitch' | 'youtube' | null = featuredTwitch
+      ? 'twitch'
+      : featuredYoutube
+        ? 'youtube'
+        : null;
+
+    return {
+      verificationCode: room.verificationCode,
+      bothActivated,
+      atLeastOneLive,
+      streamStable,
+      liveCount,
+      streamSetupExpired,
+      streamSetupDeadlineAt: room.streamSetupDeadlineAt
+        ? room.streamSetupDeadlineAt.toISOString()
+        : null,
+      trustLevel,
+      confidence,
+      roomStreamPhase,
+      player1: {
+        activated: p1Act,
+        platform: room.player1StreamPlatform,
+        subject: room.player1StreamSubject,
+        isLive: p1Live,
+      },
+      player2: {
+        activated: p2Act,
+        platform: room.player2StreamPlatform,
+        subject: room.player2StreamSubject,
+        isLive: p2Live,
+      },
+      featuredEmbed: {
+        type: featuredEmbedType,
+        twitchChannel: featuredTwitch,
+        youtubeVideoId: featuredYoutube,
+      },
+    };
+  }
+
+  private computeTrust(
+    bothActivated: boolean,
+    liveCount: number,
+    streamStable: boolean,
+  ): { trustLevel: TrustLevel; confidence: number } {
+    if (!bothActivated) {
+      return { trustLevel: 'NONE', confidence: 0 };
+    }
+    if (liveCount === 0) {
+      return { trustLevel: 'LOW', confidence: 28 };
+    }
+    if (!streamStable) {
+      return { trustLevel: 'MEDIUM', confidence: 58 };
+    }
+    if (liveCount === 1) {
+      return { trustLevel: 'HIGH', confidence: 84 };
+    }
+    return { trustLevel: 'VERY_HIGH', confidence: 95 };
+  }
+
+  private resolvePhase(
+    room: RoomWithMatch,
+    bothActivated: boolean,
+    atLeastOneLive: boolean,
+    streamStable: boolean,
+  ): RoomStreamPhase {
+    if (
+      room.match.status === MatchStatus.COMPLETED ||
+      room.status === MatchRoomStatus.COMPLETED
+    ) {
+      return 'COMPLETED';
+    }
+    if (room.matchStartedAt) {
+      return 'IN_PROGRESS';
+    }
+    if (!bothActivated) {
+      return 'WAITING_FOR_ACTIVATION';
+    }
+    if (!atLeastOneLive) {
+      return 'WAITING_FOR_STREAM';
+    }
+    if (!streamStable) {
+      return 'STREAM_DETECTED';
+    }
+    return 'READY_TO_START';
+  }
+}
