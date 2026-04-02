@@ -135,6 +135,10 @@ export class SeasonsController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Delete a season and all associated data (Admin only)' })
   @ApiResponse({ status: 200, description: 'Season deleted successfully' })
+  @ApiResponse({
+    status: 400,
+    description: 'Season is active (in progress) or ended; only draft seasons can be deleted',
+  })
   async delete(
     @Param('id') id: string,
     @CurrentUser() user: { id: string },

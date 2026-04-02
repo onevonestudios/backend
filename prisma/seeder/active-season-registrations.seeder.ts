@@ -7,16 +7,27 @@ import {
   PaymentStatus,
   WalletTransactionType,
 } from '@prisma/client';
-import * as bcrypt from 'bcrypt';
-import { FULL_SEASON_DISPLAY_NAMES } from './full-season.seeder';
+import { PLUS_ALIAS_SEED_BASE_EMAILS } from './gmail-seed-bases.constants';
 
-const SKILL_TIERS: SkillTier[] = ['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER'];
+const SKILL_TIERS: SkillTier[] = [
+  'ELITE',
+  'ADVANCED',
+  'INTERMEDIATE',
+  'BEGINNER',
+];
 
 /** More than 15 → at least 16 approved players per league */
 const MIN_PLAYERS_PER_LEAGUE = 16;
 
-/** Total seed users: 16 per skill tier (same 48 display names + 16 extras for BEGINNER). */
-const USERS_PER_TIER = 16;
+/**
+ * Base Gmail: local part has no "+", e.g. engchris95@gmail.com
+ */
+const GMAIL_BASE_ADDRESS = /^[^@+]+@gmail\.com$/i;
+
+/**
+ * Plus-alias: local+<one-or-more-digits>@gmail.com (same inbox as local@gmail.com).
+ */
+const GMAIL_PLUS_NUMERIC_ALIAS = /^[^@]+\+\d+@gmail\.com$/i;
 
 /** Defaults aligned with migration `20260319000000_add_rank_points_engine` when DB has no thresholds. */
 const DEFAULT_TIER_MIN_POINTS: Record<SkillTier, number> = {
@@ -26,20 +37,90 @@ const DEFAULT_TIER_MIN_POINTS: Record<SkillTier, number> = {
   ELITE: 1501,
 };
 
-function buildDisplayName(index: number): string {
-  if (index < FULL_SEASON_DISPLAY_NAMES.length) {
-    return FULL_SEASON_DISPLAY_NAMES[index];
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** True if email is exactly base@gmail.com (no + in local). */
+function isGmailBaseShape(email: string): boolean {
+  return GMAIL_BASE_ADDRESS.test(email.trim());
+}
+
+/** True if email is local+<digits>@gmail.com. */
+function isGmailPlusNumericAliasShape(email: string): boolean {
+  return GMAIL_PLUS_NUMERIC_ALIAS.test(email.trim());
+}
+
+/**
+ * True if normalized email is local+<digits>@domain for this base (same local + domain as base).
+ */
+function isNumericPlusAliasOfBase(
+  emailNorm: string,
+  baseNorm: string,
+): boolean {
+  const at = baseNorm.indexOf('@');
+  if (at === -1) {
+    return false;
   }
-
-  return `SeedExtra${index - FULL_SEASON_DISPLAY_NAMES.length + 1}`;
+  const local = baseNorm.slice(0, at);
+  const domain = baseNorm.slice(at + 1);
+  const re = new RegExp(
+    `^${escapeRegex(local)}\\+\\d+@${escapeRegex(domain)}$`,
+    'i',
+  );
+  return re.test(emailNorm);
 }
 
-function skillTierForUserIndex(index: number): SkillTier {
-  return SKILL_TIERS[Math.floor(index / USERS_PER_TIER)]!;
+function getEffectiveSeedGmailBases(): string[] {
+  const env = process.env.ACTIVE_SEED_GMAIL_BASE?.trim();
+  if (env) {
+    return env
+      .split(',')
+      .map((s) => normalizeEmail(s))
+      .filter(Boolean);
+  }
+  return PLUS_ALIAS_SEED_BASE_EMAILS.map((b) => normalizeEmail(b));
 }
 
-function seedEmail(displayName: string): string {
-  return `seed.${displayName.toLowerCase()}@example.com`;
+/**
+ * Matches either a base address (name@gmail.com, no +) or local+<digits>@gmail.com,
+ * and must belong to one of the configured seed bases (env or plus-alias defaults).
+ */
+function matchesActiveSeedGmailFamily(email: string, bases: string[]): boolean {
+  const e = normalizeEmail(email);
+  if (!e.endsWith('@gmail.com')) {
+    return false;
+  }
+  const shapeOk =
+    isGmailBaseShape(email) || isGmailPlusNumericAliasShape(email);
+  if (!shapeOk) {
+    return false;
+  }
+  for (const base of bases) {
+    const b = normalizeEmail(base);
+    if (e === b) {
+      return true;
+    }
+    if (isNumericPlusAliasOfBase(e, b)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function displayNameForActiveSeedUser(
+  email: string,
+  existing: string | null | undefined,
+): string {
+  if (existing?.trim()) {
+    return existing;
+  }
+  const local = email.split('@')[0] ?? 'player';
+  return local.replace(/\+/g, ' ');
 }
 
 async function loadTierMinimumPoints(
@@ -69,16 +150,21 @@ async function loadTierMinimumPoints(
 }
 
 /**
- * Ensures users from the full-season name list plus extras (64 users, 16 per tier),
- * then registers them across all leagues for the active (or latest) season with
- * APPROVED status, Payment SUCCEEDED, and wallet LEAGUE_ENTRY when fees > 0.
- * Each user's rank points match the configured minimum for their skill tier.
+ * Uses only existing users whose email is either `base@gmail.com` (no + in local) or
+ * `local+<one-or-more-digits>@gmail.com`, for configured bases (ACTIVE_SEED_GMAIL_BASE comma-separated,
+ * or defaults from gmail-seed-bases.constants).
+ * Syncs rank floors, then registers across leagues (APPROVED, payment, wallet as before).
  */
 export async function seedActiveSeasonRegistrations(prisma: PrismaClient) {
-  console.log('🌱 Active season registrations + payments seeder\n');
+  console.log(
+    '🌱 Active season registrations + payments seeder (Gmail base or +N aliases from DB only)\n',
+  );
 
-  const totalUsers = USERS_PER_TIER * SKILL_TIERS.length;
-  const passwordHash = await bcrypt.hash('Password123!', 12);
+  const seedBases = getEffectiveSeedGmailBases();
+  console.log(
+    `📧 Seed Gmail bases (${process.env.ACTIVE_SEED_GMAIL_BASE?.trim() ? 'ACTIVE_SEED_GMAIL_BASE' : 'defaults'}): ${seedBases.join(', ')}\n`,
+  );
+
   const tierMinPoints = await loadTierMinimumPoints(prisma);
 
   const season =
@@ -92,11 +178,15 @@ export async function seedActiveSeasonRegistrations(prisma: PrismaClient) {
     }));
 
   if (!season) {
-    console.log('⚠️  No season found. Create a season and leagues first. Skipping.');
+    console.log(
+      '⚠️  No season found. Create a season and leagues first. Skipping.',
+    );
     return;
   }
 
-  console.log(`📅 Using season: ${season.name} (${season.id}) — period status: ${season.status}`);
+  console.log(
+    `📅 Using season: ${season.name} (${season.id}) — period status: ${season.status}`,
+  );
 
   const leagues = await prisma.league.findMany({
     where: {
@@ -118,79 +208,68 @@ export async function seedActiveSeasonRegistrations(prisma: PrismaClient) {
 
   console.log(`🏟  Leagues to fill: ${leagues.length}`);
 
-  const usersByTier = new Map<SkillTier, { id: string; displayName: string }[]>();
+  const gmailRows = await prisma.user.findMany({
+    where: { email: { contains: '@gmail.com' } },
+    select: {
+      id: true,
+      email: true,
+      skillTier: true,
+      rankPointsCompetitive: true,
+      profile: { select: { displayName: true } },
+    },
+  });
+
+  const candidates = gmailRows
+    .filter(
+      (u): u is typeof u & { email: string } =>
+        u.email != null && matchesActiveSeedGmailFamily(u.email, seedBases),
+    )
+    .sort((a, b) =>
+      a.email.localeCompare(b.email, undefined, { sensitivity: 'base' }),
+    );
+
+  if (candidates.length === 0) {
+    console.log(
+      '⚠️  No users found for seed bases (base@gmail.com or local+<digits>@gmail.com). Create users or adjust ACTIVE_SEED_GMAIL_BASE. Skipping registrations.',
+    );
+    return;
+  }
+
+  const usersByTier = new Map<
+    SkillTier,
+    { id: string; displayName: string }[]
+  >();
   for (const t of SKILL_TIERS) {
     usersByTier.set(t, []);
   }
 
-  for (let i = 0; i < totalUsers; i++) {
-    const displayName = buildDisplayName(i);
-    const skillTier = skillTierForUserIndex(i);
-    const email = seedEmail(displayName);
+  for (const row of candidates) {
+    const skillTier = row.skillTier;
+    const floor = tierMinPoints[skillTier];
+    const displayName = displayNameForActiveSeedUser(
+      row.email,
+      row.profile?.displayName,
+    );
 
-    const existing = await prisma.user.findUnique({
-      where: { email },
-      select: {
-        id: true,
-        email: true,
-        rankPointsCompetitive: true,
-        profile: true,
+    await prisma.user.update({
+      where: { id: row.id },
+      data: {
+        rankPointsTotal: floor,
+        rankPointsAdjustment: floor - row.rankPointsCompetitive,
       },
     });
 
-    let userId: string;
-    const floor = tierMinPoints[skillTier];
-
-    if (existing) {
-      userId = existing.id;
-      if (!existing.email?.endsWith('@example.com')) {
-        console.log(`⚠️  Skip non-seed email collision: ${email}`);
-        continue;
-      }
-
-      await prisma.user.update({
-        where: { id: userId },
-        data: {
-          skillTier,
-          rankPointsTotal: floor,
-          rankPointsAdjustment: floor - existing.rankPointsCompetitive,
-        },
+    if (!row.profile) {
+      await prisma.profile.create({
+        data: { userId: row.id, displayName },
       });
-
-      if (!existing.profile) {
-        await prisma.profile.create({
-          data: { userId, displayName },
-        });
-      } else if (existing.profile.displayName !== displayName) {
-        await prisma.profile.update({
-          where: { userId },
-          data: { displayName },
-        });
-      }
-    } else {
-      const created = await prisma.user.create({
-        data: {
-          email,
-          password: passwordHash,
-          firstName: displayName.slice(0, 4),
-          lastName: `Seed${i}`,
-          emailVerified: true,
-          skillTier,
-          rankPointsTotal: floor,
-          rankPointsCompetitive: 0,
-          rankPointsAdjustment: floor,
-          profile: { create: { displayName } },
-        },
-        select: { id: true },
-      });
-      userId = created.id;
     }
 
-    usersByTier.get(skillTier)!.push({ id: userId, displayName });
+    usersByTier.get(skillTier)!.push({ id: row.id, displayName });
   }
 
   console.log(
-    `👥 Seed users ensured (per tier): ${SKILL_TIERS.map((t) => `${t}=${usersByTier.get(t)?.length ?? 0}`).join(', ')}`,
+    `👥 Gmail +N pool (per tier): ${SKILL_TIERS.map((t) => `${t}=${usersByTier.get(t)?.length ?? 0}`).join(', ')} (${candidates.length} users total)`,
   );
 
   let registrationsTouched = 0;
@@ -246,7 +325,9 @@ export async function seedActiveSeasonRegistrations(prisma: PrismaClient) {
       ).map((r) => r.userId),
     );
 
-    const candidates = pool.filter((u) => !registeredIds.has(u.id)).slice(0, needed);
+    const candidates = pool
+      .filter((u) => !registeredIds.has(u.id))
+      .slice(0, needed);
 
     if (candidates.length < needed) {
       console.log(
@@ -255,12 +336,13 @@ export async function seedActiveSeasonRegistrations(prisma: PrismaClient) {
     }
 
     for (const { id: userId } of candidates) {
-      const { regCreated, payCreated, wtCreated } = await seedRegistrationPaymentWallet(
-        prisma,
-        league.id,
-        userId,
-        entryFeeCents,
-      );
+      const { regCreated, payCreated, wtCreated } =
+        await seedRegistrationPaymentWallet(
+          prisma,
+          league.id,
+          userId,
+          entryFeeCents,
+        );
       if (regCreated) {
         registrationsTouched++;
       }
@@ -301,7 +383,10 @@ async function seedRegistrationPaymentWallet(
 
     if (existing) {
       regId = existing.id;
-      if (existing.status !== RegistrationStatus.APPROVED || !existing.approvedAt) {
+      if (
+        existing.status !== RegistrationStatus.APPROVED ||
+        !existing.approvedAt
+      ) {
         await tx.leagueRegistration.update({
           where: { id: existing.id },
           data: {

@@ -1,5 +1,6 @@
 import { PrismaClient, SkillTier, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { PLUS_ALIAS_SEED_BASE_EMAILS } from './gmail-seed-bases.constants';
 
 type TierBand = {
   tier: SkillTier;
@@ -76,11 +77,6 @@ function bandsIntermediateOrAdvanced(allBands: TierBand[]): TierBand[] {
   );
 }
 
-const BASE_EMAILS = [
-  'engchris95@gmail.com',
-  'profchydon@gmail.com',
-] as const;
-
 /** First batch: +1..+20 — random skill tier from loaded bands. */
 const ALIASES_FIRST_FROM = 1;
 const ALIASES_FIRST_TO = 20;
@@ -130,7 +126,7 @@ export async function seedPlusAliasUsers(prisma: PrismaClient) {
       },
     ];
 
-  for (const base of BASE_EMAILS) {
+  for (const base of PLUS_ALIAS_SEED_BASE_EMAILS) {
     const prefix = base.split('@')[0] ?? 'user';
 
     for (const batch of batches) {

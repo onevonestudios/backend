@@ -445,10 +445,19 @@ export class SeasonsService {
   async delete(id: string, actorId?: string) {
     const season = await this.prisma.season.findUnique({
       where: { id },
-      select: { id: true, name: true },
+      select: { id: true, name: true, status: true },
     });
     if (!season) {
       throw new NotFoundException('Season not found');
+    }
+
+    if (
+      season.status === SeasonPeriodStatus.ACTIVE ||
+      season.status === SeasonPeriodStatus.ENDED
+    ) {
+      throw new BadRequestException(
+        'Cannot delete a season that is in progress or has ended. Only draft seasons can be deleted.',
+      );
     }
 
     const seasonTierIds = await this.prisma.seasonTier.findMany({
