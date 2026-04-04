@@ -3,17 +3,27 @@
  * under Bun, pnpm, and CI (e.g. /var/www/backend) where rootDir=test alone breaks
  * hoisted @nestjs/* packages (Cannot find module '@nestjs/websockets').
  */
+const fs = require('fs');
 const path = require('path');
 
 const backendRoot = path.resolve(__dirname, '..');
 const nodeModules = path.join(backendRoot, 'node_modules');
 
-/** Resolve Nest websocket package entry from backend node_modules (Bun-safe). */
+/**
+ * Entry file for @nestjs/websockets (flat layout: index.js at package root; no dist/).
+ * Only used when require.resolve fails during config load (some CI/Bun layouts).
+ */
 function resolveNestWebSockets() {
   try {
     return require.resolve('@nestjs/websockets', { paths: [backendRoot] });
   } catch {
-    return path.join(nodeModules, '@nestjs', 'websockets', 'dist', 'index.js');
+    const rootIndex = path.join(nodeModules, '@nestjs', 'websockets', 'index.js');
+    const distIndex = path.join(nodeModules, '@nestjs', 'websockets', 'dist', 'index.js');
+    if (fs.existsSync(rootIndex)) return rootIndex;
+    if (fs.existsSync(distIndex)) return distIndex;
+    throw new Error(
+      `E2E Jest: @nestjs/websockets not found under ${nodeModules}. Run install in backend root.`,
+    );
   }
 }
 
