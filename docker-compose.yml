@@ -1,7 +1,8 @@
 version: '3.8'
 
+# Hostname `db` matches common DATABASE_URL; alias `postgres` is also registered.
 services:
-  postgres:
+  db:
     image: postgres:15-alpine
     container_name: postgres
     restart: unless-stopped
@@ -16,6 +17,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      default:
+        aliases:
+          - postgres
 
   # backend:
   #   build:
@@ -28,7 +33,7 @@ services:
   #   env_file:
   #     - .env
   #   environment:
-  #     DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+  #     DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
   #     NODE_ENV: ${NODE_ENV}
   #     PORT: 3000
   #     JWT_SECRET: ${JWT_SECRET}
@@ -50,11 +55,14 @@ services:
   #     CLOUDFLARE_R2_BUCKET: ${CLOUDFLARE_R2_BUCKET}
   #     FRONTEND_URL: ${FRONTEND_URL}
   #   depends_on:
-  #     postgres:
+  #     db:
   #       condition: service_healthy
   #   volumes:
   #     - ./uploads:/app/uploads
   #   command: sh -c "pnpm prisma migrate deploy && node dist/main.js"
+
+networks:
+  default:
 
 volumes:
   postgres_data:
