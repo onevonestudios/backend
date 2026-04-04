@@ -9,6 +9,7 @@
   "moduleNameMapper": {
     "^tesseract\\.js$": "<rootDir>/mocks/tesseract.js"
   },
+  "moduleDirectories": ["node_modules", "<rootDir>/../node_modules"],
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"
   }
