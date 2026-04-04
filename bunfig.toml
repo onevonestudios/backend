@@ -1,0 +1,5 @@
+# Hoisted linker: flat node_modules/@scope/pkg (no reliance on node_modules/.bun).
+# Isolated installs break on hosts that omit dot-directories from deploy/rsync, which
+# leaves dead symlinks and breaks Node/Jest resolution (e.g. @nestjs/websockets).
+[install]
+linker = "hoisted"

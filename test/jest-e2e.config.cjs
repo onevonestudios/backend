@@ -10,8 +10,32 @@ const backendRoot = path.resolve(__dirname, '..');
 const nodeModules = path.join(backendRoot, 'node_modules');
 
 /**
- * Entry file for @nestjs/websockets (flat layout: index.js at package root; no dist/).
- * Only used when require.resolve fails during config load (some CI/Bun layouts).
+ * Bun isolated installs: packages live under node_modules/.bun/@scope+pkg@ver/...
+ * (symlinks at top level). If .bun is missing on the server, symlinks are dead —
+ * scan the store when the hoisted path does not exist.
+ */
+function findNestWebSocketsInBunStore() {
+  const bunRoot = path.join(nodeModules, '.bun');
+  if (!fs.existsSync(bunRoot)) return null;
+  let dirs;
+  try {
+    dirs = fs.readdirSync(bunRoot, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const d of dirs) {
+    if (!d.isDirectory() || !d.name.startsWith('@nestjs+websockets@')) continue;
+    const base = path.join(bunRoot, d.name, 'node_modules', '@nestjs', 'websockets');
+    const rootIndex = path.join(base, 'index.js');
+    if (fs.existsSync(rootIndex)) return rootIndex;
+    const distIndex = path.join(base, 'dist', 'index.js');
+    if (fs.existsSync(distIndex)) return distIndex;
+  }
+  return null;
+}
+
+/**
+ * Entry file for @nestjs/websockets (flat layout: index.js at package root).
  */
 function resolveNestWebSockets() {
   try {
@@ -21,8 +45,11 @@ function resolveNestWebSockets() {
     const distIndex = path.join(nodeModules, '@nestjs', 'websockets', 'dist', 'index.js');
     if (fs.existsSync(rootIndex)) return rootIndex;
     if (fs.existsSync(distIndex)) return distIndex;
+    const fromBun = findNestWebSocketsInBunStore();
+    if (fromBun) return fromBun;
     throw new Error(
-      `E2E Jest: @nestjs/websockets not found under ${nodeModules}. Run install in backend root.`,
+      `E2E Jest: @nestjs/websockets not found under ${nodeModules}. ` +
+        `Run "bun install" in the backend root. If you use isolated installs, include node_modules/.bun in deploy, or set linker = "hoisted" in bunfig.toml.`,
     );
   }
 }
