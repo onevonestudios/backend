@@ -13,6 +13,8 @@ export const createSeasonSchema = z.object({
   startDate: z.string().datetime(),
   endDate: z.string().datetime(),
   maxPlayersPerLeague: z.number().int().min(10).max(30).default(20).optional(),
+  /** When set, leagues are created only for this active game version; when omitted, all active versions. */
+  gameVersionCode: z.string().min(1).max(64).optional(),
   tierEntryFees: z
     .record(z.enum(['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER']), tierFeeSchema.optional())
     .optional(),

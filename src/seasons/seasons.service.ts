@@ -208,9 +208,22 @@ export class SeasonsService {
       return season;
     }
 
+    const requestedCode = dto.gameVersionCode?.trim();
+    let gameVersionCodesForLeagues: string[];
+    if (requestedCode) {
+      if (!activeGameVersionCodes.includes(requestedCode)) {
+        throw new BadRequestException(
+          `Game version "${requestedCode}" is not active or does not exist`,
+        );
+      }
+      gameVersionCodesForLeagues = [requestedCode];
+    } else {
+      gameVersionCodesForLeagues = activeGameVersionCodes;
+    }
+
     for (const seasonTier of season.tiers) {
       for (const division of divisions) {
-        for (const gameVersion of activeGameVersionCodes) {
+        for (const gameVersion of gameVersionCodesForLeagues) {
           const name = `${season.name} - ${division.name} (${gameVersion})`;
           const tierType = DIVISION_NAME_TO_TIER_TYPE[division.name] ?? null;
           await this.prisma.league.create({
@@ -250,7 +263,14 @@ export class SeasonsService {
         action: AuditAction.SEASON_CREATED,
         entityType: 'Season',
         entityId: season.id,
-        details: { name: season.name, year: season.year, quarter: season.quarter },
+        details: {
+          name: season.name,
+          year: season.year,
+          quarter: season.quarter,
+          ...(requestedCode
+            ? { gameVersionCode: requestedCode }
+            : { gameVersions: 'all_active' }),
+        },
       });
     }
 
