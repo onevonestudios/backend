@@ -6,6 +6,7 @@ import {
   Query,
   HttpCode,
   HttpStatus,
+  HttpException,
   UseGuards,
   UsePipes,
   Res,
@@ -33,6 +34,22 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { CompleteSetupDto } from './dto/complete-setup.dto';
 import { SetPasswordDto } from './dto/set-password.dto';
 import { Public } from '../common/decorators/public.decorator';
+
+function oauthRedirectErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof HttpException) {
+    const res = error.getResponse();
+    if (typeof res === 'string') return res;
+    if (typeof res === 'object' && res !== null && 'message' in res) {
+      const m = (res as { message: unknown }).message;
+      if (Array.isArray(m)) {
+        return m.filter((x): x is string => typeof x === 'string').join('; ');
+      }
+      if (typeof m === 'string') return m;
+    }
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AuthGuard } from '@nestjs/passport';
 import { randomBytes } from 'crypto';
@@ -387,7 +404,7 @@ export class AuthController {
       const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
       return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
     } catch (error) {
-      let message = (error as Error)?.message || 'YouTube authentication failed';
+      let message = oauthRedirectErrorMessage(error, 'YouTube authentication failed');
       if (
         typeof message === 'string' &&
         (message.includes('status code 400') || message.includes('400'))

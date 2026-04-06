@@ -28,6 +28,60 @@ interface YoutubeChannelItem {
   };
 }
 
+function extractGoogleErrorBody(record: Record<string, unknown>): string | null {
+  const nested = record.error;
+  if (typeof nested === 'string' && nested.length > 0) return nested;
+  if (nested && typeof nested === 'object') {
+    const msg = (nested as { message?: string }).message;
+    if (typeof msg === 'string' && msg.length > 0) return msg;
+  }
+  const desc = record.error_description;
+  if (typeof desc === 'string' && desc.length > 0) return desc;
+  return null;
+}
+
+/** Parses Google / YouTube JSON (or JSON-as-string) error bodies. */
+function googleHttpErrorMessage(error: unknown): string | null {
+  if (!axios.isAxiosError(error)) return null;
+  const data = error.response?.data;
+  if (typeof data === 'string') {
+    const t = data.trim();
+    if (t.startsWith('{')) {
+      try {
+        return extractGoogleErrorBody(JSON.parse(t) as Record<string, unknown>);
+      } catch {
+        return t.slice(0, 400) || null;
+      }
+    }
+    return t.length > 0 ? t.slice(0, 400) : null;
+  }
+  if (!data || typeof data !== 'object') return null;
+  return extractGoogleErrorBody(data as Record<string, unknown>);
+}
+
+function axiosToBadRequestMessage(err: unknown): string {
+  if (!axios.isAxiosError(err)) {
+    return err instanceof Error ? err.message : 'YouTube authentication failed';
+  }
+  const fromApi = googleHttpErrorMessage(err);
+  if (fromApi) return fromApi;
+  const status = err.response?.status;
+  const raw =
+    typeof err.response?.data === 'string'
+      ? err.response.data.slice(0, 400)
+      : err.response?.data != null
+        ? JSON.stringify(err.response.data).slice(0, 500)
+        : '';
+  const hint403 =
+    status === 403
+      ? ' Typical fix: Google Cloud Console → same project as your OAuth client → enable "YouTube Data API v3" → wait 1–2 min. If the OAuth consent screen is in Testing, add this Google account under Test users.'
+      : '';
+  if (raw) {
+    return `Google API HTTP ${status ?? '?'}: ${raw}.${hint403}`;
+  }
+  return `${err.message || 'Request to Google failed'}.${hint403}`;
+}
+
 @Injectable()
 export class YoutubeOAuthService {
   private readonly authUrl = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -77,34 +131,46 @@ export class YoutubeOAuthService {
       throw new BadRequestException('YouTube (Google) OAuth is not configured');
     }
 
-    const tokenResponse = await axios.post<GoogleTokenResponse>(
-      this.tokenUrl,
-      new URLSearchParams({
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-      }).toString(),
-      {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      },
-    );
+    let access_token: string;
+    let refresh_token: string | undefined;
+    let expires_in: number;
+    let googleUser: GoogleUserInfo;
+    let channelsRes: { data: { items?: YoutubeChannelItem[] } };
 
-    const { access_token, refresh_token, expires_in } = tokenResponse.data;
+    try {
+      const tokenResponse = await axios.post<GoogleTokenResponse>(
+        this.tokenUrl,
+        new URLSearchParams({
+          code,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }).toString(),
+        {
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        },
+      );
+      ({ access_token, refresh_token, expires_in } = tokenResponse.data);
 
-    const userInfoRes = await axios.get<GoogleUserInfo>(this.userInfoUrl, {
-      headers: { Authorization: `Bearer ${access_token}` },
-    });
-    const googleUser = userInfoRes.data;
-
-    const channelsRes = await axios.get<{ items?: YoutubeChannelItem[] }>(
-      this.channelsUrl,
-      {
-        params: { part: 'snippet', mine: 'true' },
+      const userInfoRes = await axios.get<GoogleUserInfo>(this.userInfoUrl, {
         headers: { Authorization: `Bearer ${access_token}` },
-      },
-    );
+      });
+      googleUser = userInfoRes.data;
+
+      channelsRes = await axios.get<{ items?: YoutubeChannelItem[] }>(
+        this.channelsUrl,
+        {
+          params: { part: 'snippet', mine: 'true' },
+          headers: { Authorization: `Bearer ${access_token}` },
+        },
+      );
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        throw new BadRequestException(axiosToBadRequestMessage(err));
+      }
+      throw err;
+    }
 
     const channel = channelsRes.data?.items?.[0];
     if (!channel?.id) {
@@ -141,7 +207,7 @@ export class YoutubeOAuthService {
             email: googleUser.email ?? oauthAccount.email,
             username: usernameForRow,
             displayName: channelTitle,
-            avatarUrl: userInfoRes.data.picture ?? oauthAccount.avatarUrl,
+            avatarUrl: googleUser.picture ?? oauthAccount.avatarUrl,
             accessToken: access_token,
             refreshToken: refresh_token ?? oauthAccount.refreshToken,
             tokenExpiresAt: expires_in
