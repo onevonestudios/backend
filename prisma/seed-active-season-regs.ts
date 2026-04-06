@@ -16,5 +16,6 @@ const prisma = new PrismaClient();
     process.exit(1);
   })
   .finally(async () => {
+    console.log('🌱 Active season registrations seed completed.');
     await prisma.$disconnect();
   });
