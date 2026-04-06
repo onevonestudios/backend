@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MatchGateway } from './match.gateway';
+import { SpectatorGateway } from './spectator.gateway';
 import { WsAuthGuard } from './ws-auth.guard';
 import { ConfigModule } from '../config/config.module';
 import { ConfigService } from '../config/config.service';
@@ -19,7 +20,7 @@ import { DatabaseModule } from '../database/database.module';
     ConfigModule,
     DatabaseModule,
   ],
-  providers: [MatchGateway, WsAuthGuard],
-  exports: [MatchGateway],
+  providers: [MatchGateway, SpectatorGateway, WsAuthGuard],
+  exports: [MatchGateway, SpectatorGateway],
 })
 export class GatewayModule {}

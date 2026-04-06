@@ -89,6 +89,16 @@ enum MatchStatus {
   POSTPONED
 }
 
+enum SpectatorChatMessageKind {
+  TEXT
+  EMOJI
+}
+
+enum SpectatorPollChoice {
+  PLAYER1
+  PLAYER2
+}
+
 enum MatchRoomStatus {
   WAITING
   ACTIVE
@@ -750,6 +760,8 @@ model Match {
   matchHistory MatchHistory[]
   reminderSent         MatchReminderSent[]
   rescheduleRequests   MatchRescheduleRequest[]
+  spectatorChatMessages MatchSpectatorChatMessage[]
+  spectatorPollVotes    MatchSpectatorPollVote[]
 
   @@index([leagueId])
   @@index([seasonId])
@@ -758,6 +770,36 @@ model Match {
   @@index([status])
   @@index([scheduledDate])
   @@map("matches")
+}
+
+model MatchSpectatorChatMessage {
+  id           String                   @id @default(cuid())
+  matchId      String
+  spectatorId  String
+  displayLabel String?
+  kind         SpectatorChatMessageKind
+  text         String?                  @db.VarChar(500)
+  emoji        String?                  @db.VarChar(32)
+  createdAt    DateTime                 @default(now())
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, createdAt])
+  @@map("match_spectator_chat_messages")
+}
+
+model MatchSpectatorPollVote {
+  id           String             @id @default(cuid())
+  matchId      String
+  spectatorId  String
+  choice       SpectatorPollChoice
+  createdAt    DateTime           @default(now())
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, spectatorId])
+  @@index([matchId])
+  @@map("match_spectator_poll_votes")
 }
 
 model MatchResult {

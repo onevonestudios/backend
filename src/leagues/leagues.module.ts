@@ -1,7 +1,10 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { PromotionalCardsModule } from '../promotional-cards/promotional-cards.module';
+import { GatewayModule } from '../gateway/gateway.module';
 import { LeaguesService } from './leagues.service';
 import { LeaguesController } from './leagues.controller';
+import { SpectatorLiveService } from './spectator-live.service';
+import { SpectatorLiveController } from './spectator-live.controller';
 import { LeagueLifecycleService } from './league-lifecycle.service';
 import { DatabaseModule } from '../database/database.module';
 import { SkillVerificationModule } from '../skill-verification/skill-verification.module';
@@ -16,10 +19,11 @@ import { NotificationsModule } from '../notifications/notifications.module';
     PaymentModule,
     AuditModule,
     NotificationsModule,
+    GatewayModule,
     forwardRef(() => PromotionalCardsModule),
   ],
-  controllers: [LeaguesController],
-  providers: [LeaguesService, LeagueLifecycleService],
+  controllers: [LeaguesController, SpectatorLiveController],
+  providers: [LeaguesService, LeagueLifecycleService, SpectatorLiveService],
   exports: [LeaguesService],
 })
 export class LeaguesModule {}

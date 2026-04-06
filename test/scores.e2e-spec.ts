@@ -676,4 +676,501 @@ describe('Scores (e2e)', () => {
     expect(row).toBeTruthy();
     expect(row.liveStream).toBeNull();
   });
+
+  it('GET /leagues/scores/live/:matchId returns live context when stream is available', async () => {
+    const gameVersion = await appInstance.prisma.gameVersion.findUnique({
+      where: { code: 'FC25' },
+    });
+    const division = await appInstance.prisma.division.findUnique({
+      where: { name: 'Conference' },
+    });
+
+    const activeSeason = await appInstance.prisma.season.create({
+      data: {
+        name: '2026 Spectator Live',
+        year: 2026,
+        quarter: 21,
+        startDate: new Date('2026-12-01T00:00:00.000Z'),
+        endDate: new Date('2026-12-31T23:59:59.999Z'),
+        status: SeasonPeriodStatus.ACTIVE,
+      },
+    });
+
+    const league = await appInstance.prisma.league.create({
+      data: {
+        name: 'Spectator Live League',
+        divisionId: division!.id,
+        seasonId: activeSeason.id,
+        tiers: [SkillTier.ELITE],
+        gameVersion: gameVersion!.code,
+        seasonStartDate: new Date('2026-12-01T00:00:00.000Z'),
+        seasonEndDate: new Date('2026-12-31T23:59:59.999Z'),
+        status: LeagueStatus.IN_PROGRESS,
+        maxPlayers: 20,
+        entryFeeCentsAtCreation: 0,
+        grandPrizeCentsAtCreation: 0,
+        description: 'Spectator live',
+        leagueSeasons: {
+          create: {
+            name: '2026 Q12',
+            startDate: new Date('2026-12-01T00:00:00.000Z'),
+            endDate: new Date('2026-12-31T23:59:59.999Z'),
+            status: SeasonStatus.IN_PROGRESS,
+          },
+        },
+      } as any,
+      include: { leagueSeasons: true },
+    });
+
+    const [player1, player2] = await createUsersWithSkillTier(appInstance.prisma, [
+      {
+        email: `e2e+spec-live-a-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Spec A',
+        skillTier: SkillTier.ELITE,
+      },
+      {
+        email: `e2e+spec-live-b-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Spec B',
+        skillTier: SkillTier.ELITE,
+      },
+    ]);
+
+    const leagueSeason = league.leagueSeasons[0];
+    const suffix = Date.now().toString(36);
+
+    const liveMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player1.id,
+        player2Id: player2.id,
+        scheduledDate: new Date('2026-12-10T18:00:00.000Z'),
+        status: MatchStatus.IN_PROGRESS,
+      },
+    });
+
+    await appInstance.prisma.matchRoom.create({
+      data: {
+        matchId: liveMatch.id,
+        roomCode: `SP${suffix.slice(-6)}`.toUpperCase(),
+        verificationCode: `VP${suffix}`.slice(0, 12).toUpperCase(),
+        status: MatchRoomStatus.WAITING,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        player1StreamPlatform: StreamPlatform.TWITCH,
+        player1StreamSubject: 'p1',
+        player1StreamActivatedAt: new Date(),
+        player2StreamPlatform: StreamPlatform.TWITCH,
+        player2StreamSubject: 'p2',
+        player2StreamActivatedAt: new Date(),
+        streamFeaturedTwitchLogin: 'spec_channel',
+        streamFeaturedYoutubeVideoId: null,
+        streamLastProbeAt: new Date(),
+      },
+    });
+
+    const res = await request(appInstance.app.getHttpServer())
+      .get(`/api/v1/leagues/scores/live/${liveMatch.id}`)
+      .expect(200);
+
+    expect(res.body.data.matchId).toBe(liveMatch.id);
+    expect(res.body.data.liveStream).toEqual({
+      type: 'twitch',
+      twitchChannel: 'spec_channel',
+      youtubeVideoId: null,
+    });
+    expect(res.body.data.player1.displayName).toBe('Spec A');
+    expect(res.body.data.player2.displayName).toBe('Spec B');
+  });
+
+  it('GET /leagues/scores/live/:matchId returns 404 when match is not live with stream', async () => {
+    const gameVersion = await appInstance.prisma.gameVersion.findUnique({
+      where: { code: 'FC25' },
+    });
+    const division = await appInstance.prisma.division.findUnique({
+      where: { name: 'Conference' },
+    });
+
+    const activeSeason = await appInstance.prisma.season.create({
+      data: {
+        name: '2026 Spectator 404',
+        year: 2026,
+        quarter: 22,
+        startDate: new Date('2026-11-01T00:00:00.000Z'),
+        endDate: new Date('2026-11-30T23:59:59.999Z'),
+        status: SeasonPeriodStatus.ACTIVE,
+      },
+    });
+
+    const league = await appInstance.prisma.league.create({
+      data: {
+        name: 'Spectator 404 League',
+        divisionId: division!.id,
+        seasonId: activeSeason.id,
+        tiers: [SkillTier.ELITE],
+        gameVersion: gameVersion!.code,
+        seasonStartDate: new Date('2026-11-01T00:00:00.000Z'),
+        seasonEndDate: new Date('2026-11-30T23:59:59.999Z'),
+        status: LeagueStatus.IN_PROGRESS,
+        maxPlayers: 20,
+        entryFeeCentsAtCreation: 0,
+        grandPrizeCentsAtCreation: 0,
+        description: 'Spectator 404',
+        leagueSeasons: {
+          create: {
+            name: '2026 Q11',
+            startDate: new Date('2026-11-01T00:00:00.000Z'),
+            endDate: new Date('2026-11-30T23:59:59.999Z'),
+            status: SeasonStatus.IN_PROGRESS,
+          },
+        },
+      } as any,
+      include: { leagueSeasons: true },
+    });
+
+    const [player1, player2] = await createUsersWithSkillTier(appInstance.prisma, [
+      {
+        email: `e2e+spec-404-a-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Nope A',
+        skillTier: SkillTier.ELITE,
+      },
+      {
+        email: `e2e+spec-404-b-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Nope B',
+        skillTier: SkillTier.ELITE,
+      },
+    ]);
+
+    const leagueSeason = league.leagueSeasons[0];
+    const scheduledMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player1.id,
+        player2Id: player2.id,
+        scheduledDate: new Date('2026-11-10T18:00:00.000Z'),
+        status: MatchStatus.SCHEDULED,
+      },
+    });
+
+    await request(appInstance.app.getHttpServer())
+      .get(`/api/v1/leagues/scores/live/${scheduledMatch.id}`)
+      .expect(404);
+  });
+
+  it('POST /leagues/scores/live/:matchId/poll/vote returns 409 on duplicate vote', async () => {
+    const gameVersion = await appInstance.prisma.gameVersion.findUnique({
+      where: { code: 'FC25' },
+    });
+    const division = await appInstance.prisma.division.findUnique({
+      where: { name: 'Conference' },
+    });
+
+    const activeSeason = await appInstance.prisma.season.create({
+      data: {
+        name: '2026 Poll Dup',
+        year: 2026,
+        quarter: 23,
+        startDate: new Date('2026-10-01T00:00:00.000Z'),
+        endDate: new Date('2026-10-31T23:59:59.999Z'),
+        status: SeasonPeriodStatus.ACTIVE,
+      },
+    });
+
+    const league = await appInstance.prisma.league.create({
+      data: {
+        name: 'Poll Dup League',
+        divisionId: division!.id,
+        seasonId: activeSeason.id,
+        tiers: [SkillTier.ELITE],
+        gameVersion: gameVersion!.code,
+        seasonStartDate: new Date('2026-10-01T00:00:00.000Z'),
+        seasonEndDate: new Date('2026-10-31T23:59:59.999Z'),
+        status: LeagueStatus.IN_PROGRESS,
+        maxPlayers: 20,
+        entryFeeCentsAtCreation: 0,
+        grandPrizeCentsAtCreation: 0,
+        description: 'Poll dup',
+        leagueSeasons: {
+          create: {
+            name: '2026 Q10',
+            startDate: new Date('2026-10-01T00:00:00.000Z'),
+            endDate: new Date('2026-10-31T23:59:59.999Z'),
+            status: SeasonStatus.IN_PROGRESS,
+          },
+        },
+      } as any,
+      include: { leagueSeasons: true },
+    });
+
+    const [player1, player2] = await createUsersWithSkillTier(appInstance.prisma, [
+      {
+        email: `e2e+poll-a-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Poll A',
+        skillTier: SkillTier.ELITE,
+      },
+      {
+        email: `e2e+poll-b-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Poll B',
+        skillTier: SkillTier.ELITE,
+      },
+    ]);
+
+    const leagueSeason = league.leagueSeasons[0];
+    const suffix = Date.now().toString(36);
+    const liveMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player1.id,
+        player2Id: player2.id,
+        scheduledDate: new Date('2026-10-15T18:00:00.000Z'),
+        status: MatchStatus.IN_PROGRESS,
+      },
+    });
+
+    await appInstance.prisma.matchRoom.create({
+      data: {
+        matchId: liveMatch.id,
+        roomCode: `PL${suffix.slice(-6)}`.toUpperCase(),
+        verificationCode: `PL${suffix}`.slice(0, 12).toUpperCase(),
+        status: MatchRoomStatus.WAITING,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        player1StreamPlatform: StreamPlatform.TWITCH,
+        player1StreamSubject: 'p1',
+        player1StreamActivatedAt: new Date(),
+        player2StreamPlatform: StreamPlatform.TWITCH,
+        player2StreamSubject: 'p2',
+        player2StreamActivatedAt: new Date(),
+        streamFeaturedTwitchLogin: 'poll_ch',
+        streamFeaturedYoutubeVideoId: null,
+        streamLastProbeAt: new Date(),
+      },
+    });
+
+    const spectatorId = 'aaaaaaaa-bbbb-4ccc-baaa-aaaaaaaaaaaa';
+
+    await request(appInstance.app.getHttpServer())
+      .post(`/api/v1/leagues/scores/live/${liveMatch.id}/poll/vote`)
+      .set('X-Spectator-Id', spectatorId)
+      .send({ choice: 'PLAYER1' })
+      .expect(200);
+
+    await request(appInstance.app.getHttpServer())
+      .post(`/api/v1/leagues/scores/live/${liveMatch.id}/poll/vote`)
+      .set('X-Spectator-Id', spectatorId)
+      .send({ choice: 'PLAYER2' })
+      .expect(409);
+  });
+
+  it('POST /leagues/scores/live/:matchId/chat rejects disallowed emoji', async () => {
+    const gameVersion = await appInstance.prisma.gameVersion.findUnique({
+      where: { code: 'FC25' },
+    });
+    const division = await appInstance.prisma.division.findUnique({
+      where: { name: 'Conference' },
+    });
+
+    const activeSeason = await appInstance.prisma.season.create({
+      data: {
+        name: '2026 Chat Emoji',
+        year: 2026,
+        quarter: 24,
+        startDate: new Date('2026-05-01T00:00:00.000Z'),
+        endDate: new Date('2026-05-31T23:59:59.999Z'),
+        status: SeasonPeriodStatus.ACTIVE,
+      },
+    });
+
+    const league = await appInstance.prisma.league.create({
+      data: {
+        name: 'Chat Emoji League',
+        divisionId: division!.id,
+        seasonId: activeSeason.id,
+        tiers: [SkillTier.ELITE],
+        gameVersion: gameVersion!.code,
+        seasonStartDate: new Date('2026-05-01T00:00:00.000Z'),
+        seasonEndDate: new Date('2026-05-31T23:59:59.999Z'),
+        status: LeagueStatus.IN_PROGRESS,
+        maxPlayers: 20,
+        entryFeeCentsAtCreation: 0,
+        grandPrizeCentsAtCreation: 0,
+        description: 'Chat emoji',
+        leagueSeasons: {
+          create: {
+            name: '2026 Q5b',
+            startDate: new Date('2026-05-01T00:00:00.000Z'),
+            endDate: new Date('2026-05-31T23:59:59.999Z'),
+            status: SeasonStatus.IN_PROGRESS,
+          },
+        },
+      } as any,
+      include: { leagueSeasons: true },
+    });
+
+    const [player1, player2] = await createUsersWithSkillTier(appInstance.prisma, [
+      {
+        email: `e2e+chat-a-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Chat A',
+        skillTier: SkillTier.ELITE,
+      },
+      {
+        email: `e2e+chat-b-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Chat B',
+        skillTier: SkillTier.ELITE,
+      },
+    ]);
+
+    const leagueSeason = league.leagueSeasons[0];
+    const suffix = Date.now().toString(36);
+    const liveMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player1.id,
+        player2Id: player2.id,
+        scheduledDate: new Date('2026-05-15T18:00:00.000Z'),
+        status: MatchStatus.IN_PROGRESS,
+      },
+    });
+
+    await appInstance.prisma.matchRoom.create({
+      data: {
+        matchId: liveMatch.id,
+        roomCode: `CH${suffix.slice(-6)}`.toUpperCase(),
+        verificationCode: `CH${suffix}`.slice(0, 12).toUpperCase(),
+        status: MatchRoomStatus.WAITING,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        player1StreamPlatform: StreamPlatform.TWITCH,
+        player1StreamSubject: 'p1',
+        player1StreamActivatedAt: new Date(),
+        player2StreamPlatform: StreamPlatform.TWITCH,
+        player2StreamSubject: 'p2',
+        player2StreamActivatedAt: new Date(),
+        streamFeaturedTwitchLogin: 'chat_ch',
+        streamFeaturedYoutubeVideoId: null,
+        streamLastProbeAt: new Date(),
+      },
+    });
+
+    const spectatorId = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+
+    await request(appInstance.app.getHttpServer())
+      .post(`/api/v1/leagues/scores/live/${liveMatch.id}/chat`)
+      .set('X-Spectator-Id', spectatorId)
+      .send({ kind: 'EMOJI', emoji: '🧪' })
+      .expect(400);
+  });
+
+  it('POST /leagues/scores/live/:matchId/chat returns 404 after match is no longer in live phase', async () => {
+    const gameVersion = await appInstance.prisma.gameVersion.findUnique({
+      where: { code: 'FC25' },
+    });
+    const division = await appInstance.prisma.division.findUnique({
+      where: { name: 'Conference' },
+    });
+
+    const activeSeason = await appInstance.prisma.season.create({
+      data: {
+        name: '2026 Chat Closed',
+        year: 2026,
+        quarter: 25,
+        startDate: new Date('2026-06-01T00:00:00.000Z'),
+        endDate: new Date('2026-06-30T23:59:59.999Z'),
+        status: SeasonPeriodStatus.ACTIVE,
+      },
+    });
+
+    const league = await appInstance.prisma.league.create({
+      data: {
+        name: 'Chat Closed League',
+        divisionId: division!.id,
+        seasonId: activeSeason.id,
+        tiers: [SkillTier.ELITE],
+        gameVersion: gameVersion!.code,
+        seasonStartDate: new Date('2026-06-01T00:00:00.000Z'),
+        seasonEndDate: new Date('2026-06-30T23:59:59.999Z'),
+        status: LeagueStatus.IN_PROGRESS,
+        maxPlayers: 20,
+        entryFeeCentsAtCreation: 0,
+        grandPrizeCentsAtCreation: 0,
+        description: 'Chat closed',
+        leagueSeasons: {
+          create: {
+            name: '2026 Q6',
+            startDate: new Date('2026-06-01T00:00:00.000Z'),
+            endDate: new Date('2026-06-30T23:59:59.999Z'),
+            status: SeasonStatus.IN_PROGRESS,
+          },
+        },
+      } as any,
+      include: { leagueSeasons: true },
+    });
+
+    const [player1, player2] = await createUsersWithSkillTier(appInstance.prisma, [
+      {
+        email: `e2e+chat-closed-a-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Closed A',
+        skillTier: SkillTier.ELITE,
+      },
+      {
+        email: `e2e+chat-closed-b-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Closed B',
+        skillTier: SkillTier.ELITE,
+      },
+    ]);
+
+    const leagueSeason = league.leagueSeasons[0];
+    const suffix = Date.now().toString(36);
+    const endedMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player1.id,
+        player2Id: player2.id,
+        scheduledDate: new Date('2026-06-10T18:00:00.000Z'),
+        status: MatchStatus.COMPLETED,
+      },
+    });
+
+    await appInstance.prisma.matchRoom.create({
+      data: {
+        matchId: endedMatch.id,
+        roomCode: `CC${suffix.slice(-6)}`.toUpperCase(),
+        verificationCode: `CC${suffix}`.slice(0, 12).toUpperCase(),
+        status: MatchRoomStatus.COMPLETED,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        player1StreamPlatform: StreamPlatform.TWITCH,
+        player1StreamSubject: 'p1',
+        player1StreamActivatedAt: new Date(),
+        player2StreamPlatform: StreamPlatform.TWITCH,
+        player2StreamSubject: 'p2',
+        player2StreamActivatedAt: new Date(),
+        streamFeaturedTwitchLogin: 'still_on_disk',
+        streamFeaturedYoutubeVideoId: null,
+        streamLastProbeAt: new Date(),
+      },
+    });
+
+    const spectatorId = 'cccccccc-cccc-4ccc-cccc-cccccccccccc';
+
+    await request(appInstance.app.getHttpServer())
+      .get(`/api/v1/leagues/scores/live/${endedMatch.id}`)
+      .expect(404);
+
+    await request(appInstance.app.getHttpServer())
+      .post(`/api/v1/leagues/scores/live/${endedMatch.id}/chat`)
+      .set('X-Spectator-Id', spectatorId)
+      .send({ kind: 'TEXT', text: 'late' })
+      .expect(404);
+  });
 });

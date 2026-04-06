@@ -10,6 +10,7 @@ import {
 import { PrismaService } from '../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SkillVerificationService } from '../skill-verification/skill-verification.service';
+import { buildPublicLiveStreamForScores } from './spectator-live-eligibility.util';
 import { CreateLeagueDto } from './dto/create-league.dto';
 import { UpdateLeagueDto } from './dto/update-league.dto';
 import { RegisterLeagueDto } from './dto/register-league.dto';
@@ -553,76 +554,96 @@ export class LeaguesService {
     return null;
   }
 
-  /** Max age of stream gate probe for public scores embed (avoids stale iframes). */
-  private static readonly SCORES_LIVE_STREAM_PROBE_MAX_AGE_MS = 5 * 60 * 1000;
-
   /**
-   * Spectator live embed for GET /leagues/scores/season. Uses denormalized match room fields
-   * updated by MatchRoomStreamGateService when participants poll stream-gate.
-   * Requires at least one player to have activated a stream destination (not both).
+   * Public live watch page: match must be live with an embeddable stream (same rules as scores hub).
    */
-  private buildPublicLiveStreamForScores(
-    matchStatus: MatchStatus,
-    room: {
-      player1StreamPlatform: StreamPlatform | null;
-      player1StreamSubject: string | null;
-      player1StreamActivatedAt: Date | null;
-      player2StreamPlatform: StreamPlatform | null;
-      player2StreamSubject: string | null;
-      player2StreamActivatedAt: Date | null;
-      streamFeaturedTwitchLogin: string | null;
-      streamFeaturedYoutubeVideoId: string | null;
-      streamLastProbeAt: Date | null;
-    } | null,
-  ): {
-    type: 'twitch' | 'youtube';
-    twitchChannel: string | null;
-    youtubeVideoId: string | null;
-  } | null {
-    const isLiveForScores =
-      matchStatus === MatchStatus.IN_PROGRESS ||
-      matchStatus === MatchStatus.ROOM_ACTIVE;
-    if (!isLiveForScores || !room) {
+  async getPublicSpectatorLiveByMatchId(matchId: string): Promise<{
+    matchId: string;
+    status: MatchStatus;
+    liveStream: {
+      type: 'twitch' | 'youtube';
+      twitchChannel: string | null;
+      youtubeVideoId: string | null;
+    };
+    liveScores: { player1Score: number; player2Score: number } | null;
+    player1: {
+      id: string;
+      displayName: string;
+      avatarUrl: string | null;
+    };
+    player2: {
+      id: string;
+      displayName: string;
+      avatarUrl: string | null;
+    };
+  } | null> {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        player1: { include: { profile: true } },
+        player2: { include: { profile: true } },
+        matchRoom: {
+          select: {
+            livePlayer1Score: true,
+            livePlayer2Score: true,
+            player1StreamPlatform: true,
+            player1StreamSubject: true,
+            player1StreamActivatedAt: true,
+            player2StreamPlatform: true,
+            player2StreamSubject: true,
+            player2StreamActivatedAt: true,
+            streamFeaturedTwitchLogin: true,
+            streamFeaturedYoutubeVideoId: true,
+            streamLastProbeAt: true,
+          },
+        },
+      },
+    });
+
+    if (!match) {
       return null;
     }
 
-    const p1Act =
-      !!room.player1StreamPlatform &&
-      !!room.player1StreamSubject &&
-      !!room.player1StreamActivatedAt;
-    const p2Act =
-      !!room.player2StreamPlatform &&
-      !!room.player2StreamSubject &&
-      !!room.player2StreamActivatedAt;
-    if (!p1Act && !p2Act) {
+    const liveStream = buildPublicLiveStreamForScores(match.status, match.matchRoom);
+    if (!liveStream) {
       return null;
     }
 
-    if (
-      !room.streamLastProbeAt ||
-      Date.now() - room.streamLastProbeAt.getTime() >
-        LeaguesService.SCORES_LIVE_STREAM_PROBE_MAX_AGE_MS
-    ) {
-      return null;
-    }
+    const isLiveStatus =
+      match.status === MatchStatus.IN_PROGRESS ||
+      match.status === MatchStatus.ROOM_ACTIVE;
+    const liveScores =
+      isLiveStatus && match.matchRoom
+        ? {
+            player1Score: match.matchRoom.livePlayer1Score,
+            player2Score: match.matchRoom.livePlayer2Score,
+          }
+        : null;
 
-    const twitch = room.streamFeaturedTwitchLogin;
-    const youtubeId = room.streamFeaturedYoutubeVideoId;
-    if (!twitch && !youtubeId) {
-      return null;
-    }
+    const p1Name =
+      match.player1.profile?.displayName ||
+      match.player1.email ||
+      'Player 1';
+    const p2Name =
+      match.player2.profile?.displayName ||
+      match.player2.email ||
+      'Player 2';
 
-    if (twitch) {
-      return {
-        type: 'twitch',
-        twitchChannel: twitch,
-        youtubeVideoId: null,
-      };
-    }
     return {
-      type: 'youtube',
-      twitchChannel: null,
-      youtubeVideoId: youtubeId,
+      matchId: match.id,
+      status: match.status,
+      liveStream,
+      liveScores,
+      player1: {
+        id: match.player1Id,
+        displayName: p1Name,
+        avatarUrl: match.player1.profile?.avatarUrl ?? null,
+      },
+      player2: {
+        id: match.player2Id,
+        displayName: p2Name,
+        avatarUrl: match.player2.profile?.avatarUrl ?? null,
+      },
     };
   }
 
@@ -783,10 +804,7 @@ export class LeaguesService {
           }
         : null;
 
-      const liveStream = this.buildPublicLiveStreamForScores(
-        match.status,
-        match.matchRoom,
-      );
+      const liveStream = buildPublicLiveStreamForScores(match.status, match.matchRoom);
 
       group.matches.push({
         id: match.id,
