@@ -384,6 +384,37 @@ export class StreamValidationService {
     }
   }
 
+  /**
+   * Public watch URL for the stream as VOD (Twitch archive) or YouTube video.
+   * Twitch: only when a VOD exists (not while live — live stream id is not a video id).
+   * YouTube: same watch URL as the submitted broadcast (live or archive).
+   */
+  async resolveReplayWatchUrl(
+    platform: StreamPlatform,
+    streamUrl: string,
+    bypassCache = false,
+  ): Promise<string | null> {
+    if (bypassCache) {
+      this.metadataCache.delete(streamUrl);
+    }
+    try {
+      const m = await this.fetchStreamMetadata(platform, streamUrl);
+      if (!m?.streamId) return null;
+      if (platform === StreamPlatform.YOUTUBE) {
+        return `https://www.youtube.com/watch?v=${m.streamId}`;
+      }
+      if (platform === StreamPlatform.TWITCH && m.vodAvailable) {
+        return `https://www.twitch.tv/videos/${m.streamId}`;
+      }
+      return null;
+    } catch (err) {
+      this.logger.warn(
+        `resolveReplayWatchUrl failed (${platform}): ${(err as Error).message}`,
+      );
+      return null;
+    }
+  }
+
   /** Live check by Twitch login (lowercase) for match-room kickoff gate. */
   async isTwitchUserLive(login: string): Promise<{
     isLive: boolean;

@@ -11,7 +11,15 @@ import { PrismaService } from '../database/prisma.service';
 import { MatchGateway } from '../gateway/match.gateway';
 import { StreamValidationService } from '../match-proof/stream-validation.service';
 import { MatchRoomStreamGateService } from './match-room-stream-gate.service';
-import { MatchRoomStatus, MatchStatus, ResultStatus, RoomForfeitType, AuditAction, Prisma } from '@prisma/client';
+import {
+  MatchRoomStatus,
+  MatchStatus,
+  ResultStatus,
+  RoomForfeitType,
+  AuditAction,
+  Prisma,
+  StreamPlatform,
+} from '@prisma/client';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES, FORFEIT_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 import {
   MatchRoomCreatedEvent,
@@ -25,7 +33,7 @@ import {
 const ROOM_EXPIRY_MINUTES = 30;
 const PROOF_DEADLINE_MINUTES = 10;
 const ROOM_GRACE_MINUTES = 15;
-const STREAM_SETUP_MINUTES = 20;
+const STREAM_SETUP_MINUTES = 10;
 
 @Injectable()
 export class MatchRoomService {
@@ -480,8 +488,8 @@ export class MatchRoomService {
     return this.streamValidation.submitStream(room.id, userId, streamUrl.trim());
   }
 
-  async getRoomByCode(roomCode: string) {
-    const room = await this.prisma.matchRoom.findUnique({
+  private async loadRoomForReplayEnrichment(roomCode: string) {
+    return this.prisma.matchRoom.findUnique({
       where: { roomCode },
       include: {
         match: {
@@ -520,9 +528,70 @@ export class MatchRoomService {
         review: { select: { decision: true, additionalProofDeadline: true, notes: true } },
       },
     });
+  }
 
+  private async enrichRoomWithReplayUrls<
+    T extends NonNullable<Awaited<ReturnType<MatchRoomService['loadRoomForReplayEnrichment']>>>,
+  >(
+    room: T,
+    opts: { bypassCache: boolean },
+  ): Promise<T & { player1ReplayUrl: string | null; player2ReplayUrl: string | null }> {
+    let player1ReplayUrl: string | null = null;
+    let player2ReplayUrl: string | null = null;
+
+    if (!room.matchEndedAt) {
+      return { ...room, player1ReplayUrl, player2ReplayUrl };
+    }
+
+    const { player1Id, player2Id } = room.match;
+    const latestStreamFor = (playerId: string) =>
+      room.streams.find((s) => s.playerId === playerId);
+
+    if (
+      room.player1StreamPlatform === StreamPlatform.TWITCH ||
+      room.player1StreamPlatform === StreamPlatform.YOUTUBE
+    ) {
+      const s = latestStreamFor(player1Id);
+      if (s && (s.platform === StreamPlatform.TWITCH || s.platform === StreamPlatform.YOUTUBE)) {
+        player1ReplayUrl = await this.streamValidation.resolveReplayWatchUrl(
+          s.platform,
+          s.streamUrl,
+          opts.bypassCache,
+        );
+      }
+    }
+
+    if (
+      room.player2StreamPlatform === StreamPlatform.TWITCH ||
+      room.player2StreamPlatform === StreamPlatform.YOUTUBE
+    ) {
+      const s = latestStreamFor(player2Id);
+      if (s && (s.platform === StreamPlatform.TWITCH || s.platform === StreamPlatform.YOUTUBE)) {
+        player2ReplayUrl = await this.streamValidation.resolveReplayWatchUrl(
+          s.platform,
+          s.streamUrl,
+          opts.bypassCache,
+        );
+      }
+    }
+
+    return { ...room, player1ReplayUrl, player2ReplayUrl };
+  }
+
+  async getRoomByCode(roomCode: string) {
+    const room = await this.loadRoomForReplayEnrichment(roomCode);
     if (!room) throw new NotFoundException('Room not found');
-    return room;
+    return this.enrichRoomWithReplayUrls(room, { bypassCache: false });
+  }
+
+  async refreshStreamReplays(roomCode: string, userId: string) {
+    const room = await this.loadRoomForReplayEnrichment(roomCode);
+    if (!room) throw new NotFoundException('Room not found');
+    const { player1Id, player2Id } = room.match;
+    if (player1Id !== userId && player2Id !== userId) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+    return this.enrichRoomWithReplayUrls(room, { bypassCache: true });
   }
 
   private findRoomByMatch(matchId: string) {
@@ -858,16 +927,8 @@ export class MatchRoomService {
         data: { status: MatchRoomStatus.EXPIRED },
       });
 
-      const matchStatus = room.match.status;
-      if (
-        matchStatus === MatchStatus.ROOM_ACTIVE ||
-        matchStatus === MatchStatus.IN_PROGRESS
-      ) {
-        await this.prisma.match.update({
-          where: { id: room.match.id },
-          data: { status: MatchStatus.COMPLETED },
-        });
-      }
+      // Do not set Match → COMPLETED here: completion is driven by the match room result
+      // flow (forfeit resolution, endMatch / proof / review), not room expiry alone.
 
       this.gateway.emitToRoom(room.roomCode, 'room:expired', {
         roomCode: room.roomCode,

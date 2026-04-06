@@ -24,6 +24,7 @@ import {
   ResultStatus,
   SeasonStatus,
   SkillTier,
+  StreamPlatform,
   TierType,
   NotificationType,
 } from '@prisma/client';
@@ -552,6 +553,79 @@ export class LeaguesService {
     return null;
   }
 
+  /** Max age of stream gate probe for public scores embed (avoids stale iframes). */
+  private static readonly SCORES_LIVE_STREAM_PROBE_MAX_AGE_MS = 5 * 60 * 1000;
+
+  /**
+   * Spectator live embed for GET /leagues/scores/season. Uses denormalized match room fields
+   * updated by MatchRoomStreamGateService when participants poll stream-gate.
+   * Requires at least one player to have activated a stream destination (not both).
+   */
+  private buildPublicLiveStreamForScores(
+    matchStatus: MatchStatus,
+    room: {
+      player1StreamPlatform: StreamPlatform | null;
+      player1StreamSubject: string | null;
+      player1StreamActivatedAt: Date | null;
+      player2StreamPlatform: StreamPlatform | null;
+      player2StreamSubject: string | null;
+      player2StreamActivatedAt: Date | null;
+      streamFeaturedTwitchLogin: string | null;
+      streamFeaturedYoutubeVideoId: string | null;
+      streamLastProbeAt: Date | null;
+    } | null,
+  ): {
+    type: 'twitch' | 'youtube';
+    twitchChannel: string | null;
+    youtubeVideoId: string | null;
+  } | null {
+    const isLiveForScores =
+      matchStatus === MatchStatus.IN_PROGRESS ||
+      matchStatus === MatchStatus.ROOM_ACTIVE;
+    if (!isLiveForScores || !room) {
+      return null;
+    }
+
+    const p1Act =
+      !!room.player1StreamPlatform &&
+      !!room.player1StreamSubject &&
+      !!room.player1StreamActivatedAt;
+    const p2Act =
+      !!room.player2StreamPlatform &&
+      !!room.player2StreamSubject &&
+      !!room.player2StreamActivatedAt;
+    if (!p1Act && !p2Act) {
+      return null;
+    }
+
+    if (
+      !room.streamLastProbeAt ||
+      Date.now() - room.streamLastProbeAt.getTime() >
+        LeaguesService.SCORES_LIVE_STREAM_PROBE_MAX_AGE_MS
+    ) {
+      return null;
+    }
+
+    const twitch = room.streamFeaturedTwitchLogin;
+    const youtubeId = room.streamFeaturedYoutubeVideoId;
+    if (!twitch && !youtubeId) {
+      return null;
+    }
+
+    if (twitch) {
+      return {
+        type: 'twitch',
+        twitchChannel: twitch,
+        youtubeVideoId: null,
+      };
+    }
+    return {
+      type: 'youtube',
+      twitchChannel: null,
+      youtubeVideoId: youtubeId,
+    };
+  }
+
   async getActiveSeasonScores(date?: string) {
     const activeSeason = await this.prisma.season.findFirst({
       where: { status: 'ACTIVE' },
@@ -649,6 +723,15 @@ export class LeaguesService {
           select: {
             livePlayer1Score: true,
             livePlayer2Score: true,
+            player1StreamPlatform: true,
+            player1StreamSubject: true,
+            player1StreamActivatedAt: true,
+            player2StreamPlatform: true,
+            player2StreamSubject: true,
+            player2StreamActivatedAt: true,
+            streamFeaturedTwitchLogin: true,
+            streamFeaturedYoutubeVideoId: true,
+            streamLastProbeAt: true,
           },
         },
       },
@@ -672,6 +755,11 @@ export class LeaguesService {
           player2: (typeof matches)[number]['player2'];
           result: (typeof matches)[number]['result'];
           liveScores: { player1Score: number; player2Score: number } | null;
+          liveStream: {
+            type: 'twitch' | 'youtube';
+            twitchChannel: string | null;
+            youtubeVideoId: string | null;
+          } | null;
         }>;
         counts: { scheduled: number; live: number; completed: number };
       }
@@ -695,6 +783,11 @@ export class LeaguesService {
           }
         : null;
 
+      const liveStream = this.buildPublicLiveStreamForScores(
+        match.status,
+        match.matchRoom,
+      );
+
       group.matches.push({
         id: match.id,
         scheduledDate: match.scheduledDate,
@@ -705,6 +798,7 @@ export class LeaguesService {
         player2: match.player2,
         result: this.sanitizeResultForPublicScores(match.result),
         liveScores,
+        liveStream,
       });
 
       if (match.status === MatchStatus.SCHEDULED) {

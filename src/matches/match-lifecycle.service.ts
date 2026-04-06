@@ -6,8 +6,6 @@ import { MatchStatus } from '@prisma/client';
 import { CronSchedule } from '../common/constants/cron-schedule';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 
-/** Maximum fixture duration in minutes; after this, match is marked COMPLETED by cron. */
-const FIXTURE_DURATION_MINUTES = 8;
 /** Proof grace period in minutes after the initial proof deadline. */
 const PROOF_GRACE_MINUTES = 20;
 
@@ -26,13 +24,13 @@ export class MatchLifecycleService {
    *   (match stays SCHEDULED until scheduledDate; players can join early)
    * - SCHEDULED → IN_PROGRESS when scheduledDate <= now
    *   (also creates match rooms if missing)
-   * - IN_PROGRESS / ROOM_ACTIVE → COMPLETED when scheduledDate + fixture duration <= now
-   *   and the match has no room or the room is EXPIRED
+   *
+   * Matches are not auto-marked COMPLETED from kickoff/expired-room heuristics; completion
+   * comes from the match room flow (forfeit, endMatch / proof / review, etc.).
    */
   @Cron(CronSchedule.EVERY_MINUTE)
   async updateMatchStatusByTime() {
     const now = new Date();
-    const windowEnd = new Date(now.getTime() - FIXTURE_DURATION_MINUTES * 60 * 1000);
     const joinWindowMs = MATCH_ROOM_JOIN_WINDOW_MINUTES * 60 * 1000;
     const joinWindowEnd = new Date(now.getTime() + joinWindowMs);
 
@@ -83,18 +81,6 @@ export class MatchLifecycleService {
       }
     }
 
-    const toCompleted = await this.prisma.match.updateMany({
-      where: {
-        status: { in: [MatchStatus.IN_PROGRESS, MatchStatus.ROOM_ACTIVE] },
-        scheduledDate: { lte: windowEnd },
-        OR: [
-          { matchRoom: null },
-          { matchRoom: { status: 'EXPIRED' } },
-        ],
-      },
-      data: { status: MatchStatus.COMPLETED },
-    });
-
     const proofGraceCutoff = new Date(now.getTime() - PROOF_GRACE_MINUTES * 60 * 1000);
     const proofExpired = await this.prisma.match.updateMany({
       where: {
@@ -106,14 +92,13 @@ export class MatchLifecycleService {
       data: { status: MatchStatus.COMPLETED },
     });
 
-    const totalCompleted = toCompleted.count + proofExpired.count;
     if (
       earlyRoomMatches.length > 0 ||
       scheduledMatches.length > 0 ||
-      totalCompleted > 0
+      proofExpired.count > 0
     ) {
       this.logger.log(
-        `Match lifecycle: ${earlyRoomMatches.length} early rooms, ${scheduledMatches.length} → IN_PROGRESS (rooms created), ${toCompleted.count} → COMPLETED (expired), ${proofExpired.count} → COMPLETED (proof grace expired)`,
+        `Match lifecycle: ${earlyRoomMatches.length} early rooms, ${scheduledMatches.length} → IN_PROGRESS (rooms created), ${proofExpired.count} → COMPLETED (proof grace expired)`,
       );
     }
   }

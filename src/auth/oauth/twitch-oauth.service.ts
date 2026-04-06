@@ -45,7 +45,10 @@ export class TwitchOAuthService {
     return `${this.authUrl}?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri as string)}&response_type=code&scope=${scopes.join('+')}&state=${state}`;
   }
 
-  async handleCallback(code: string, linkUserId?: string): Promise<{ accessToken: string; refreshToken: string; user: any }> {
+  async handleCallback(
+    code: string,
+    linkUserId?: string,
+  ): Promise<{ accessToken: string; refreshToken: string; user: unknown; twitchLogin: string }> {
     const { clientId, clientSecret, redirectUri } = this.configService.oauth.twitch;
     if (!clientId || !clientSecret) {
       throw new BadRequestException('Twitch OAuth is not configured');
@@ -240,6 +243,7 @@ export class TwitchOAuthService {
     return {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
+      twitchLogin: twitchUser.login,
       user: {
         id: user.id,
         email: user.email,

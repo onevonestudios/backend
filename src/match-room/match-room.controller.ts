@@ -137,6 +137,22 @@ export class MatchRoomController {
     return response(result, 'Stream submitted');
   }
 
+  @Post(':roomCode/refresh-replays')
+  @ApiOperation({
+    summary:
+      'Re-resolve Twitch VOD / YouTube archive URLs for stream replays (bypasses metadata cache)',
+  })
+  async refreshStreamReplays(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+  ) {
+    const room = await this.matchRoomService.refreshStreamReplays(
+      roomCode,
+      user.id,
+    );
+    return response(room, 'Replay links refreshed');
+  }
+
   @Get(':roomCode')
   @ApiOperation({ summary: 'Get match room details by room code' })
   async getRoom(@Param('roomCode') roomCode: string) {

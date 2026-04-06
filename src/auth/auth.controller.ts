@@ -294,10 +294,14 @@ export class AuthController {
     try {
       const result = await this.twitchOAuthService.handleCallback(code, linkUserId);
       if (linkUserId) {
-        return res?.redirect(`${redirect}?linked=success&provider=twitch`);
+        return res?.redirect(
+          `${redirect}?linked=success&provider=twitch&twitchLogin=${encodeURIComponent(result.twitchLogin)}`,
+        );
       }
       const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
-      return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
+      return res?.redirect(
+        `${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}&twitchLogin=${encodeURIComponent(result.twitchLogin)}`,
+      );
     } catch (error) {
       let message = error?.message || 'Twitch authentication failed';
       if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {
