@@ -1,9 +1,7 @@
+import './load-env-for-seeds';
 import { PrismaClient } from '@prisma/client';
 import { seedActiveSeasonRegistrations } from './seeder/active-season-registrations.seeder';
 import { seedRankThresholds } from './seeder/rank-thresholds.seeder';
-import * as dotenv from 'dotenv';
-
-dotenv.config();
 
 const prisma = new PrismaClient();
 

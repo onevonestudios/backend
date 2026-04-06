@@ -33,11 +33,10 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+require("./load-env-for-seeds");
 const client_1 = require("@prisma/client");
 const active_season_registrations_seeder_1 = require("./seeder/active-season-registrations.seeder");
 const rank_thresholds_seeder_1 = require("./seeder/rank-thresholds.seeder");
-const dotenv = __importStar(require("dotenv"));
-dotenv.config();
 const prisma = new client_1.PrismaClient();
 (async () => {
     await (0, rank_thresholds_seeder_1.seedRankThresholds)(prisma);
@@ -48,6 +47,7 @@ const prisma = new client_1.PrismaClient();
     process.exit(1);
 })
     .finally(async () => {
+    console.log('🌱 Active season registrations seed completed.');
     await prisma.$disconnect();
 });
 //# sourceMappingURL=seed-active-season-regs.js.map
