@@ -28,6 +28,7 @@ async function main() {
     process.env.DATABASE_URL_TEST ||
     process.env.DATABASE_URL ||
     'postgresql://postgres:root@localhost:5433/onevone_test';
+  console.log('baseUrl', baseUrl);
   const dbName = getDbNameFromUrl(baseUrl);
   const connectionUrl = baseUrl.replace(/\/[^/]+(\?.*)?$/, '/postgres$1');
 
