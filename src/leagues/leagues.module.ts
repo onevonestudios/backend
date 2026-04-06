@@ -7,6 +7,7 @@ import { SpectatorLiveService } from './spectator-live.service';
 import { SpectatorLiveController } from './spectator-live.controller';
 import { LeagueLifecycleService } from './league-lifecycle.service';
 import { DatabaseModule } from '../database/database.module';
+import { MatchProofModule } from '../match-proof/match-proof.module';
 import { SkillVerificationModule } from '../skill-verification/skill-verification.module';
 import { PaymentModule } from '../payment/payment.module';
 import { AuditModule } from '../audit/audit.module';
@@ -15,6 +16,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 @Module({
   imports: [
     DatabaseModule,
+    MatchProofModule,
     SkillVerificationModule,
     PaymentModule,
     AuditModule,
@@ -22,7 +24,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     GatewayModule,
     forwardRef(() => PromotionalCardsModule),
   ],
-  controllers: [LeaguesController, SpectatorLiveController],
+  controllers: [SpectatorLiveController, LeaguesController],
   providers: [LeaguesService, LeagueLifecycleService, SpectatorLiveService],
   exports: [LeaguesService],
 })

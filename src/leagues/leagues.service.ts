@@ -10,7 +10,13 @@ import {
 import { PrismaService } from '../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SkillVerificationService } from '../skill-verification/skill-verification.service';
+import { StreamValidationService } from '../match-proof/stream-validation.service';
 import { buildPublicLiveStreamForScores } from './spectator-live-eligibility.util';
+import {
+  parseReplayWatchUrlToEmbed,
+  publicReplayWatchEligibleHeuristic,
+  type PublicSpectatorLiveStreamPayload,
+} from './spectator-replay.util';
 import { CreateLeagueDto } from './dto/create-league.dto';
 import { UpdateLeagueDto } from './dto/update-league.dto';
 import { RegisterLeagueDto } from './dto/register-league.dto';
@@ -103,6 +109,7 @@ export class LeaguesService {
     private notificationsService: NotificationsService,
     @Inject(forwardRef(() => PromotionalCardsService))
     private promotionalCardsService: PromotionalCardsService,
+    private streamValidation: StreamValidationService,
   ) {}
 
   private async backfillUserEligibilityForSeason(
@@ -555,16 +562,14 @@ export class LeaguesService {
   }
 
   /**
-   * Public live watch page: match must be live with an embeddable stream (same rules as scores hub).
+   * Public watch page: live gate (same as scores hub) or post-match replay (VOD/archive).
    */
   async getPublicSpectatorLiveByMatchId(matchId: string): Promise<{
     matchId: string;
     status: MatchStatus;
-    liveStream: {
-      type: 'twitch' | 'youtube';
-      twitchChannel: string | null;
-      youtubeVideoId: string | null;
-    };
+    spectatorMode: 'live' | 'replay';
+    interactionsOpen: boolean;
+    liveStream: PublicSpectatorLiveStreamPayload;
     liveScores: { player1Score: number; player2Score: number } | null;
     player1: {
       id: string;
@@ -582,10 +587,18 @@ export class LeaguesService {
       include: {
         player1: { include: { profile: true } },
         player2: { include: { profile: true } },
+        result: {
+          select: {
+            player1Score: true,
+            player2Score: true,
+            status: true,
+          },
+        },
         matchRoom: {
           select: {
             livePlayer1Score: true,
             livePlayer2Score: true,
+            matchEndedAt: true,
             player1StreamPlatform: true,
             player1StreamSubject: true,
             player1StreamActivatedAt: true,
@@ -595,6 +608,14 @@ export class LeaguesService {
             streamFeaturedTwitchLogin: true,
             streamFeaturedYoutubeVideoId: true,
             streamLastProbeAt: true,
+            streams: {
+              select: {
+                playerId: true,
+                streamUrl: true,
+                platform: true,
+              },
+              orderBy: { createdAt: 'desc' },
+            },
           },
         },
       },
@@ -603,22 +624,6 @@ export class LeaguesService {
     if (!match) {
       return null;
     }
-
-    const liveStream = buildPublicLiveStreamForScores(match.status, match.matchRoom);
-    if (!liveStream) {
-      return null;
-    }
-
-    const isLiveStatus =
-      match.status === MatchStatus.IN_PROGRESS ||
-      match.status === MatchStatus.ROOM_ACTIVE;
-    const liveScores =
-      isLiveStatus && match.matchRoom
-        ? {
-            player1Score: match.matchRoom.livePlayer1Score,
-            player2Score: match.matchRoom.livePlayer2Score,
-          }
-        : null;
 
     const p1Name =
       match.player1.profile?.displayName ||
@@ -629,11 +634,7 @@ export class LeaguesService {
       match.player2.email ||
       'Player 2';
 
-    return {
-      matchId: match.id,
-      status: match.status,
-      liveStream,
-      liveScores,
+    const playersOut = {
       player1: {
         id: match.player1Id,
         displayName: p1Name,
@@ -645,6 +646,207 @@ export class LeaguesService {
         avatarUrl: match.player2.profile?.avatarUrl ?? null,
       },
     };
+
+    const liveStreamGate = buildPublicLiveStreamForScores(
+      match.status,
+      match.matchRoom,
+    );
+    if (liveStreamGate) {
+      const isLiveStatus =
+        match.status === MatchStatus.IN_PROGRESS ||
+        match.status === MatchStatus.ROOM_ACTIVE;
+      const liveScores =
+        isLiveStatus && match.matchRoom
+          ? {
+              player1Score: match.matchRoom.livePlayer1Score,
+              player2Score: match.matchRoom.livePlayer2Score,
+            }
+          : null;
+
+      return {
+        matchId: match.id,
+        status: match.status,
+        spectatorMode: 'live',
+        interactionsOpen: true,
+        liveStream: {
+          type: liveStreamGate.type,
+          twitchChannel: liveStreamGate.twitchChannel,
+          youtubeVideoId: liveStreamGate.youtubeVideoId,
+          twitchVideoId: null,
+        },
+        liveScores,
+        ...playersOut,
+      };
+    }
+
+    if (!this.isPublicReplayEligible(match.status, match.matchRoom)) {
+      return null;
+    }
+
+    const replayStream = await this.resolvePublicReplayStreamPayload(
+      match.matchRoom!,
+      match.player1Id,
+      match.player2Id,
+    );
+    if (!replayStream) {
+      return null;
+    }
+
+    const liveScoresReplay = this.lineScoresForSpectatorReplay(
+      match.result,
+      match.matchRoom,
+    );
+
+    return {
+      matchId: match.id,
+      status: match.status,
+      spectatorMode: 'replay',
+      interactionsOpen: false,
+      liveStream: replayStream,
+      liveScores: liveScoresReplay,
+      ...playersOut,
+    };
+  }
+
+  private isPublicReplayEligible(
+    status: MatchStatus,
+    room: {
+      matchEndedAt: Date | null;
+      player1StreamActivatedAt: Date | null;
+      player2StreamActivatedAt: Date | null;
+    } | null,
+  ): boolean {
+    return publicReplayWatchEligibleHeuristic(status, room);
+  }
+
+  private lineScoresForSpectatorReplay(
+    result: {
+      player1Score: number;
+      player2Score: number;
+      status: ResultStatus;
+    } | null,
+    room: {
+      livePlayer1Score: number;
+      livePlayer2Score: number;
+    } | null,
+  ): { player1Score: number; player2Score: number } | null {
+    if (
+      result &&
+      (result.status === ResultStatus.CONFIRMED ||
+        result.status === ResultStatus.ADMIN_OVERRIDE ||
+        result.status === ResultStatus.FORFEIT)
+    ) {
+      return {
+        player1Score: result.player1Score,
+        player2Score: result.player2Score,
+      };
+    }
+    if (room) {
+      return {
+        player1Score: room.livePlayer1Score,
+        player2Score: room.livePlayer2Score,
+      };
+    }
+    return null;
+  }
+
+  private async resolvePublicReplayStreamPayload(
+    room: {
+      player1StreamPlatform: StreamPlatform | null;
+      player1StreamSubject: string | null;
+      player1StreamActivatedAt: Date | null;
+      player2StreamPlatform: StreamPlatform | null;
+      player2StreamSubject: string | null;
+      player2StreamActivatedAt: Date | null;
+      streamFeaturedTwitchLogin: string | null;
+      streamFeaturedYoutubeVideoId: string | null;
+      streams: Array<{
+        playerId: string;
+        streamUrl: string;
+        platform: StreamPlatform;
+      }>;
+    },
+    player1Id: string,
+    player2Id: string,
+  ): Promise<PublicSpectatorLiveStreamPayload | null> {
+    const tryResolve = async (
+      playerId: string,
+      platform: StreamPlatform | null,
+    ): Promise<PublicSpectatorLiveStreamPayload | null> => {
+      if (
+        platform !== StreamPlatform.TWITCH &&
+        platform !== StreamPlatform.YOUTUBE
+      ) {
+        return null;
+      }
+      const s = room.streams.find((x) => x.playerId === playerId);
+      if (
+        !s ||
+        (s.platform !== StreamPlatform.TWITCH &&
+          s.platform !== StreamPlatform.YOUTUBE)
+      ) {
+        return null;
+      }
+      const url = await this.streamValidation.resolveReplayWatchUrl(
+        s.platform,
+        s.streamUrl,
+        false,
+      );
+      return parseReplayWatchUrlToEmbed(url);
+    };
+
+    let payload =
+      (await tryResolve(player1Id, room.player1StreamPlatform)) ??
+      (await tryResolve(player2Id, room.player2StreamPlatform));
+
+    if (!payload && room.streamFeaturedYoutubeVideoId) {
+      payload = {
+        type: 'youtube',
+        twitchChannel: null,
+        youtubeVideoId: room.streamFeaturedYoutubeVideoId,
+        twitchVideoId: null,
+      };
+    }
+
+    const twitchLogin = (login: string | null | undefined) =>
+      login?.replace(/^#/, '').trim().toLowerCase() || null;
+
+    if (!payload && room.streamFeaturedTwitchLogin) {
+      const ch = twitchLogin(room.streamFeaturedTwitchLogin);
+      if (ch) {
+        payload = {
+          type: 'twitch',
+          twitchChannel: ch,
+          youtubeVideoId: null,
+          twitchVideoId: null,
+        };
+      }
+    }
+
+    if (!payload && room.player1StreamPlatform === StreamPlatform.TWITCH) {
+      const ch = twitchLogin(room.player1StreamSubject);
+      if (ch && room.player1StreamActivatedAt) {
+        payload = {
+          type: 'twitch',
+          twitchChannel: ch,
+          youtubeVideoId: null,
+          twitchVideoId: null,
+        };
+      }
+    }
+    if (!payload && room.player2StreamPlatform === StreamPlatform.TWITCH) {
+      const ch = twitchLogin(room.player2StreamSubject);
+      if (ch && room.player2StreamActivatedAt) {
+        payload = {
+          type: 'twitch',
+          twitchChannel: ch,
+          youtubeVideoId: null,
+          twitchVideoId: null,
+        };
+      }
+    }
+
+    return payload;
   }
 
   async getActiveSeasonScores(date?: string) {
@@ -744,6 +946,7 @@ export class LeaguesService {
           select: {
             livePlayer1Score: true,
             livePlayer2Score: true,
+            matchEndedAt: true,
             player1StreamPlatform: true,
             player1StreamSubject: true,
             player1StreamActivatedAt: true,
@@ -753,6 +956,7 @@ export class LeaguesService {
             streamFeaturedTwitchLogin: true,
             streamFeaturedYoutubeVideoId: true,
             streamLastProbeAt: true,
+            streams: { select: { id: true } },
           },
         },
       },
@@ -781,6 +985,7 @@ export class LeaguesService {
             twitchChannel: string | null;
             youtubeVideoId: string | null;
           } | null;
+          replayWatchAvailable: boolean;
         }>;
         counts: { scheduled: number; live: number; completed: number };
       }
@@ -806,6 +1011,18 @@ export class LeaguesService {
 
       const liveStream = buildPublicLiveStreamForScores(match.status, match.matchRoom);
 
+      const mr = match.matchRoom;
+      const replayWatchAvailable = publicReplayWatchEligibleHeuristic(
+        match.status,
+        mr
+          ? {
+              matchEndedAt: mr.matchEndedAt,
+              player1StreamActivatedAt: mr.player1StreamActivatedAt,
+              player2StreamActivatedAt: mr.player2StreamActivatedAt,
+            }
+          : null,
+      );
+
       group.matches.push({
         id: match.id,
         scheduledDate: match.scheduledDate,
@@ -817,6 +1034,7 @@ export class LeaguesService {
         result: this.sanitizeResultForPublicScores(match.result),
         liveScores,
         liveStream,
+        replayWatchAvailable,
       });
 
       if (match.status === MatchStatus.SCHEDULED) {

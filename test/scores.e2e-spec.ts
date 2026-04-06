@@ -775,10 +775,13 @@ describe('Scores (e2e)', () => {
       .expect(200);
 
     expect(res.body.data.matchId).toBe(liveMatch.id);
+    expect(res.body.data.spectatorMode).toBe('live');
+    expect(res.body.data.interactionsOpen).toBe(true);
     expect(res.body.data.liveStream).toEqual({
       type: 'twitch',
       twitchChannel: 'spec_channel',
       youtubeVideoId: null,
+      twitchVideoId: null,
     });
     expect(res.body.data.player1.displayName).toBe('Spec A');
     expect(res.body.data.player2.displayName).toBe('Spec B');
@@ -1149,6 +1152,7 @@ describe('Scores (e2e)', () => {
         verificationCode: `CC${suffix}`.slice(0, 12).toUpperCase(),
         status: MatchRoomStatus.COMPLETED,
         expiresAt: new Date(Date.now() + 86_400_000),
+        matchEndedAt: new Date(),
         player1StreamPlatform: StreamPlatform.TWITCH,
         player1StreamSubject: 'p1',
         player1StreamActivatedAt: new Date(),
@@ -1172,5 +1176,130 @@ describe('Scores (e2e)', () => {
       .set('X-Spectator-Id', spectatorId)
       .send({ kind: 'TEXT', text: 'late' })
       .expect(404);
+  });
+
+  it('GET /leagues/scores/live/:matchId returns replay context when ended with featured YouTube id', async () => {
+    const gameVersion = await appInstance.prisma.gameVersion.findUnique({
+      where: { code: 'FC25' },
+    });
+    const division = await appInstance.prisma.division.findUnique({
+      where: { name: 'Conference' },
+    });
+
+    const activeSeason = await appInstance.prisma.season.create({
+      data: {
+        name: '2026 Replay Ctx',
+        year: 2026,
+        quarter: 26,
+        startDate: new Date('2026-07-01T00:00:00.000Z'),
+        endDate: new Date('2026-07-31T23:59:59.999Z'),
+        status: SeasonPeriodStatus.ACTIVE,
+      },
+    });
+
+    const league = await appInstance.prisma.league.create({
+      data: {
+        name: 'Replay Ctx League',
+        divisionId: division!.id,
+        seasonId: activeSeason.id,
+        tiers: [SkillTier.ELITE],
+        gameVersion: gameVersion!.code,
+        seasonStartDate: new Date('2026-07-01T00:00:00.000Z'),
+        seasonEndDate: new Date('2026-07-31T23:59:59.999Z'),
+        status: LeagueStatus.IN_PROGRESS,
+        maxPlayers: 20,
+        entryFeeCentsAtCreation: 0,
+        grandPrizeCentsAtCreation: 0,
+        description: 'Replay ctx',
+        leagueSeasons: {
+          create: {
+            name: '2026 Q7',
+            startDate: new Date('2026-07-01T00:00:00.000Z'),
+            endDate: new Date('2026-07-31T23:59:59.999Z'),
+            status: SeasonStatus.IN_PROGRESS,
+          },
+        },
+      } as any,
+      include: { leagueSeasons: true },
+    });
+
+    const [player1, player2] = await createUsersWithSkillTier(appInstance.prisma, [
+      {
+        email: `e2e+replay-ctx-a-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Replay A',
+        skillTier: SkillTier.ELITE,
+      },
+      {
+        email: `e2e+replay-ctx-b-${Date.now()}@example.com`,
+        password: 'Password!123',
+        displayName: 'Replay B',
+        skillTier: SkillTier.ELITE,
+      },
+    ]);
+
+    const leagueSeason = league.leagueSeasons[0];
+    const suffix = Date.now().toString(36);
+    const replayMatch = await appInstance.prisma.match.create({
+      data: {
+        leagueId: league.id,
+        seasonId: leagueSeason.id,
+        player1Id: player1.id,
+        player2Id: player2.id,
+        scheduledDate: new Date('2026-07-10T18:00:00.000Z'),
+        status: MatchStatus.COMPLETED,
+      },
+    });
+
+    await appInstance.prisma.matchRoom.create({
+      data: {
+        matchId: replayMatch.id,
+        roomCode: `RP${suffix.slice(-6)}`.toUpperCase(),
+        verificationCode: `RP${suffix}`.slice(0, 12).toUpperCase(),
+        status: MatchRoomStatus.COMPLETED,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        matchEndedAt: new Date(),
+        livePlayer1Score: 2,
+        livePlayer2Score: 1,
+        player1StreamPlatform: StreamPlatform.YOUTUBE,
+        player1StreamSubject: 'chan',
+        player1StreamActivatedAt: new Date(),
+        player2StreamPlatform: StreamPlatform.YOUTUBE,
+        player2StreamSubject: 'chan2',
+        player2StreamActivatedAt: new Date(),
+        streamFeaturedTwitchLogin: null,
+        streamFeaturedYoutubeVideoId: 'dQw4w9WgXcQ',
+        streamLastProbeAt: new Date(),
+      },
+    });
+
+    const getRes = await request(appInstance.app.getHttpServer())
+      .get(`/api/v1/leagues/scores/live/${replayMatch.id}`)
+      .expect(200);
+
+    expect(getRes.body.data.spectatorMode).toBe('replay');
+    expect(getRes.body.data.interactionsOpen).toBe(false);
+    expect(getRes.body.data.liveStream.type).toBe('youtube');
+    expect(getRes.body.data.liveStream.youtubeVideoId).toBe('dQw4w9WgXcQ');
+
+    const pollRes = await request(appInstance.app.getHttpServer())
+      .get(`/api/v1/leagues/scores/live/${replayMatch.id}/poll`)
+      .expect(200);
+    expect(pollRes.body.data).toMatchObject({
+      votesPlayer1: 0,
+      votesPlayer2: 0,
+      totalVotes: 0,
+    });
+
+    const spectatorId = 'dddddddd-dddd-4ddd-dddd-dddddddddddd';
+    await request(appInstance.app.getHttpServer())
+      .post(`/api/v1/leagues/scores/live/${replayMatch.id}/chat`)
+      .set('X-Spectator-Id', spectatorId)
+      .send({ kind: 'TEXT', text: 'nope' })
+      .expect(403);
+
+    await request(appInstance.app.getHttpServer())
+      .post(`/api/v1/leagues/scores/live/${replayMatch.id}/spectator`)
+      .expect(403);
   });
 });

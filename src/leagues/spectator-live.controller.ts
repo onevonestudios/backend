@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -30,7 +31,11 @@ export class SpectatorLiveController {
   @SkipThrottle()
   @Public()
   @Get(':matchId/chat')
-  @ApiOperation({ summary: 'List spectator chat messages for a live match' })
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'List spectator chat messages (live and replay; read-only archive after the match)',
+  })
   async listChat(
     @Param('matchId') matchId: string,
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
@@ -102,7 +107,7 @@ export class SpectatorLiveController {
     @Param('matchId') matchId: string,
     @Headers('x-spectator-id') existingHeader: string | undefined,
   ) {
-    await this.spectatorLive.getLiveContext(matchId);
+    await this.spectatorLive.assertSpectatorSessionAllowed(matchId);
     const result = this.spectatorLive.issueSpectatorId(existingHeader);
     return response(result, 'Spectator session ready');
   }

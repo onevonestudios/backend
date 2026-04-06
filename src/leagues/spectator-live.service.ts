@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -34,16 +35,38 @@ export class SpectatorLiveService {
     return `Guest ··${tail}`;
   }
 
-  /**
-   * Chat, poll, and live context use the same rules as the public embed: match in a live phase,
-   * fresh stream-gate probe, and a featured broadcast. No messages before/after that window.
-   */
-  private async requireLiveSpectatorMatch(matchId: string) {
+  private async requireSpectatorContext(matchId: string) {
     const ctx = await this.leaguesService.getPublicSpectatorLiveByMatchId(matchId);
     if (!ctx) {
       throw new NotFoundException('Live stream is not available for this match');
     }
     return ctx;
+  }
+
+  private async requireLiveInteractions(matchId: string) {
+    const ctx = await this.requireSpectatorContext(matchId);
+    if (!ctx.interactionsOpen) {
+      throw new ForbiddenException(
+        'Spectator chat and voting are only available during the live broadcast',
+      );
+    }
+    return ctx;
+  }
+
+  /**
+   * Rows should use Match.id, but some environments stored MatchRoom.id by mistake.
+   * Read path accepts either so history still appears on the watch page.
+   */
+  private async spectatorChatMatchIdKeys(matchId: string): Promise<string[]> {
+    const mid = matchId.trim();
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { matchId: mid },
+      select: { id: true },
+    });
+    if (!room) {
+      return [mid];
+    }
+    return [mid, room.id];
   }
 
   resolveSpectatorId(headerValue: string | undefined): string {
@@ -66,8 +89,11 @@ export class SpectatorLiveService {
   }
 
   async getLiveContext(matchId: string) {
-    const ctx = await this.requireLiveSpectatorMatch(matchId);
-    return ctx;
+    return this.requireSpectatorContext(matchId);
+  }
+
+  async assertSpectatorSessionAllowed(matchId: string): Promise<void> {
+    await this.requireLiveInteractions(matchId);
   }
 
   async listChat(
@@ -84,12 +110,14 @@ export class SpectatorLiveService {
     }>;
     hasMore: boolean;
   }> {
-    await this.requireLiveSpectatorMatch(matchId);
+    const mid = matchId.trim();
+    await this.requireSpectatorContext(mid);
+    const matchIdKeys = await this.spectatorChatMatchIdKeys(mid);
     const take = Math.min(Math.max(query.limit, 1), 100);
     let cursorDate: Date | undefined;
     if (query.before) {
       const ref = await this.prisma.matchSpectatorChatMessage.findFirst({
-        where: { id: query.before, matchId },
+        where: { id: query.before, matchId: { in: matchIdKeys } },
         select: { createdAt: true },
       });
       if (!ref) {
@@ -100,7 +128,7 @@ export class SpectatorLiveService {
 
     const rows = await this.prisma.matchSpectatorChatMessage.findMany({
       where: {
-        matchId,
+        matchId: { in: matchIdKeys },
         ...(cursorDate ? { createdAt: { lt: cursorDate } } : {}),
       },
       orderBy: { createdAt: 'desc' },
@@ -135,7 +163,7 @@ export class SpectatorLiveService {
   }
 
   async postChat(matchId: string, spectatorId: string, dto: PostSpectatorChatDto) {
-    await this.requireLiveSpectatorMatch(matchId);
+    await this.requireLiveInteractions(matchId);
 
     let kind: SpectatorChatMessageKind;
     let text: string | null = null;
@@ -196,7 +224,7 @@ export class SpectatorLiveService {
   }
 
   async getPoll(matchId: string, spectatorId?: string) {
-    await this.requireLiveSpectatorMatch(matchId);
+    await this.requireSpectatorContext(matchId);
 
     const grouped = await this.prisma.matchSpectatorPollVote.groupBy({
       by: ['choice'],
@@ -241,7 +269,7 @@ export class SpectatorLiveService {
     spectatorId: string,
     choice: SpectatorPollChoice,
   ) {
-    await this.requireLiveSpectatorMatch(matchId);
+    await this.requireLiveInteractions(matchId);
 
     try {
       await this.prisma.matchSpectatorPollVote.create({
