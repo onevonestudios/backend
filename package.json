@@ -23,14 +23,14 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
-    "prisma:seed": "ts-node prisma/seed.ts",
-    "prisma:seed:admin": "ts-node prisma/seed-admin.ts",
-    "prisma:seed:plus-alias": "ts-node prisma/seed-plus-alias-users.ts",
+    "prisma:seed": "TS_NODE_PREFER_TS_EXTENSIONS=1 ts-node prisma/seed.ts",
+    "prisma:seed:admin": "TS_NODE_PREFER_TS_EXTENSIONS=1 ts-node prisma/seed-admin.ts",
+    "prisma:seed:plus-alias": "TS_NODE_PREFER_TS_EXTENSIONS=1 ts-node prisma/seed-plus-alias-users.ts",
     "prisma:seed:deploy-dev": "node ./prisma/run-deploy-dev-seed.cjs",
-    "prisma:seed:full": "ts-node prisma/seed-full.ts",
-    "prisma:seed:active-regs": "ts-node prisma/seed-active-season-regs.ts",
-    "prisma:seed:match-results": "ts-node prisma/seed-scheduled-match-results.ts",
-    "prisma:seed:anti-cheat": "ts-node prisma/seed-anti-cheat.ts",
+    "prisma:seed:full": "TS_NODE_PREFER_TS_EXTENSIONS=1 ts-node prisma/seed-full.ts",
+    "prisma:seed:active-regs": "TS_NODE_PREFER_TS_EXTENSIONS=1 ts-node prisma/seed-active-season-regs.ts",
+    "prisma:seed:match-results": "TS_NODE_PREFER_TS_EXTENSIONS=1 ts-node prisma/seed-scheduled-match-results.ts",
+    "prisma:seed:anti-cheat": "TS_NODE_PREFER_TS_EXTENSIONS=1 ts-node prisma/seed-anti-cheat.ts",
     "db:reset": "prisma migrate reset --force --schema=prisma/schema.prisma",
     "db:test:setup": "ts-node scripts/setup-test-db.ts",
     "db:test:reset": "ts-node scripts/setup-test-db.ts --reset",
@@ -115,7 +115,7 @@
     "typescript-eslint": "^8.20.0"
   },
   "prisma": {
-    "seed": "ts-node prisma/seed.ts"
+    "seed": "TS_NODE_PREFER_TS_EXTENSIONS=1 ts-node prisma/seed.ts"
   },
   "jest": {
     "moduleFileExtensions": [
