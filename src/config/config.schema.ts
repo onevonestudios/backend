@@ -73,11 +73,17 @@ export const configSchema = z.object({
   TWITCH_CLIENT_SECRET: z.string().optional(),
   TWITCH_REDIRECT_URI: z.string().url().optional(),
   TWITCH_ACCESS_TOKEN: z.string().optional(),
-  /** Google OAuth (YouTube channel linking). Separate from YOUTUBE_API_KEY used for Data API searches. */
+  /** Google OAuth (YouTube channel linking). */
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REDIRECT_URI: z.string().url().optional(),
+  /** YouTube Data API v3 key. Required when YOUTUBE_STREAM_SOURCE is data_api or for the API leg of both. */
   YOUTUBE_API_KEY: z.string().optional(),
+  /**
+   * How StreamValidationService resolves YouTube live state + video metadata:
+   * keyless = public Atom feed + watch HTML (no quota); data_api = YouTube Data API only; both = API first, then keyless if not live or API fails.
+   */
+  YOUTUBE_STREAM_SOURCE: z.enum(['keyless', 'data_api', 'both']).optional(),
   DISCORD_CLIENT_ID: z.string().optional(),
   DISCORD_CLIENT_SECRET: z.string().optional(),
   DISCORD_REDIRECT_URI: z.string().url().optional(),

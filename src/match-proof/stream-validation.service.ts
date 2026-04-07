@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import axios from 'axios';
+import axios, { type AxiosResponse } from 'axios';
 import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
 import { StreamPlatform, ProofValidationStatus } from '@prisma/client';
@@ -29,6 +29,22 @@ export class StreamValidationService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
   ) {}
+
+  /** keyless = scrape; data_api = YouTube Data API only; both = API then keyless if not live or API errors. */
+  private youtubeStreamSource(): 'keyless' | 'data_api' | 'both' {
+    const raw = (
+      this.configService.get('YOUTUBE_STREAM_SOURCE') as string | undefined
+    )
+      ?.trim()
+      .toLowerCase();
+    if (raw === 'data_api' || raw === 'official' || raw === 'api') {
+      return 'data_api';
+    }
+    if (raw === 'both' || raw === 'hybrid') {
+      return 'both';
+    }
+    return 'keyless';
+  }
 
   /**
    * Bearer token for Twitch Helix. Uses TWITCH_ACCESS_TOKEN if set; otherwise
@@ -444,120 +460,341 @@ export class StreamValidationService {
     }
   }
 
-  private async fetchYouTubeMetadata(url: string): Promise<StreamMetadata | null> {
-    const videoMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/);
-    if (!videoMatch) return null;
+  /** Browser-like headers so YouTube serves the same public HTML as a normal visitor. */
+  private static readonly youtubePublicFetchHeaders = {
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    Accept:
+      'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+  } as const;
 
-    const videoId = videoMatch[1];
-    const apiKey = this.configService.get('YOUTUBE_API_KEY') as string | undefined;
+  private decodeHtmlEntities(raw: string): string {
+    return raw
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>');
+  }
 
-    if (!apiKey) {
-      this.logger.warn('YouTube API key not configured');
+  /** GET with redirects (channel /live often 302 → watch). */
+  private async youtubeFetchPublicResponse(
+    url: string,
+    timeoutMs: number,
+    maxRedirects = 10,
+  ): Promise<AxiosResponse<string> | null> {
+    try {
+      const res = await axios.get<string>(url, {
+        headers: StreamValidationService.youtubePublicFetchHeaders,
+        timeout: timeoutMs,
+        maxRedirects,
+        responseType: 'text',
+        transformResponse: [(d) => d],
+        validateStatus: (s) => s >= 200 && s < 400,
+      });
+      return res;
+    } catch {
       return null;
     }
+  }
 
-    try {
-      const res = await axios.get('https://www.googleapis.com/youtube/v3/videos', {
-        params: {
-          id: videoId,
-          part: 'snippet,liveStreamingDetails',
-          key: apiKey,
-        },
-        timeout: 5000,
-      });
-
-      const video = res.data?.items?.[0];
-      if (!video) return null;
-
-      const liveDetails = video.liveStreamingDetails;
-      const isLive = video.snippet?.liveBroadcastContent === 'live';
-
-      return {
-        isLive,
-        startedAt: liveDetails?.actualStartTime
-          ? new Date(liveDetails.actualStartTime)
-          : null,
-        endedAt: liveDetails?.actualEndTime
-          ? new Date(liveDetails.actualEndTime)
-          : null,
-        vodAvailable: !isLive && !!video.snippet?.title,
-        streamId: videoId,
-        title: video.snippet?.title || null,
-      };
-    } catch (err) {
-      this.logger.error(`YouTube API error: ${(err as Error).message}`);
-      throw err;
+  /** GET text body from YouTube (Atom feed or watch page). No API key. */
+  private async youtubeFetchPublicText(
+    url: string,
+    timeoutMs: number,
+  ): Promise<string | null> {
+    const res = await this.youtubeFetchPublicResponse(url, timeoutMs);
+    if (!res || typeof res.data !== 'string') {
+      return null;
     }
+    return res.data;
+  }
+
+  private youtubeResponseFinalUrl(res: AxiosResponse): string {
+    const req = res.request as {
+      res?: { responseUrl?: string };
+    };
+    if (req?.res?.responseUrl) {
+      return String(req.res.responseUrl);
+    }
+    const u = res.config?.url;
+    return u ? String(u) : '';
+  }
+
+  private youtubeVideoIdFromUrl(url: string): string | null {
+    if (!url) return null;
+    let u = url;
+    try {
+      u = decodeURIComponent(url);
+    } catch {
+      /* ignore */
+    }
+    const m =
+      u.match(/[?&]v=([a-zA-Z0-9_-]{11})(?:[&.#]|$)/) ||
+      u.match(/youtu\.be\/([a-zA-Z0-9_-]{11})(?:[?#]|$)/);
+    return m ? m[1] : null;
   }
 
   /**
-   * Public watch URL for the stream as VOD (Twitch archive) or YouTube video.
-   * Twitch: only when a VOD exists (not while live — live stream id is not a video id).
-   * YouTube: same watch URL as the submitted broadcast (live or archive).
+   * Pull `ytInitialPlayerResponse = {...}` JSON and read videoDetails (reliable vs regex on whole HTML).
    */
-  async resolveReplayWatchUrl(
-    platform: StreamPlatform,
-    streamUrl: string,
-    bypassCache = false,
-  ): Promise<string | null> {
-    if (bypassCache) {
-      this.metadataCache.delete(streamUrl);
-    }
-    try {
-      const m = await this.fetchStreamMetadata(platform, streamUrl);
-      if (!m?.streamId) return null;
-      if (platform === StreamPlatform.YOUTUBE) {
-        return `https://www.youtube.com/watch?v=${m.streamId}`;
+  private extractYoutubeBalancedObject(html: string, openBraceIndex: number): string | null {
+    if (html[openBraceIndex] !== '{') return null;
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    let quote = '';
+    for (let i = openBraceIndex; i < html.length; i++) {
+      const c = html[i];
+      if (inStr) {
+        if (esc) {
+          esc = false;
+          continue;
+        }
+        if (c === '\\') {
+          esc = true;
+          continue;
+        }
+        if (c === quote) {
+          inStr = false;
+        }
+        continue;
       }
-      if (platform === StreamPlatform.TWITCH && m.vodAvailable) {
-        return `https://www.twitch.tv/videos/${m.streamId}`;
+      if (c === '"' || c === "'") {
+        inStr = true;
+        quote = c;
+        continue;
       }
-      return null;
-    } catch (err) {
-      this.logger.warn(
-        `resolveReplayWatchUrl failed (${platform}): ${(err as Error).message}`,
-      );
-      return null;
+      if (c === '{') depth++;
+      if (c === '}') {
+        depth--;
+        if (depth === 0) {
+          return html.slice(openBraceIndex, i + 1);
+        }
+      }
     }
+    return null;
   }
 
-  /** Live check by Twitch login (lowercase) for match-room kickoff gate. */
-  async isTwitchUserLive(login: string): Promise<{
+  private parseYtInitialPlayerResponse(html: string): {
     isLive: boolean;
-    streamId: string | null;
+    title: string | null;
+    videoId: string | null;
+    startedAt: Date | null;
+    endedAt: Date | null;
+  } | null {
+    const needles = [
+      'var ytInitialPlayerResponse = ',
+      'ytInitialPlayerResponse = ',
+    ];
+    for (const needle of needles) {
+      const idx = html.indexOf(needle);
+      if (idx === -1) continue;
+      let pos = idx + needle.length;
+      while (pos < html.length && /\s/.test(html[pos])) pos++;
+      if (html[pos] !== '{') continue;
+      const jsonStr = this.extractYoutubeBalancedObject(html, pos);
+      if (!jsonStr) continue;
+      try {
+        const data = JSON.parse(jsonStr) as Record<string, unknown>;
+        const details = data.videoDetails as
+          | Record<string, unknown>
+          | undefined;
+        if (!details) continue;
+        const videoId = (details.videoId as string) || null;
+        const title = (details.title as string) || null;
+        const isLive = details.isLiveContent === true;
+        const micro = data['microformat'] as Record<string, unknown> | undefined;
+        const ls = micro?.['playerMicroformatRenderer'] as
+          | Record<string, unknown>
+          | undefined;
+        const liveBd = ls?.liveBroadcastDetails as
+          | Record<string, unknown>
+          | undefined;
+        const isLiveNow = liveBd?.isLiveNow === true;
+        const startRaw = liveBd?.startTimestamp as string | undefined;
+        const endRaw = liveBd?.endTimestamp as string | undefined;
+        const startedAt = startRaw
+          ? (() => {
+              const ms = Date.parse(startRaw);
+              return Number.isNaN(ms) ? null : new Date(ms);
+            })()
+          : null;
+        const endedAt = endRaw
+          ? (() => {
+              const ms = Date.parse(endRaw);
+              return Number.isNaN(ms) ? null : new Date(ms);
+            })()
+          : null;
+        return {
+          isLive: isLive || isLiveNow,
+          title,
+          videoId,
+          startedAt,
+          endedAt,
+        };
+      } catch {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  /** Candidate watch ids from channel /live HTML when there is no redirect to watch. */
+  private youtubeCandidateVideoIdsFromLiveOrWatchHtml(html: string): string[] {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const push = (id: string | null | undefined) => {
+      if (!id || id.length !== 11) return;
+      if (seen.has(id)) return;
+      seen.add(id);
+      out.push(id);
+    };
+    const canon = html.match(
+      /<link[^>]+rel="canonical"[^>]+href="([^"]+)"/i,
+    );
+    if (canon?.[1]) push(this.youtubeVideoIdFromUrl(canon[1]));
+    const ogUrl = html.match(/<meta\s+property="og:url"\s+content="([^"]*)"/i);
+    if (ogUrl?.[1]) push(this.youtubeVideoIdFromUrl(ogUrl[1]));
+    const vidQuoted = /"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/g;
+    let m: RegExpExecArray | null;
+    while ((m = vidQuoted.exec(html)) !== null) {
+      push(m[1]);
+      if (out.length >= 24) break;
+    }
+    const watchRe =
+      /https:\/\/www\.youtube\.com\/watch\?[^"'\s>]*v=([a-zA-Z0-9_-]{11})/g;
+    while ((m = watchRe.exec(html)) !== null) {
+      push(m[1]);
+      if (out.length >= 24) break;
+    }
+    return out;
+  }
+
+  /** Ordered video ids from `feeds/videos.xml?channel_id=` (public Atom). */
+  private youtubeVideoIdsFromChannelAtomFeedXml(
+    xml: string,
+    maxIds: number,
+  ): string[] {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    const ytVid =
+      /<(?:[a-zA-Z]+:)?videoId>([a-zA-Z0-9_-]{11})<\/(?:[a-zA-Z]+:)?videoId>/g;
+    let m: RegExpExecArray | null;
+    while ((m = ytVid.exec(xml)) !== null) {
+      const id = m[1];
+      if (!seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+        if (ids.length >= maxIds) return ids;
+      }
+    }
+    const linkRe =
+      /href="https:\/\/www\.youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})[^"]*"/g;
+    while ((m = linkRe.exec(xml)) !== null) {
+      const id = m[1];
+      if (!seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+        if (ids.length >= maxIds) return ids;
+      }
+    }
+    return ids;
+  }
+
+  private async youtubeRecentVideoIdsFromChannelFeed(
+    channelId: string,
+    maxIds: number,
+  ): Promise<string[]> {
+    const cid = channelId.trim();
+    if (!cid.startsWith('UC') || cid.length < 3) {
+      return [];
+    }
+    const url = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(cid)}`;
+    const xml = await this.youtubeFetchPublicText(url, 8000);
+    if (!xml) {
+      return [];
+    }
+    return this.youtubeVideoIdsFromChannelAtomFeedXml(xml, maxIds);
+  }
+
+  /**
+   * Parse public /watch (or post-redirect /live) HTML: ytInitialPlayerResponse first, then fallbacks.
+   */
+  private parseYouTubeWatchPage(html: string): {
+    isLive: boolean;
     title: string | null;
     startedAt: Date | null;
-  }> {
-    const channelName = login.replace(/^#/, '').toLowerCase();
-    const auth = await this.getTwitchHelixAuth();
-    if (!auth) {
-      return { isLive: false, streamId: null, title: null, startedAt: null };
-    }
+    endedAt: Date | null;
+  } {
+    const fromPlayer = this.parseYtInitialPlayerResponse(html);
 
-    try {
-      const streamsRes = await axios.get('https://api.twitch.tv/helix/streams', {
-        params: { user_login: channelName },
-        headers: {
-          'Client-ID': auth.clientId,
-          Authorization: `Bearer ${auth.accessToken}`,
-        },
-        timeout: 5000,
-      });
-
-      const streamData = streamsRes.data?.data?.[0];
-      if (streamData) {
-        return {
-          isLive: true,
-          streamId: streamData.id,
-          title: streamData.title ?? null,
-          startedAt: new Date(streamData.started_at),
-        };
+    let title: string | null = fromPlayer?.title ?? null;
+    if (!title) {
+      const og = html.match(
+        /<meta\s+property="og:title"\s+content="([^"]*)"/i,
+      );
+      const titleTag = html.match(/<title>([^<]*)<\/title>/i);
+      const rawTitle = og?.[1] ?? titleTag?.[1];
+      if (rawTitle) {
+        let t = this.decodeHtmlEntities(rawTitle.trim());
+        if (t.endsWith(' - YouTube')) {
+          t = t.slice(0, -10).trim();
+        }
+        title = t || null;
       }
-      return { isLive: false, streamId: null, title: null, startedAt: null };
-    } catch (err) {
-      this.logger.error(`Twitch live check error: ${(err as Error).message}`);
-      return { isLive: false, streamId: null, title: null, startedAt: null };
     }
+
+    const regexLive =
+      /"isLiveContent"\s*:\s*true/.test(html) ||
+      /"isLiveNow"\s*:\s*true/.test(html) ||
+      /"liveBroadcastContent"\s*:\s*"live"/.test(html) ||
+      /"broadcastType"\s*:\s*"LIVE"/.test(html) ||
+      /\bLIVE_STREAM_MODE\b/.test(html);
+
+    const isLive =
+      fromPlayer?.isLive === true || regexLive;
+
+    const pickIso = (key: string): Date | null => {
+      const re = new RegExp(`"${key}"\\s*:\\s*"([^"]+)"`);
+      const match = html.match(re);
+      if (!match?.[1]) return null;
+      const ms = Date.parse(match[1]);
+      return Number.isNaN(ms) ? null : new Date(ms);
+    };
+
+    return {
+      isLive,
+      title,
+      startedAt:
+        fromPlayer?.startedAt ?? pickIso('actualStartTime'),
+      endedAt: fromPlayer?.endedAt ?? pickIso('actualEndTime'),
+    };
+  }
+
+  private formatYouTubeDataApiError(err: unknown): string {
+    if (axios.isAxiosError(err) && err.response?.data) {
+      const data = err.response.data as {
+        error?: {
+          message?: string;
+          errors?: Array<{ reason?: string; domain?: string; message?: string }>;
+        };
+      };
+      const status = err.response.status;
+      const first = data?.error?.errors?.[0];
+      const reason = first?.reason;
+      const apiMsg = data?.error?.message ?? first?.message;
+      if (reason || apiMsg) {
+        return `HTTP ${status}${reason ? ` [${reason}]` : ''}${apiMsg ? `: ${apiMsg}` : ''}`;
+      }
+      try {
+        return `HTTP ${status}: ${JSON.stringify(data)}`;
+      } catch {
+        return `HTTP ${status}`;
+      }
+    }
+    return err instanceof Error ? err.message : String(err);
   }
 
   /**
@@ -595,10 +832,6 @@ export class StreamValidationService {
     }
   }
 
-  /**
-   * Find current live broadcast on a channel. `search` + `eventType=live` often returns
-   * nothing while a stream is live; checking recent uploads via `videos.list` is more reliable.
-   */
   private async youtubeFindLiveVideoFromUploads(
     apiKey: string,
     channelId: string,
@@ -652,24 +885,20 @@ export class StreamValidationService {
       }
     } catch (err) {
       this.logger.warn(
-        `YouTube uploads/live probe error: ${(err as Error).message}`,
+        `YouTube Data API uploads/live probe: ${(err as Error).message}`,
       );
     }
     return null;
   }
 
-  /** Live broadcast for a YouTube channel (channel id UC…). */
-  async isYouTubeChannelLive(channelId: string): Promise<{
-    isLive: boolean;
-    videoId: string | null;
-    title: string | null;
-  }> {
-    const apiKey = this.configService.get('YOUTUBE_API_KEY') as string | undefined;
-    if (!apiKey) {
-      this.logger.warn('YouTube API key not configured');
-      return { isLive: false, videoId: null, title: null };
-    }
-
+  /**
+   * YouTube Data API path for live on a channel. Returns null if the API call fails (quota, network);
+   * otherwise returns a definitive result including not live.
+   */
+  private async isYouTubeChannelLiveDataApi(
+    channelId: string,
+    apiKey: string,
+  ): Promise<{ isLive: boolean; videoId: string | null; title: string | null } | null> {
     const cid = channelId.trim();
     if (!cid) {
       return { isLive: false, videoId: null, title: null };
@@ -773,36 +1002,341 @@ export class StreamValidationService {
 
       return { isLive: false, videoId: null, title: null };
     } catch (err) {
-      this.logger.error(
-        `YouTube live search error: ${this.formatYouTubeDataApiError(err)}`,
+      this.logger.warn(
+        `YouTube Data API live search: ${this.formatYouTubeDataApiError(err)}`,
+      );
+      return null;
+    }
+  }
+
+  private async fetchYouTubeMetadataDataApi(
+    url: string,
+    apiKey: string,
+  ): Promise<StreamMetadata | null> {
+    const videoMatch = url.match(
+      /(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/,
+    );
+    if (!videoMatch) return null;
+
+    const videoId = videoMatch[1];
+
+    try {
+      const res = await axios.get('https://www.googleapis.com/youtube/v3/videos', {
+        params: {
+          id: videoId,
+          part: 'snippet,liveStreamingDetails',
+          key: apiKey,
+        },
+        timeout: 5000,
+      });
+
+      const video = res.data?.items?.[0];
+      if (!video) return null;
+
+      const liveDetails = video.liveStreamingDetails;
+      const isLive = video.snippet?.liveBroadcastContent === 'live';
+
+      return {
+        isLive,
+        startedAt: liveDetails?.actualStartTime
+          ? new Date(liveDetails.actualStartTime)
+          : null,
+        endedAt: liveDetails?.actualEndTime
+          ? new Date(liveDetails.actualEndTime)
+          : null,
+        vodAvailable: !isLive && !!video.snippet?.title,
+        streamId: videoId,
+        title: video.snippet?.title || null,
+      };
+    } catch (err) {
+      this.logger.warn(
+        `YouTube Data API metadata: ${this.formatYouTubeDataApiError(err)}`,
+      );
+      return null;
+    }
+  }
+
+  private async fetchYouTubeMetadataKeyless(
+    url: string,
+  ): Promise<StreamMetadata | null> {
+    const videoMatch = url.match(
+      /(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/,
+    );
+    if (!videoMatch) return null;
+
+    const videoId = videoMatch[1];
+
+    try {
+      const html = await this.youtubeFetchPublicText(
+        `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+        9000,
+      );
+      if (!html) {
+        return null;
+      }
+      if (
+        html.includes('Video unavailable') ||
+        html.includes('This video is unavailable')
+      ) {
+        return null;
+      }
+
+      const parsed = this.parseYouTubeWatchPage(html);
+      if (!parsed.title && !parsed.isLive) {
+        return null;
+      }
+
+      return {
+        isLive: parsed.isLive,
+        startedAt: parsed.startedAt,
+        endedAt: parsed.endedAt,
+        vodAvailable: !parsed.isLive && !!parsed.title,
+        streamId: videoId,
+        title: parsed.title,
+      };
+    } catch (err) {
+      this.logger.warn(
+        `YouTube metadata (keyless) failed: ${(err as Error).message}`,
+      );
+      return null;
+    }
+  }
+
+  private async fetchYouTubeMetadata(
+    url: string,
+  ): Promise<StreamMetadata | null> {
+    const mode = this.youtubeStreamSource();
+    const apiKey = (
+      this.configService.get('YOUTUBE_API_KEY') as string | undefined
+    )?.trim();
+
+    if (mode === 'data_api' && !apiKey) {
+      this.logger.warn(
+        'YOUTUBE_STREAM_SOURCE=data_api requires YOUTUBE_API_KEY',
+      );
+      return null;
+    }
+
+    if ((mode === 'data_api' || mode === 'both') && apiKey) {
+      const fromApi = await this.fetchYouTubeMetadataDataApi(url, apiKey);
+      if (fromApi) return fromApi;
+      if (mode === 'data_api') return null;
+    }
+
+    if (mode === 'keyless' || mode === 'both') {
+      return this.fetchYouTubeMetadataKeyless(url);
+    }
+
+    return null;
+  }
+
+  /**
+   * Public watch URL for the stream as VOD (Twitch archive) or YouTube video.
+   * Twitch: only when a VOD exists (not while live — live stream id is not a video id).
+   * YouTube: same watch URL as the submitted broadcast (live or archive).
+   */
+  async resolveReplayWatchUrl(
+    platform: StreamPlatform,
+    streamUrl: string,
+    bypassCache = false,
+  ): Promise<string | null> {
+    if (bypassCache) {
+      this.metadataCache.delete(streamUrl);
+    }
+    try {
+      const m = await this.fetchStreamMetadata(platform, streamUrl);
+      if (!m?.streamId) return null;
+      if (platform === StreamPlatform.YOUTUBE) {
+        return `https://www.youtube.com/watch?v=${m.streamId}`;
+      }
+      if (platform === StreamPlatform.TWITCH && m.vodAvailable) {
+        return `https://www.twitch.tv/videos/${m.streamId}`;
+      }
+      return null;
+    } catch (err) {
+      this.logger.warn(
+        `resolveReplayWatchUrl failed (${platform}): ${(err as Error).message}`,
+      );
+      return null;
+    }
+  }
+
+  /** Live check by Twitch login (lowercase) for match-room kickoff gate. */
+  async isTwitchUserLive(login: string): Promise<{
+    isLive: boolean;
+    streamId: string | null;
+    title: string | null;
+    startedAt: Date | null;
+  }> {
+    const channelName = login.replace(/^#/, '').toLowerCase();
+    const auth = await this.getTwitchHelixAuth();
+    if (!auth) {
+      return { isLive: false, streamId: null, title: null, startedAt: null };
+    }
+
+    try {
+      const streamsRes = await axios.get('https://api.twitch.tv/helix/streams', {
+        params: { user_login: channelName },
+        headers: {
+          'Client-ID': auth.clientId,
+          Authorization: `Bearer ${auth.accessToken}`,
+        },
+        timeout: 5000,
+      });
+
+      const streamData = streamsRes.data?.data?.[0];
+      if (streamData) {
+        return {
+          isLive: true,
+          streamId: streamData.id,
+          title: streamData.title ?? null,
+          startedAt: new Date(streamData.started_at),
+        };
+      }
+      return { isLive: false, streamId: null, title: null, startedAt: null };
+    } catch (err) {
+      this.logger.error(`Twitch live check error: ${(err as Error).message}`);
+      return { isLive: false, streamId: null, title: null, startedAt: null };
+    }
+  }
+
+  /** Fetch /watch?v=… and return only when the page parses as live. */
+  private async youtubeKeylessProbeLiveByVideoId(
+    videoId: string,
+  ): Promise<{
+    isLive: boolean;
+    videoId: string;
+    title: string | null;
+  } | null> {
+    const html = await this.youtubeFetchPublicText(
+      `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+      9000,
+    );
+    if (!html) return null;
+    const parsed = this.parseYouTubeWatchPage(html);
+    if (!parsed.isLive) return null;
+    const player = this.parseYtInitialPlayerResponse(html);
+    return {
+      isLive: true,
+      videoId: player?.videoId ?? videoId,
+      title: parsed.title,
+    };
+  }
+
+  /**
+   * Keyless live: channel `/live` (redirects to the current broadcast for many channels), then
+   * candidate video ids from that HTML, then Atom feed. Uses ytInitialPlayerResponse when present.
+   */
+  private async isYouTubeChannelLiveKeyless(channelId: string): Promise<{
+    isLive: boolean;
+    videoId: string | null;
+    title: string | null;
+  }> {
+    const cid = channelId.trim();
+    if (!cid) {
+      return { isLive: false, videoId: null, title: null };
+    }
+
+    try {
+      const liveRes = await this.youtubeFetchPublicResponse(
+        `https://www.youtube.com/channel/${encodeURIComponent(cid)}/live`,
+        12000,
+      );
+      if (liveRes && typeof liveRes.data === 'string') {
+        const html = liveRes.data;
+        const idRedirect = this.youtubeVideoIdFromUrl(
+          this.youtubeResponseFinalUrl(liveRes),
+        );
+        const parsed = this.parseYouTubeWatchPage(html);
+        const player = this.parseYtInitialPlayerResponse(html);
+        const vidInline = player?.videoId ?? idRedirect;
+        if (parsed.isLive && vidInline) {
+          return {
+            isLive: true,
+            videoId: vidInline,
+            title: parsed.title,
+          };
+        }
+
+        const tryIds: string[] = [];
+        if (idRedirect) tryIds.push(idRedirect);
+        for (const id of this.youtubeCandidateVideoIdsFromLiveOrWatchHtml(html)) {
+          if (!tryIds.includes(id)) tryIds.push(id);
+          if (tryIds.length >= 14) break;
+        }
+        for (const videoId of tryIds) {
+          const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId);
+          if (hit) {
+            return {
+              isLive: true,
+              videoId: hit.videoId,
+              title: hit.title,
+            };
+          }
+        }
+      }
+
+      const ids = await this.youtubeRecentVideoIdsFromChannelFeed(cid, 20);
+      for (const videoId of ids) {
+        const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId);
+        if (hit) {
+          return {
+            isLive: true,
+            videoId: hit.videoId,
+            title: hit.title,
+          };
+        }
+      }
+      return { isLive: false, videoId: null, title: null };
+    } catch (err) {
+      this.logger.warn(
+        `YouTube live probe (keyless) failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       return { isLive: false, videoId: null, title: null };
     }
   }
 
-  /** Surfaces Google error body (quota, key restrictions, etc.); axios alone only logs "403". */
-  private formatYouTubeDataApiError(err: unknown): string {
-    if (axios.isAxiosError(err) && err.response?.data) {
-      const data = err.response.data as {
-        error?: {
-          message?: string;
-          errors?: Array<{ reason?: string; domain?: string; message?: string }>;
-        };
-      };
-      const status = err.response.status;
-      const first = data?.error?.errors?.[0];
-      const reason = first?.reason;
-      const apiMsg = data?.error?.message ?? first?.message;
-      if (reason || apiMsg) {
-        return `HTTP ${status}${reason ? ` [${reason}]` : ''}${apiMsg ? `: ${apiMsg}` : ''}`;
-      }
-      try {
-        return `HTTP ${status}: ${JSON.stringify(data)}`;
-      } catch {
-        return `HTTP ${status}`;
+  /**
+   * Live on a YouTube channel (UC…). Source from {@link YOUTUBE_STREAM_SOURCE}:
+   * keyless, data_api, or both (API first, then keyless if not live or API fails).
+   */
+  async isYouTubeChannelLive(channelId: string): Promise<{
+    isLive: boolean;
+    videoId: string | null;
+    title: string | null;
+  }> {
+    const cid = channelId.trim();
+    if (!cid) {
+      return { isLive: false, videoId: null, title: null };
+    }
+
+    const mode = this.youtubeStreamSource();
+    const apiKey = (
+      this.configService.get('YOUTUBE_API_KEY') as string | undefined
+    )?.trim();
+
+    if (mode === 'data_api' && !apiKey) {
+      this.logger.warn(
+        'YOUTUBE_STREAM_SOURCE=data_api requires YOUTUBE_API_KEY',
+      );
+      return { isLive: false, videoId: null, title: null };
+    }
+
+    if ((mode === 'data_api' || mode === 'both') && apiKey) {
+      const apiResult = await this.isYouTubeChannelLiveDataApi(cid, apiKey);
+      if (apiResult !== null) {
+        if (apiResult.isLive) {
+          return apiResult;
+        }
+        if (mode === 'data_api') {
+          return apiResult;
+        }
+      } else if (mode === 'data_api') {
+        return { isLive: false, videoId: null, title: null };
       }
     }
-    return err instanceof Error ? err.message : String(err);
+
+    return this.isYouTubeChannelLiveKeyless(cid);
   }
 
   async submitStream(
