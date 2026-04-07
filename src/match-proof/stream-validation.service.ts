@@ -171,6 +171,38 @@ export class StreamValidationService {
     });
   }
 
+  /**
+   * After a broadcast, resolve channel-style YouTube rows to a concrete `watch?v=` URL using feed + metadata.
+   */
+  async syncYouTubeStreamRecording(matchStreamId: string): Promise<void> {
+    const stream = await this.prisma.matchStream.findUnique({
+      where: { id: matchStreamId },
+    });
+    if (!stream || stream.platform !== StreamPlatform.YOUTUBE) {
+      return;
+    }
+
+    this.metadataCache.delete(stream.streamUrl);
+    const metadata = await this.fetchYouTubeMetadata(stream.streamUrl);
+    if (!metadata?.streamId) {
+      return;
+    }
+
+    const nextUrl = `https://www.youtube.com/watch?v=${metadata.streamId}`;
+    await this.prisma.matchStream.update({
+      where: { id: matchStreamId },
+      data: {
+        streamUrl: nextUrl,
+        streamId: metadata.streamId,
+        streamStartedAt: metadata.startedAt,
+        streamEndedAt: metadata.endedAt,
+        isLiveVerified: metadata.isLive,
+        vodAvailable: metadata.vodAvailable,
+        validatedAt: new Date(),
+      },
+    });
+  }
+
   async validateStream(matchStreamId: string): Promise<{
     isValid: boolean;
     error?: string;
@@ -1009,6 +1041,188 @@ export class StreamValidationService {
     }
   }
 
+  /** UC… from activation or `https://www.youtube.com/channel/UC…` stream rows. */
+  private parseYoutubeChannelIdFromUrl(url: string): string | null {
+    const t = url.trim();
+    if (/^UC[a-zA-Z0-9_-]{10,}$/.test(t)) {
+      return t;
+    }
+    try {
+      const u = new URL(t.includes('://') ? t : `https://${t}`);
+      if (!u.hostname.endsWith('youtube.com')) return null;
+      const m = u.pathname.match(/^\/channel\/(UC[a-zA-Z0-9_-]+)/i);
+      return m ? m[1] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchYouTubeWatchVideoMetadata(
+    videoId: string,
+  ): Promise<StreamMetadata | null> {
+    try {
+      const html = await this.youtubeFetchPublicText(
+        `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+        9000,
+      );
+      if (!html) {
+        return null;
+      }
+      if (
+        html.includes('Video unavailable') ||
+        html.includes('This video is unavailable')
+      ) {
+        return null;
+      }
+
+      const parsed = this.parseYouTubeWatchPage(html);
+      if (!parsed.title && !parsed.isLive) {
+        return null;
+      }
+
+      return {
+        isLive: parsed.isLive,
+        startedAt: parsed.startedAt,
+        endedAt: parsed.endedAt,
+        vodAvailable: !parsed.isLive && !!parsed.title,
+        streamId: videoId,
+        title: parsed.title,
+      };
+    } catch (err) {
+      this.logger.warn(
+        `YouTube watch metadata (keyless) failed: ${(err as Error).message}`,
+      );
+      return null;
+    }
+  }
+
+  private async fetchYouTubeMetadataForChannelIdKeyless(
+    channelId: string,
+  ): Promise<StreamMetadata | null> {
+    const ids = await this.youtubeRecentVideoIdsFromChannelFeed(
+      channelId.trim(),
+      15,
+    );
+    for (const vid of ids) {
+      const meta = await this.fetchYouTubeWatchVideoMetadata(vid);
+      if (!meta) continue;
+      if (!meta.isLive && meta.title) {
+        return {
+          ...meta,
+          vodAvailable: true,
+        };
+      }
+    }
+    for (const vid of ids) {
+      const meta = await this.fetchYouTubeWatchVideoMetadata(vid);
+      if (meta?.title) {
+        return {
+          ...meta,
+          vodAvailable: !meta.isLive && !!meta.title,
+        };
+      }
+    }
+    return null;
+  }
+
+  private async fetchYouTubeChannelLatestDataApi(
+    channelId: string,
+    apiKey: string,
+  ): Promise<StreamMetadata | null> {
+    try {
+      const search = await axios.get(
+        'https://www.googleapis.com/youtube/v3/search',
+        {
+          params: {
+            part: 'snippet',
+            channelId: channelId.trim(),
+            order: 'date',
+            type: 'video',
+            maxResults: 5,
+            key: apiKey,
+          },
+          timeout: 8000,
+        },
+      );
+      const videoIds = (search.data?.items ?? [])
+        .map((i: { id?: { videoId?: string } }) => i?.id?.videoId)
+        .filter((id: string | undefined): id is string => !!id);
+      if (videoIds.length === 0) return null;
+
+      const res = await axios.get('https://www.googleapis.com/youtube/v3/videos', {
+        params: {
+          id: videoIds.join(','),
+          part: 'snippet,liveStreamingDetails',
+          key: apiKey,
+        },
+        timeout: 8000,
+      });
+      for (const video of res.data?.items ?? []) {
+        const isLive = video?.snippet?.liveBroadcastContent === 'live';
+        if (!isLive && video?.snippet?.title) {
+          const liveDetails = video.liveStreamingDetails;
+          return {
+            isLive: false,
+            startedAt: liveDetails?.actualStartTime
+              ? new Date(liveDetails.actualStartTime)
+              : null,
+            endedAt: liveDetails?.actualEndTime
+              ? new Date(liveDetails.actualEndTime)
+              : null,
+            vodAvailable: true,
+            streamId: video.id,
+            title: video.snippet?.title || null,
+          };
+        }
+      }
+      const v = res.data?.items?.[0];
+      if (v?.id && v?.snippet?.title) {
+        const isLive = v.snippet?.liveBroadcastContent === 'live';
+        const liveDetails = v.liveStreamingDetails;
+        return {
+          isLive,
+          startedAt: liveDetails?.actualStartTime
+            ? new Date(liveDetails.actualStartTime)
+            : null,
+          endedAt: liveDetails?.actualEndTime
+            ? new Date(liveDetails.actualEndTime)
+            : null,
+          vodAvailable: !isLive,
+          streamId: v.id,
+          title: v.snippet?.title || null,
+        };
+      }
+    } catch (err) {
+      this.logger.warn(
+        `YouTube Data API channel latest: ${this.formatYouTubeDataApiError(err)}`,
+      );
+    }
+    return null;
+  }
+
+  private async fetchYouTubeMetadataForChannel(
+    channelId: string,
+  ): Promise<StreamMetadata | null> {
+    const mode = this.youtubeStreamSource();
+    const apiKey = (
+      this.configService.get('YOUTUBE_API_KEY') as string | undefined
+    )?.trim();
+
+    if ((mode === 'data_api' || mode === 'both') && apiKey) {
+      const fromApi = await this.fetchYouTubeChannelLatestDataApi(
+        channelId,
+        apiKey,
+      );
+      if (fromApi) return fromApi;
+      if (mode === 'data_api') return null;
+    }
+
+    if (mode === 'keyless' || mode === 'both') {
+      return this.fetchYouTubeMetadataForChannelIdKeyless(channelId);
+    }
+    return null;
+  }
+
   private async fetchYouTubeMetadataDataApi(
     url: string,
     apiKey: string,
@@ -1063,48 +1277,27 @@ export class StreamValidationService {
       /(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/,
     );
     if (!videoMatch) return null;
-
-    const videoId = videoMatch[1];
-
-    try {
-      const html = await this.youtubeFetchPublicText(
-        `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
-        9000,
-      );
-      if (!html) {
-        return null;
-      }
-      if (
-        html.includes('Video unavailable') ||
-        html.includes('This video is unavailable')
-      ) {
-        return null;
-      }
-
-      const parsed = this.parseYouTubeWatchPage(html);
-      if (!parsed.title && !parsed.isLive) {
-        return null;
-      }
-
-      return {
-        isLive: parsed.isLive,
-        startedAt: parsed.startedAt,
-        endedAt: parsed.endedAt,
-        vodAvailable: !parsed.isLive && !!parsed.title,
-        streamId: videoId,
-        title: parsed.title,
-      };
-    } catch (err) {
-      this.logger.warn(
-        `YouTube metadata (keyless) failed: ${(err as Error).message}`,
-      );
-      return null;
-    }
+    return this.fetchYouTubeWatchVideoMetadata(videoMatch[1]);
   }
 
   private async fetchYouTubeMetadata(
     url: string,
   ): Promise<StreamMetadata | null> {
+    const channelId = this.parseYoutubeChannelIdFromUrl(url);
+    if (channelId) {
+      const mode = this.youtubeStreamSource();
+      const apiKey = (
+        this.configService.get('YOUTUBE_API_KEY') as string | undefined
+      )?.trim();
+      if (mode === 'data_api' && !apiKey) {
+        this.logger.warn(
+          'YOUTUBE_STREAM_SOURCE=data_api requires YOUTUBE_API_KEY',
+        );
+        return null;
+      }
+      return this.fetchYouTubeMetadataForChannel(channelId);
+    }
+
     const mode = this.youtubeStreamSource();
     const apiKey = (
       this.configService.get('YOUTUBE_API_KEY') as string | undefined
@@ -1142,6 +1335,22 @@ export class StreamValidationService {
   ): Promise<string | null> {
     if (bypassCache) {
       this.metadataCache.delete(streamUrl);
+    }
+    const raw = streamUrl.trim();
+    const normalized = raw.startsWith('http') ? raw : `https://${raw}`;
+    if (
+      platform === StreamPlatform.TWITCH &&
+      /twitch\.tv\/videos\/\d+/.test(normalized)
+    ) {
+      return normalized;
+    }
+    if (platform === StreamPlatform.YOUTUBE) {
+      const vm = normalized.match(
+        /(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/,
+      );
+      if (vm) {
+        return `https://www.youtube.com/watch?v=${vm[1]}`;
+      }
     }
     try {
       const m = await this.fetchStreamMetadata(platform, streamUrl);

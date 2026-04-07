@@ -171,6 +171,75 @@ export class MatchRoomService {
     );
   }
 
+  /**
+   * YouTube activation stores channel id on the room but may not create {@link MatchStream} rows.
+   * Create a canonical channel URL row so replay resolution can map to `watch?v=` after the stream.
+   */
+  private async ensureImplicitYouTubeStreamsFromActivation(room: {
+    id: string;
+    player1StreamPlatform: StreamPlatform | null;
+    player1StreamSubject: string | null;
+    player2StreamPlatform: StreamPlatform | null;
+    player2StreamSubject: string | null;
+    match: { player1Id: string; player2Id: string };
+  }): Promise<void> {
+    const ensure = async (
+      platform: StreamPlatform | null,
+      subject: string | null,
+      playerId: string,
+    ) => {
+      if (platform !== StreamPlatform.YOUTUBE || !subject?.trim()) return;
+      const cid = subject.trim();
+      if (!/^UC[a-zA-Z0-9_-]{10,}$/.test(cid)) return;
+      const exists = await this.prisma.matchStream.findFirst({
+        where: {
+          matchRoomId: room.id,
+          playerId,
+          platform: StreamPlatform.YOUTUBE,
+        },
+      });
+      if (exists) return;
+      await this.prisma.matchStream.create({
+        data: {
+          matchRoomId: room.id,
+          playerId,
+          platform: StreamPlatform.YOUTUBE,
+          streamUrl: `https://www.youtube.com/channel/${cid}`,
+        },
+      });
+    };
+
+    await ensure(
+      room.player1StreamPlatform,
+      room.player1StreamSubject,
+      room.match.player1Id,
+    );
+    await ensure(
+      room.player2StreamPlatform,
+      room.player2StreamSubject,
+      room.match.player2Id,
+    );
+  }
+
+  /** Refresh Twitch/YouTube rows to VOD/watch URLs after a match (VODs may lag the end of broadcast). */
+  private async syncAllStreamRecordingsForReplay(matchRoomId: string): Promise<void> {
+    const streams = await this.prisma.matchStream.findMany({
+      where: { matchRoomId },
+      select: { id: true, platform: true, streamUrl: true },
+    });
+    for (const s of streams) {
+      if (s.platform === StreamPlatform.TWITCH) {
+        if (!/\/videos\/\d+/.test(s.streamUrl)) {
+          await this.streamValidation.syncTwitchStreamRecording(s.id);
+        }
+      } else if (s.platform === StreamPlatform.YOUTUBE) {
+        if (!/youtube\.com\/watch\?v=/.test(s.streamUrl) && !/youtu\.be\//.test(s.streamUrl)) {
+          await this.streamValidation.syncYouTubeStreamRecording(s.id);
+        }
+      }
+    }
+  }
+
   async refreshStreamReplays(roomCode: string, userId: string) {
     const room = await this.loadRoomForReplayEnrichment(roomCode);
     if (!room) throw new NotFoundException('Room not found');
@@ -181,6 +250,7 @@ export class MatchRoomService {
     }
 
     await this.ensureImplicitTwitchStreamsFromActivation(room);
+    await this.ensureImplicitYouTubeStreamsFromActivation(room);
 
     const twitchStreams = await this.prisma.matchStream.findMany({
       where: { matchRoomId: room.id, platform: StreamPlatform.TWITCH },
@@ -188,6 +258,15 @@ export class MatchRoomService {
 
     for (const s of twitchStreams) {
       await this.streamValidation.syncTwitchStreamRecording(s.id);
+      await this.streamValidation.validateStream(s.id);
+    }
+
+    const youtubeStreams = await this.prisma.matchStream.findMany({
+      where: { matchRoomId: room.id, platform: StreamPlatform.YOUTUBE },
+    });
+
+    for (const s of youtubeStreams) {
+      await this.streamValidation.syncYouTubeStreamRecording(s.id);
       await this.streamValidation.validateStream(s.id);
     }
 
@@ -625,6 +704,7 @@ export class MatchRoomService {
     });
     if (roomForStreams) {
       await this.ensureImplicitTwitchStreamsFromActivation(roomForStreams);
+      await this.ensureImplicitYouTubeStreamsFromActivation(roomForStreams);
     }
 
     return { endedAt: now, proofDeadline };
@@ -700,8 +780,18 @@ export class MatchRoomService {
     }
 
     const { player1Id, player2Id } = room.match;
-    const latestStreamFor = (playerId: string) =>
-      room.streams.find((s) => s.playerId === playerId);
+    const latestStreamFor = (playerId: string) => {
+      const rows = room.streams.filter(
+        (s) =>
+          s.playerId === playerId &&
+          (s.platform === StreamPlatform.TWITCH ||
+            s.platform === StreamPlatform.YOUTUBE),
+      );
+      if (rows.length === 0) return undefined;
+      return rows.reduce((a, b) =>
+        a.createdAt.getTime() >= b.createdAt.getTime() ? a : b,
+      );
+    };
 
     if (
       room.player1StreamPlatform === StreamPlatform.TWITCH ||
@@ -735,9 +825,17 @@ export class MatchRoomService {
   }
 
   async getRoomByCode(roomCode: string) {
-    const room = await this.loadRoomForReplayEnrichment(roomCode);
+    let room = await this.loadRoomForReplayEnrichment(roomCode);
     if (!room) throw new NotFoundException('Room not found');
-    return this.enrichRoomWithReplayUrls(room, { bypassCache: false });
+    if (room.matchEndedAt) {
+      await this.syncAllStreamRecordingsForReplay(room.id);
+      const reloaded = await this.loadRoomForReplayEnrichment(roomCode);
+      if (!reloaded) throw new NotFoundException('Room not found');
+      room = reloaded;
+    }
+    return this.enrichRoomWithReplayUrls(room, {
+      bypassCache: !!room.matchEndedAt,
+    });
   }
 
   private findRoomByMatch(matchId: string) {
