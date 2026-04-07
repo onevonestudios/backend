@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { ProfileDisplayNameService } from '../../database/profile-display-name.service';
 import { JwtService } from '@nestjs/jwt';
 import axios from 'axios';
 
@@ -34,6 +35,7 @@ export class SteamOAuthService {
         private configService: ConfigService,
         private prisma: PrismaService,
         private jwtService: JwtService,
+        private profileDisplayName: ProfileDisplayNameService,
     ) { }
 
     /**
@@ -199,6 +201,8 @@ export class SteamOAuthService {
             });
             user = oauthAccount.user;
         } else {
+            const steamLabel = steamUser.realname || steamUser.personaname;
+            const uniqueProfileName = await this.profileDisplayName.allocateUnique(steamLabel);
             user = await this.prisma.user.create({
                 data: {
                     emailVerified: false,
@@ -207,14 +211,14 @@ export class SteamOAuthService {
                             provider: 'STEAM',
                             providerId: steamId,
                             username: steamUser.personaname,
-                            displayName: steamUser.realname || steamUser.personaname,
+                            displayName: steamLabel,
                             avatarUrl: steamUser.avatarfull,
                             accessToken: steamId,
                         },
                     },
                     profile: {
                         create: {
-                            displayName: steamUser.realname || steamUser.personaname,
+                            displayName: uniqueProfileName,
                             avatarUrl: steamUser.avatarfull,
                         },
                     },

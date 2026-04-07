@@ -19,6 +19,7 @@ import {
 } from '../common/events';
 import { MatchGateway } from '../gateway/match.gateway';
 import { CronSchedule } from '../common/constants/cron-schedule';
+import { MatchRoomService } from '../match-room/match-room.service';
 
 @Injectable()
 export class MatchReviewService {
@@ -28,6 +29,7 @@ export class MatchReviewService {
     private readonly prisma: PrismaService,
     private readonly eventEmitter: EventEmitter2,
     private readonly matchGateway: MatchGateway,
+    private readonly matchRoomService: MatchRoomService,
   ) {}
 
   async getReviewQueue(params: {
@@ -358,7 +360,37 @@ export class MatchReviewService {
     });
 
     if (!review) throw new NotFoundException('Review not found');
-    return review;
+
+    const replayLinks = await this.matchRoomService.getReplayLinksForAdminMatchReview(
+      matchRoomId,
+      { bypassCache: false, syncTwitchVods: false },
+    );
+
+    return {
+      ...review,
+      matchRoom: {
+        ...review.matchRoom,
+        player1ReplayUrl: replayLinks?.player1ReplayUrl ?? null,
+        player2ReplayUrl: replayLinks?.player2ReplayUrl ?? null,
+        broadcastReplayUrl: replayLinks?.broadcastReplayUrl ?? null,
+      },
+    };
+  }
+
+  async refreshReplayLinksForAdmin(matchRoomId: string) {
+    const review = await this.prisma.matchReview.findUnique({
+      where: { matchRoomId },
+      select: { id: true },
+    });
+    if (!review) throw new NotFoundException('Review not found');
+
+    const replayLinks = await this.matchRoomService.getReplayLinksForAdminMatchReview(
+      matchRoomId,
+      { bypassCache: true, syncTwitchVods: true },
+    );
+    if (!replayLinks) throw new NotFoundException('Match room not found');
+
+    return replayLinks;
   }
 
   @Cron(CronSchedule.EVERY_15_MINUTES)

@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Patch,
+  Post,
   Param,
   Body,
   Query,
@@ -53,6 +54,15 @@ export class MatchReviewController {
   async getReviewDetail(@Param('matchRoomId') matchRoomId: string) {
     const detail = await this.matchReviewService.getReviewDetail(matchRoomId);
     return response(detail, 'Review detail');
+  }
+
+  @Post(':matchRoomId/refresh-replay-links')
+  @ApiOperation({
+    summary: 'Re-sync Twitch VOD metadata and refresh resolved replay URLs (admin)',
+  })
+  async refreshReplayLinks(@Param('matchRoomId') matchRoomId: string) {
+    const links = await this.matchReviewService.refreshReplayLinksForAdmin(matchRoomId);
+    return response(links, 'Replay links refreshed');
   }
 
   @Patch(':matchRoomId/decide')

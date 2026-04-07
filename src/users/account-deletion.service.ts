@@ -83,7 +83,7 @@ export class AccountDeletionService {
         await tx.profile.update({
           where: { id: user.profile.id },
           data: {
-            displayName: 'Deleted User',
+            displayName: `del_${userId.replace(/-/g, '').slice(0, 44)}`,
             avatarUrl: null,
             bio: null,
           },

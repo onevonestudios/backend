@@ -353,7 +353,7 @@ model OAuthAccount {
 model Profile {
   id                    String       @id @default(cuid())
   userId                String       @unique
-  displayName           String
+  displayName           String       @unique
   avatarUrl             String?
   bio                   String?
   preferredGameVersion  String?   // GameVersion.code; null = all

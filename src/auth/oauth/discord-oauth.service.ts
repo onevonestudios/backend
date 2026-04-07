@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { ProfileDisplayNameService } from '../../database/profile-display-name.service';
 import { JwtService } from '@nestjs/jwt';
 import axios from 'axios';
 
@@ -32,6 +33,7 @@ export class DiscordOAuthService {
     private configService: ConfigService,
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private profileDisplayName: ProfileDisplayNameService,
   ) { }
 
   getAuthorizationUrl(state: string): string {
@@ -203,6 +205,7 @@ export class DiscordOAuthService {
           });
           user = existingUser;
         } else {
+          const uniqueProfileName = await this.profileDisplayName.allocateUnique(displayName);
           // Create new user and OAuth account
           user = await this.prisma.user.create({
             data: {
@@ -225,7 +228,7 @@ export class DiscordOAuthService {
               },
               profile: {
                 create: {
-                  displayName,
+                  displayName: uniqueProfileName,
                   avatarUrl,
                 },
               },

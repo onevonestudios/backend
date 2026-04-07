@@ -35,6 +35,7 @@ import { MatchProofModule } from './match-proof/match-proof.module';
 import { MatchReviewModule } from './match-review/match-review.module';
 import { RiskScoringModule } from './risk-scoring/risk-scoring.module';
 import { ReputationModule } from './reputation/reputation.module';
+import { AdminModule } from './admin/admin.module';
 import { AppController } from './app.controller';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
@@ -72,6 +73,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     MatchReviewModule,
     RiskScoringModule,
     ReputationModule,
+    AdminModule,
     FileUploadModule,
     EmailModule,
   ],

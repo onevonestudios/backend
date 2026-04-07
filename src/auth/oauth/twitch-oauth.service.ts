@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { ProfileDisplayNameService } from '../../database/profile-display-name.service';
 import { JwtService } from '@nestjs/jwt';
 import axios from 'axios';
 
@@ -32,6 +33,7 @@ export class TwitchOAuthService {
     private configService: ConfigService,
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private profileDisplayName: ProfileDisplayNameService,
   ) {}
 
   getAuthorizationUrl(state: string): string {
@@ -196,6 +198,9 @@ export class TwitchOAuthService {
         });
         user = existingUser;
       } else {
+        const uniqueProfileName = await this.profileDisplayName.allocateUnique(
+          twitchUser.display_name,
+        );
         user = await this.prisma.user.create({
           data: {
             email: twitchUser.email,
@@ -217,7 +222,7 @@ export class TwitchOAuthService {
             },
             profile: {
               create: {
-                displayName: twitchUser.display_name,
+                displayName: uniqueProfileName,
                 avatarUrl: twitchUser.profile_image_url,
               },
             },

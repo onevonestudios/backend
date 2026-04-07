@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { ProfileDisplayNameService } from '../../database/profile-display-name.service';
 import { JwtService } from '@nestjs/jwt';
 import axios from 'axios';
 
@@ -94,6 +95,7 @@ export class YoutubeOAuthService {
     private configService: ConfigService,
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private profileDisplayName: ProfileDisplayNameService,
   ) {}
 
   getAuthorizationUrl(state: string): string {
@@ -297,6 +299,7 @@ export class YoutubeOAuthService {
         });
         user = existingUser;
       } else {
+        const uniqueProfileName = await this.profileDisplayName.allocateUnique(channelTitle);
         user = await this.prisma.user.create({
           data: {
             email: googleUser.email,
@@ -318,7 +321,7 @@ export class YoutubeOAuthService {
             },
             profile: {
               create: {
-                displayName: channelTitle,
+                displayName: uniqueProfileName,
                 avatarUrl: googleUser.picture,
               },
             },

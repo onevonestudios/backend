@@ -8,6 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../database/prisma.service';
+import { ProfileDisplayNameService } from '../database/profile-display-name.service';
 import { ConfigService } from '../config/config.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -32,6 +33,7 @@ export class AuthService {
     private jwtService: JwtService,
     private configService: ConfigService,
     private eventEmitter: EventEmitter2,
+    private profileDisplayName: ProfileDisplayNameService,
   ) {}
 
   /**
@@ -62,6 +64,11 @@ export class AuthService {
         });
       }
       throw new ConflictException('User with this email already exists');
+    }
+
+    const displayNameTaken = await this.profileDisplayName.isTaken(displayName);
+    if (displayNameTaken) {
+      throw new ConflictException('This display name is already taken');
     }
 
     // Hash password

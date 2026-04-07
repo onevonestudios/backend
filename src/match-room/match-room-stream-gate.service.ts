@@ -20,7 +20,10 @@ export type RoomStreamPhase =
 
 export interface StreamGateSnapshot {
   verificationCode: string;
+  /** Both players chose a platform (informational). */
   bothActivated: boolean;
+  /** At least one player activated Twitch/YouTube — required to start. */
+  atLeastOneActivated: boolean;
   atLeastOneLive: boolean;
   streamStable: boolean;
   liveCount: number;
@@ -215,17 +218,19 @@ export class MatchRoomStreamGateService {
       });
     }
 
-    if (!snapshot.bothActivated) {
+    if (!snapshot.atLeastOneActivated) {
       throw new BadRequestException({
         code: 'STREAM_ACTIVATION_INCOMPLETE',
-        message: 'Both players must activate Twitch or YouTube for this match.',
+        message:
+          'At least one player must activate Twitch or YouTube (linked account) for this match.',
       });
     }
 
     if (!snapshot.atLeastOneLive) {
       throw new BadRequestException({
         code: 'STREAM_NOT_LIVE',
-        message: 'At least one player must be live on their activated channel.',
+        message:
+          'An activated player must be live on Twitch or YouTube before kick off.',
       });
     }
 
@@ -248,6 +253,7 @@ export class MatchRoomStreamGateService {
       !!room.player2StreamSubject &&
       !!room.player2StreamActivatedAt;
     const bothActivated = p1Act && p2Act;
+    const atLeastOneActivated = p1Act || p2Act;
 
     let p1Live = false;
     let p2Live = false;
@@ -347,14 +353,14 @@ export class MatchRoomStreamGateService {
     });
 
     const { trustLevel, confidence } = this.computeTrust(
-      bothActivated,
+      atLeastOneActivated,
       liveCount,
       streamStable,
     );
 
     const roomStreamPhase = this.resolvePhase(
       room,
-      bothActivated,
+      atLeastOneActivated,
       atLeastOneLive,
       streamStable,
     );
@@ -400,6 +406,7 @@ export class MatchRoomStreamGateService {
     return {
       verificationCode: room.verificationCode,
       bothActivated,
+      atLeastOneActivated,
       atLeastOneLive,
       streamStable,
       liveCount,
@@ -432,11 +439,11 @@ export class MatchRoomStreamGateService {
   }
 
   private computeTrust(
-    bothActivated: boolean,
+    atLeastOneActivated: boolean,
     liveCount: number,
     streamStable: boolean,
   ): { trustLevel: TrustLevel; confidence: number } {
-    if (!bothActivated) {
+    if (!atLeastOneActivated) {
       return { trustLevel: 'NONE', confidence: 0 };
     }
     if (liveCount === 0) {
@@ -453,7 +460,7 @@ export class MatchRoomStreamGateService {
 
   private resolvePhase(
     room: RoomWithMatch,
-    bothActivated: boolean,
+    atLeastOneActivated: boolean,
     atLeastOneLive: boolean,
     streamStable: boolean,
   ): RoomStreamPhase {
@@ -466,7 +473,7 @@ export class MatchRoomStreamGateService {
     if (room.matchStartedAt) {
       return 'IN_PROGRESS';
     }
-    if (!bothActivated) {
+    if (!atLeastOneActivated) {
       return 'WAITING_FOR_ACTIVATION';
     }
     if (!atLeastOneLive) {

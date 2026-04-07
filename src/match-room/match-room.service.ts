@@ -33,7 +33,7 @@ import {
 const ROOM_EXPIRY_MINUTES = 30;
 const PROOF_DEADLINE_MINUTES = 10;
 const ROOM_GRACE_MINUTES = 15;
-const STREAM_SETUP_MINUTES = 10;
+const STREAM_SETUP_MINUTES = 20;
 
 const MATCH_ROOM_STREAMS_SELECT = {
   id: true,
@@ -194,6 +194,60 @@ export class MatchRoomService {
     const reloaded = await this.loadRoomForReplayEnrichment(roomCode);
     if (!reloaded) throw new NotFoundException('Room not found');
     return this.enrichRoomWithReplayUrls(reloaded, { bypassCache: true });
+  }
+
+  /**
+   * Resolve replay watch URLs for admin match review (no participant check).
+   * Ensures implicit Twitch channel rows from stream activation, optionally syncs Twitch VOD metadata.
+   */
+  async getReplayLinksForAdminMatchReview(
+    matchRoomId: string,
+    options: { bypassCache: boolean; syncTwitchVods: boolean },
+  ): Promise<{
+    player1ReplayUrl: string | null;
+    player2ReplayUrl: string | null;
+    broadcastReplayUrl: string | null;
+  } | null> {
+    const row = await this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
+      select: { roomCode: true, id: true },
+    });
+    if (!row) return null;
+
+    let room = await this.loadRoomForReplayEnrichment(row.roomCode);
+    if (!room) return null;
+
+    await this.ensureImplicitTwitchStreamsFromActivation(room);
+
+    let current = await this.loadRoomForReplayEnrichment(row.roomCode);
+    if (!current) return null;
+
+    if (options.syncTwitchVods) {
+      const twitchStreams = await this.prisma.matchStream.findMany({
+        where: { matchRoomId: current.id, platform: StreamPlatform.TWITCH },
+      });
+      for (const s of twitchStreams) {
+        await this.streamValidation.syncTwitchStreamRecording(s.id);
+        await this.streamValidation.validateStream(s.id);
+      }
+      const reloaded = await this.loadRoomForReplayEnrichment(row.roomCode);
+      if (!reloaded) return null;
+      current = reloaded;
+    }
+
+    const enriched = await this.enrichRoomWithReplayUrls(current, {
+      bypassCache: options.bypassCache,
+    });
+
+    const broadcastReplayUrl = enriched.streamFeaturedYoutubeVideoId
+      ? `https://www.youtube.com/watch?v=${enriched.streamFeaturedYoutubeVideoId}`
+      : null;
+
+    return {
+      player1ReplayUrl: enriched.player1ReplayUrl,
+      player2ReplayUrl: enriched.player2ReplayUrl,
+      broadcastReplayUrl,
+    };
   }
 
   private generateRoomCode(): string {

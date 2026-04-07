@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { ProfileDisplayNameService } from '../../database/profile-display-name.service';
 import { JwtService } from '@nestjs/jwt';
 import axios from 'axios';
 
@@ -34,6 +35,7 @@ export class EAOAuthService {
   constructor(
     private configService: ConfigService,
     private prisma: PrismaService,
+    private profileDisplayName: ProfileDisplayNameService,
     private jwtService: JwtService,
   ) {}
 
@@ -171,6 +173,7 @@ export class EAOAuthService {
       });
       user = oauthAccount.user;
     } else {
+      const uniqueProfileName = await this.profileDisplayName.allocateUnique(displayName);
       user = await this.prisma.user.create({
         data: {
           email,
@@ -190,7 +193,7 @@ export class EAOAuthService {
           },
           profile: {
             create: {
-              displayName,
+              displayName: uniqueProfileName,
             },
           },
         },

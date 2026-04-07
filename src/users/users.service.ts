@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { ProfileDisplayNameService } from '../database/profile-display-name.service';
 import { AuditService } from '../audit/audit.service';
 import { EmailService } from '../common/email/email.service';
 import { TwitchOAuthService } from '../auth/oauth/twitch-oauth.service';
@@ -52,6 +53,7 @@ export class UsersService {
     private rankingService: RankingService,
     private fileUploadService: FileUploadService,
     private configService: ConfigService,
+    private profileDisplayName: ProfileDisplayNameService,
   ) {}
 
   /** Ladder locks apply to DRAFT/ACTIVE seasons; admin tier changes reset them. */
@@ -200,10 +202,12 @@ export class UsersService {
         data: { avatarUrl: url },
       });
     } else {
+      const desired = user.email?.split('@')[0] || 'User';
+      const displayName = await this.profileDisplayName.allocateUnique(desired);
       await this.prisma.profile.create({
         data: {
           userId,
-          displayName: user.email?.split('@')[0] || 'User',
+          displayName,
           avatarUrl: url,
         },
       });
@@ -294,7 +298,17 @@ export class UsersService {
     }
     if (updateProfileDto.gender !== undefined) userFields.gender = updateProfileDto.gender;
 
-    if (updateProfileDto.displayName !== undefined) profileFields.displayName = updateProfileDto.displayName;
+    if (updateProfileDto.displayName !== undefined) {
+      const nextName = updateProfileDto.displayName.trim().slice(0, 50);
+      if (nextName.length < 2) {
+        throw new BadRequestException('Display name must be at least 2 characters');
+      }
+      const taken = await this.profileDisplayName.isTaken(nextName, userId);
+      if (taken) {
+        throw new ConflictException('This display name is already taken');
+      }
+      profileFields.displayName = nextName;
+    }
     if (updateProfileDto.bio !== undefined) profileFields.bio = updateProfileDto.bio;
     if (updateProfileDto.platformAvatarId !== undefined) {
       const presetUrl = this.resolvePlatformAvatarId(updateProfileDto.platformAvatarId);
@@ -346,7 +360,8 @@ export class UsersService {
       } else {
         // Profile doesn't exist, create it with required displayName
         if (!profileFields.displayName) {
-          profileFields.displayName = user.email?.split('@')[0] || 'User';
+          const desired = user.email?.split('@')[0] || 'User';
+          profileFields.displayName = await this.profileDisplayName.allocateUnique(desired);
         }
         updatedProfile = await this.prisma.profile.create({
           data: {
@@ -519,6 +534,13 @@ export class UsersService {
             verified: true,
           },
         },
+        oauthAccounts: {
+          select: {
+            provider: true,
+            username: true,
+            displayName: true,
+          },
+        },
       },
     });
 
@@ -542,6 +564,12 @@ export class UsersService {
         }),
       ]);
 
+    const linkedOAuthProviders = user.oauthAccounts.map((a) => ({
+      provider: a.provider,
+      username: a.username,
+      displayName: a.displayName,
+    }));
+
     return {
       id: user.id,
       profile: user.profile,
@@ -549,6 +577,7 @@ export class UsersService {
       rankPoints: user.rankPointsTotal,
       rankPointsCompetitive: user.rankPointsCompetitive,
       gamingPlatformLinks: user.gamingPlatformLinks,
+      linkedOAuthProviders,
       followersCount,
       followingPlayersCount,
       followingLeaguesCount,
@@ -756,6 +785,10 @@ export class UsersService {
     const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
     const tokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
 
+    const adminDisplayName = await this.profileDisplayName.allocateUnique(
+      `${dto.firstName} ${dto.lastName}`.trim() || 'Admin',
+    );
+
     // Create user
     const user = await this.prisma.user.create({
       data: {
@@ -769,7 +802,7 @@ export class UsersService {
         passwordResetExpires: tokenExpires,
         profile: {
           create: {
-            displayName: `${dto.firstName} ${dto.lastName}`,
+            displayName: adminDisplayName,
           },
         },
       },
