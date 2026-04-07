@@ -35,6 +35,27 @@ const PROOF_DEADLINE_MINUTES = 10;
 const ROOM_GRACE_MINUTES = 15;
 const STREAM_SETUP_MINUTES = 10;
 
+const MATCH_ROOM_STREAMS_SELECT = {
+  id: true,
+  playerId: true,
+  streamUrl: true,
+  platform: true,
+  streamId: true,
+  vodAvailable: true,
+  validationStatus: true,
+  validationError: true,
+  createdAt: true,
+} as const;
+
+type MatchRoomStreamRow = {
+  playerId: string;
+  streamUrl: string;
+  platform: StreamPlatform;
+  streamId: string | null;
+  vodAvailable: boolean;
+  createdAt: Date;
+};
+
 @Injectable()
 export class MatchRoomService {
   private readonly logger = new Logger(MatchRoomService.name);
@@ -46,6 +67,134 @@ export class MatchRoomService {
     private readonly streamValidation: StreamValidationService,
     private readonly streamGate: MatchRoomStreamGateService,
   ) {}
+
+  private replayUrlFromStream(stream: MatchRoomStreamRow): string | null {
+    if (stream.platform === StreamPlatform.TWITCH) {
+      if (/\/videos\/\d+/.test(stream.streamUrl)) {
+        const u = stream.streamUrl.trim();
+        return u.startsWith('http') ? u : `https://${u}`;
+      }
+      if (
+        stream.vodAvailable &&
+        stream.streamId &&
+        /^\d+$/.test(stream.streamId)
+      ) {
+        return `https://www.twitch.tv/videos/${stream.streamId}`;
+      }
+      return null;
+    }
+    if (stream.platform === StreamPlatform.YOUTUBE) {
+      const u = stream.streamUrl.trim();
+      if (u.includes('youtube.com') || u.includes('youtu.be')) {
+        return u.startsWith('http') ? u : `https://${u}`;
+      }
+      return null;
+    }
+    return null;
+  }
+
+  private attachReplayUrlsToRoom<
+    T extends {
+      streams: MatchRoomStreamRow[];
+      match: { player1Id: string; player2Id: string };
+    },
+  >(
+    room: T,
+  ): T & { player1ReplayUrl: string | null; player2ReplayUrl: string | null } {
+    const latestFor = (playerId: string) =>
+      room.streams
+        .filter(
+          (s) =>
+            s.playerId === playerId &&
+            (s.platform === StreamPlatform.TWITCH ||
+              s.platform === StreamPlatform.YOUTUBE),
+        )
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+
+    const p1s = latestFor(room.match.player1Id);
+    const p2s = latestFor(room.match.player2Id);
+
+    return {
+      ...room,
+      player1ReplayUrl: p1s ? this.replayUrlFromStream(p1s) : null,
+      player2ReplayUrl: p2s ? this.replayUrlFromStream(p2s) : null,
+    };
+  }
+
+  /**
+   * Stream activation stores Twitch login on the room but does not create {@link MatchStream} rows.
+   * Those rows are required to resolve VOD URLs; create a channel URL row on demand.
+   */
+  private async ensureImplicitTwitchStreamsFromActivation(room: {
+    id: string;
+    player1StreamPlatform: StreamPlatform | null;
+    player1StreamSubject: string | null;
+    player2StreamPlatform: StreamPlatform | null;
+    player2StreamSubject: string | null;
+    match: { player1Id: string; player2Id: string };
+  }): Promise<void> {
+    const ensure = async (
+      platform: StreamPlatform | null,
+      subject: string | null,
+      playerId: string,
+    ) => {
+      if (platform !== StreamPlatform.TWITCH || !subject?.trim()) return;
+      const login = subject.replace(/^#/, '').toLowerCase();
+      if (!/^[a-zA-Z0-9_]{3,25}$/.test(login)) return;
+      const exists = await this.prisma.matchStream.findFirst({
+        where: {
+          matchRoomId: room.id,
+          playerId,
+          platform: StreamPlatform.TWITCH,
+        },
+      });
+      if (exists) return;
+      await this.prisma.matchStream.create({
+        data: {
+          matchRoomId: room.id,
+          playerId,
+          platform: StreamPlatform.TWITCH,
+          streamUrl: `https://www.twitch.tv/${login}`,
+        },
+      });
+    };
+
+    await ensure(
+      room.player1StreamPlatform,
+      room.player1StreamSubject,
+      room.match.player1Id,
+    );
+    await ensure(
+      room.player2StreamPlatform,
+      room.player2StreamSubject,
+      room.match.player2Id,
+    );
+  }
+
+  async refreshStreamReplays(roomCode: string, userId: string) {
+    const room = await this.loadRoomForReplayEnrichment(roomCode);
+    if (!room) throw new NotFoundException('Room not found');
+
+    const { player1Id, player2Id } = room.match;
+    if (player1Id !== userId && player2Id !== userId) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+
+    await this.ensureImplicitTwitchStreamsFromActivation(room);
+
+    const twitchStreams = await this.prisma.matchStream.findMany({
+      where: { matchRoomId: room.id, platform: StreamPlatform.TWITCH },
+    });
+
+    for (const s of twitchStreams) {
+      await this.streamValidation.syncTwitchStreamRecording(s.id);
+      await this.streamValidation.validateStream(s.id);
+    }
+
+    const reloaded = await this.loadRoomForReplayEnrichment(roomCode);
+    if (!reloaded) throw new NotFoundException('Room not found');
+    return this.enrichRoomWithReplayUrls(reloaded, { bypassCache: true });
+  }
 
   private generateRoomCode(): string {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -463,6 +612,21 @@ export class MatchRoomService {
       new MatchRoomEndedEvent(match.id, roomCode, room.id),
     );
 
+    const roomForStreams = await this.prisma.matchRoom.findUnique({
+      where: { id: room.id },
+      select: {
+        id: true,
+        player1StreamPlatform: true,
+        player1StreamSubject: true,
+        player2StreamPlatform: true,
+        player2StreamSubject: true,
+        match: { select: { player1Id: true, player2Id: true } },
+      },
+    });
+    if (roomForStreams) {
+      await this.ensureImplicitTwitchStreamsFromActivation(roomForStreams);
+    }
+
     return { endedAt: now, proofDeadline };
   }
 
@@ -514,15 +678,7 @@ export class MatchRoomService {
         },
         proofs: { select: { id: true, playerId: true, proofType: true, submittedAt: true, validationStatus: true } },
         streams: {
-          select: {
-            id: true,
-            playerId: true,
-            streamUrl: true,
-            platform: true,
-            validationStatus: true,
-            validationError: true,
-            createdAt: true,
-          },
+          select: { ...MATCH_ROOM_STREAMS_SELECT },
           orderBy: { createdAt: 'desc' },
         },
         review: { select: { decision: true, additionalProofDeadline: true, notes: true } },
@@ -584,16 +740,6 @@ export class MatchRoomService {
     return this.enrichRoomWithReplayUrls(room, { bypassCache: false });
   }
 
-  async refreshStreamReplays(roomCode: string, userId: string) {
-    const room = await this.loadRoomForReplayEnrichment(roomCode);
-    if (!room) throw new NotFoundException('Room not found');
-    const { player1Id, player2Id } = room.match;
-    if (player1Id !== userId && player2Id !== userId) {
-      throw new ForbiddenException('You are not a participant in this match');
-    }
-    return this.enrichRoomWithReplayUrls(room, { bypassCache: true });
-  }
-
   private findRoomByMatch(matchId: string) {
     return this.prisma.matchRoom.findUnique({
       where: { matchId },
@@ -619,6 +765,10 @@ export class MatchRoomService {
           },
         },
         proofs: true,
+        streams: {
+          select: { ...MATCH_ROOM_STREAMS_SELECT },
+          orderBy: { createdAt: 'desc' },
+        },
         review: { select: { decision: true, additionalProofDeadline: true, notes: true } },
       },
     });
@@ -650,7 +800,8 @@ export class MatchRoomService {
       }
     }
 
-    return room;
+    if (!room) return null;
+    return this.attachReplayUrlsToRoom(room);
   }
 
   async getRoomForfeitDetail(matchId: string) {
@@ -705,8 +856,8 @@ export class MatchRoomService {
     return this.streamGate.activateStream(roomCode, userId, platform);
   }
 
-  async getStreamGateSnapshot(roomCode: string) {
-    return this.streamGate.probeByRoomCode(roomCode);
+  async getStreamGateSnapshot(roomCode: string, viewerUserId?: string | null) {
+    return this.streamGate.probeByRoomCode(roomCode, viewerUserId);
   }
 
   /**

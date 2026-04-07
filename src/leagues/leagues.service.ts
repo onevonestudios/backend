@@ -47,6 +47,7 @@ import { AuditAction } from '@prisma/client';
 import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
 import { resolveLeagueTierType } from '../promotional-cards/promotional-cards.utils';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
+import { MatchRoomStreamGateService } from '../match-room/match-room-stream-gate.service';
 
 /** When DB `tiers` is empty, infer skill tier from league tier type (common for season-tier leagues). */
 const TIER_TYPE_TO_SKILL_TIER: Partial<Record<TierType, SkillTier>> = {
@@ -107,6 +108,7 @@ export class LeaguesService {
     private paymentService: PaymentService,
     private audit: AuditService,
     private notificationsService: NotificationsService,
+    private matchRoomStreamGate: MatchRoomStreamGateService,
     @Inject(forwardRef(() => PromotionalCardsService))
     private promotionalCardsService: PromotionalCardsService,
     private streamValidation: StreamValidationService,
@@ -849,6 +851,183 @@ export class LeaguesService {
     return payload;
   }
 
+  /**
+   * Probes Twitch/YouTube live state for matches in ROOM_ACTIVE / IN_PROGRESS so the public scores hub
+   * can show the watch icon (same rules as {@link PublicStreamsService.listLiveMatchStreams}).
+   */
+  private async probeLiveStreamsForScoresDay<
+    M extends {
+      id: string;
+      status: MatchStatus;
+      matchRoom: { roomCode: string } | null;
+    },
+  >(
+    matches: M[],
+    isLiveStatus: (s: MatchStatus) => boolean,
+  ): Promise<
+    Map<
+      string,
+      {
+        type: 'twitch' | 'youtube';
+        twitchChannel: string | null;
+        youtubeVideoId: string | null;
+        youtubeChannelId: string | null;
+      }
+    >
+  > {
+    const out = new Map<
+      string,
+      {
+        type: 'twitch' | 'youtube';
+        twitchChannel: string | null;
+        youtubeVideoId: string | null;
+        youtubeChannelId: string | null;
+      }
+    >();
+    const targets = matches.filter(
+      (m) => isLiveStatus(m.status) && !!m.matchRoom?.roomCode,
+    );
+    const chunkSize = 6;
+    for (let i = 0; i < targets.length; i += chunkSize) {
+      const chunk = targets.slice(i, i + chunkSize);
+      await Promise.all(
+        chunk.map(async (m) => {
+          const roomCode = m.matchRoom!.roomCode;
+          try {
+            const snap = await this.matchRoomStreamGate.probeByRoomCode(roomCode);
+            if (
+              !snap.atLeastOneLive ||
+              (!snap.featuredEmbed.twitchChannel &&
+                !snap.featuredEmbed.youtubeVideoId &&
+                !snap.featuredEmbed.youtubeChannelId)
+            ) {
+              return;
+            }
+            const isYoutube =
+              snap.featuredEmbed.type === 'youtube' ||
+              !!snap.featuredEmbed.youtubeVideoId ||
+              !!snap.featuredEmbed.youtubeChannelId;
+            out.set(m.id, {
+              type: isYoutube ? 'youtube' : 'twitch',
+              twitchChannel: snap.featuredEmbed.twitchChannel,
+              youtubeVideoId: snap.featuredEmbed.youtubeVideoId,
+              youtubeChannelId: snap.featuredEmbed.youtubeChannelId,
+            });
+          } catch (e) {
+            this.logger.warn(
+              `Scores hub live stream probe failed for room ${roomCode}: ${(e as Error).message}`,
+            );
+          }
+        }),
+      );
+    }
+    return out;
+  }
+
+  /**
+   * Spectators see the same public Twitch/YouTube URLs as everyone else. Helix/API probes can lag behind
+   * OBS by minutes; once a player has activated Twitch we still expose their channel for site embeds.
+   */
+  private resolveSpectatorStreamForScoresRow(
+    status: MatchStatus,
+    room: {
+      player1StreamPlatform: StreamPlatform | null;
+      player1StreamSubject: string | null;
+      player1StreamActivatedAt: Date | null;
+      player2StreamPlatform: StreamPlatform | null;
+      player2StreamSubject: string | null;
+      player2StreamActivatedAt: Date | null;
+    } | null,
+    probed: {
+      type: 'twitch' | 'youtube';
+      twitchChannel: string | null;
+      youtubeVideoId: string | null;
+      youtubeChannelId: string | null;
+    } | null,
+  ): {
+    liveStream: {
+      type: 'twitch' | 'youtube';
+      twitchChannel: string | null;
+      youtubeVideoId: string | null;
+      youtubeChannelId: string | null;
+    } | null;
+    publicSpectatorUrl: string | null;
+  } {
+    const live =
+      status === MatchStatus.IN_PROGRESS || status === MatchStatus.ROOM_ACTIVE;
+    if (!live) {
+      return { liveStream: null, publicSpectatorUrl: null };
+    }
+    if (
+      probed &&
+      (probed.twitchChannel ||
+        probed.youtubeVideoId ||
+        probed.youtubeChannelId)
+    ) {
+      return { liveStream: probed, publicSpectatorUrl: null };
+    }
+    if (!room) {
+      return { liveStream: null, publicSpectatorUrl: null };
+    }
+
+    const twitchLogin = (() => {
+      if (
+        room.player1StreamPlatform === StreamPlatform.TWITCH &&
+        room.player1StreamSubject &&
+        room.player1StreamActivatedAt
+      ) {
+        return room.player1StreamSubject.replace(/^#/, '').toLowerCase();
+      }
+      if (
+        room.player2StreamPlatform === StreamPlatform.TWITCH &&
+        room.player2StreamSubject &&
+        room.player2StreamActivatedAt
+      ) {
+        return room.player2StreamSubject.replace(/^#/, '').toLowerCase();
+      }
+      return null;
+    })();
+
+    if (twitchLogin) {
+      return {
+        liveStream: {
+          type: 'twitch',
+          twitchChannel: twitchLogin,
+          youtubeVideoId: null,
+          youtubeChannelId: null,
+        },
+        publicSpectatorUrl: null,
+      };
+    }
+
+    const ytChannelId = (() => {
+      if (
+        room.player1StreamPlatform === StreamPlatform.YOUTUBE &&
+        room.player1StreamSubject &&
+        room.player1StreamActivatedAt
+      ) {
+        return room.player1StreamSubject.trim();
+      }
+      if (
+        room.player2StreamPlatform === StreamPlatform.YOUTUBE &&
+        room.player2StreamSubject &&
+        room.player2StreamActivatedAt
+      ) {
+        return room.player2StreamSubject.trim();
+      }
+      return null;
+    })();
+
+    if (ytChannelId) {
+      return {
+        liveStream: null,
+        publicSpectatorUrl: `https://www.youtube.com/channel/${ytChannelId}/live`,
+      };
+    }
+
+    return { liveStream: null, publicSpectatorUrl: null };
+  }
+
   async getActiveSeasonScores(date?: string) {
     const activeSeason = await this.prisma.season.findFirst({
       where: { status: 'ACTIVE' },
@@ -944,6 +1123,7 @@ export class LeaguesService {
         result: true,
         matchRoom: {
           select: {
+            roomCode: true,
             livePlayer1Score: true,
             livePlayer2Score: true,
             matchEndedAt: true,
@@ -956,7 +1136,6 @@ export class LeaguesService {
             streamFeaturedTwitchLogin: true,
             streamFeaturedYoutubeVideoId: true,
             streamLastProbeAt: true,
-            streams: { select: { id: true } },
           },
         },
       },
@@ -965,6 +1144,8 @@ export class LeaguesService {
 
     const isLiveStatus = (s: MatchStatus) =>
       s === MatchStatus.IN_PROGRESS || s === MatchStatus.ROOM_ACTIVE;
+
+    const liveStreamByMatchId = await this.probeLiveStreamsForScoresDay(matches, isLiveStatus);
 
     const groupsMap = new Map<
       string,
@@ -984,7 +1165,10 @@ export class LeaguesService {
             type: 'twitch' | 'youtube';
             twitchChannel: string | null;
             youtubeVideoId: string | null;
+            youtubeChannelId: string | null;
           } | null;
+          /** YouTube-only activation when Helix/search has not returned a live video id yet */
+          publicSpectatorUrl: string | null;
           replayWatchAvailable: boolean;
         }>;
         counts: { scheduled: number; live: number; completed: number };
@@ -1009,7 +1193,24 @@ export class LeaguesService {
           }
         : null;
 
-      const liveStream = buildPublicLiveStreamForScores(match.status, match.matchRoom);
+      const gateStream = buildPublicLiveStreamForScores(
+        match.status,
+        match.matchRoom,
+      );
+      const resolved = this.resolveSpectatorStreamForScoresRow(
+        match.status,
+        match.matchRoom,
+        liveStreamByMatchId.get(match.id) ?? null,
+      );
+      const liveStream =
+        gateStream != null
+          ? {
+              type: gateStream.type,
+              twitchChannel: gateStream.twitchChannel,
+              youtubeVideoId: gateStream.youtubeVideoId,
+              youtubeChannelId: null,
+            }
+          : resolved.liveStream;
 
       const mr = match.matchRoom;
       const replayWatchAvailable = publicReplayWatchEligibleHeuristic(
@@ -1022,6 +1223,8 @@ export class LeaguesService {
             }
           : null,
       );
+      const publicSpectatorUrl =
+        gateStream != null ? null : resolved.publicSpectatorUrl;
 
       group.matches.push({
         id: match.id,
@@ -1034,6 +1237,7 @@ export class LeaguesService {
         result: this.sanitizeResultForPublicScores(match.result),
         liveScores,
         liveStream,
+        publicSpectatorUrl,
         replayWatchAvailable,
       });
 

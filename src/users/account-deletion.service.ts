@@ -16,7 +16,7 @@ export class AccountDeletionService {
     private audit: AuditService,
   ) {}
 
-  @Cron(CronSchedule.EVERY_MINUTE)
+  @Cron(CronSchedule.EVERY_DAY)
   async anonymizeUsersPastGracePeriod(): Promise<void> {
     this.logger.log(
       'Account deletion cron: running (checking for users past 7-day grace period)',

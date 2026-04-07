@@ -31,7 +31,7 @@ export class ChampionsLeagueReminderService {
     private readonly notificationsService: NotificationsService,
   ) {}
 
-  @Cron(CronSchedule.EVERY_15_MINUTES)
+  @Cron(CronSchedule.EVERY_5_MINUTES)
   async sendScheduledReminders() {
     const now = new Date();
     const windowMs = WINDOW_MINUTES * 60 * 1000;
@@ -161,7 +161,7 @@ export class ChampionsLeagueReminderService {
     }
   }
 
-  @Cron(CronSchedule.EVERY_MINUTE)
+  @Cron(CronSchedule.EVERY_5_MINUTES)
   async sendKickOffReminders() {
     const now = new Date();
     this.logger.log(

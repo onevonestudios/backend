@@ -45,6 +45,8 @@ export interface StreamGateSnapshot {
     type: 'twitch' | 'youtube' | null;
     twitchChannel: string | null;
     youtubeVideoId: string | null;
+    /** Channel id (UC…) for `/embed/live_stream?channel=` when API lags behind Studio. */
+    youtubeChannelId: string | null;
   };
 }
 
@@ -161,7 +163,14 @@ export class MatchRoomStreamGateService {
     return { activated: true, platform, subject };
   }
 
-  async probeByRoomCode(roomCode: string): Promise<StreamGateSnapshot> {
+  /**
+   * @param viewerUserId - `undefined`: internal/server callers keep full snapshot.
+   * `null` or a non-participant id: `verificationCode` is stripped from the result.
+   */
+  async probeByRoomCode(
+    roomCode: string,
+    viewerUserId?: string | null,
+  ): Promise<StreamGateSnapshot> {
     const room = await this.prisma.matchRoom.findUnique({
       where: { roomCode },
       include: {
@@ -171,7 +180,29 @@ export class MatchRoomStreamGateService {
 
     if (!room) throw new NotFoundException('Room not found');
 
-    return this.probeAndPersist(room as RoomWithMatch);
+    const snapshot = await this.probeAndPersist(room as RoomWithMatch);
+    return this.maybeRedactVerification(
+      snapshot,
+      room.match,
+      viewerUserId,
+    );
+  }
+
+  private maybeRedactVerification(
+    snapshot: StreamGateSnapshot,
+    match: { player1Id: string; player2Id: string },
+    viewerUserId?: string | null,
+  ): StreamGateSnapshot {
+    if (viewerUserId === undefined) {
+      return snapshot;
+    }
+    if (
+      viewerUserId === match.player1Id ||
+      viewerUserId === match.player2Id
+    ) {
+      return snapshot;
+    }
+    return { ...snapshot, verificationCode: '' };
   }
 
   async assertKickoffAllowed(roomCode: string): Promise<void> {
@@ -334,6 +365,38 @@ export class MatchRoomStreamGateService {
         ? 'youtube'
         : null;
 
+    const youtubeChannelIdForEmbed = ((): string | null => {
+      if (
+        p1Live &&
+        room.player1StreamPlatform === StreamPlatform.YOUTUBE &&
+        room.player1StreamSubject
+      ) {
+        return room.player1StreamSubject.trim();
+      }
+      if (
+        p2Live &&
+        room.player2StreamPlatform === StreamPlatform.YOUTUBE &&
+        room.player2StreamSubject
+      ) {
+        return room.player2StreamSubject.trim();
+      }
+      if (
+        p1Act &&
+        room.player1StreamPlatform === StreamPlatform.YOUTUBE &&
+        room.player1StreamSubject
+      ) {
+        return room.player1StreamSubject.trim();
+      }
+      if (
+        p2Act &&
+        room.player2StreamPlatform === StreamPlatform.YOUTUBE &&
+        room.player2StreamSubject
+      ) {
+        return room.player2StreamSubject.trim();
+      }
+      return null;
+    })();
+
     return {
       verificationCode: room.verificationCode,
       bothActivated,
@@ -363,6 +426,7 @@ export class MatchRoomStreamGateService {
         type: featuredEmbedType,
         twitchChannel: featuredTwitch,
         youtubeVideoId: featuredYoutube,
+        youtubeChannelId: youtubeChannelIdForEmbed,
       },
     };
   }

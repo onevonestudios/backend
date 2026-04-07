@@ -69,6 +69,10 @@ npm run db:restore -- db/snapshots/your-file.sql --single-transaction
 
 Full dumps pin the schema at dump time. After you change columns or tables, replaying an old full dump often conflicts with migrations. Prefer **data-only** snapshots for long-lived fixtures unless you intentionally want a frozen schema.
 
+### Schema drift (COPY column lists)
+
+`pg_dump` data-only plain SQL uses `COPY … (column1, column2, …)`. If the dump was taken from a database whose columns **do not match** your current migrations (for example experimental columns that were never merged, or a branch that added then removed fields), `psql` will error with **column "…" of relation "…" does not exist**. Fix by editing the snapshot’s `COPY` line to list only columns that exist after `prisma migrate deploy`, or take a new snapshot from a DB that matches this branch.
+
 ## Implementation reference
 
 | Script | Path |

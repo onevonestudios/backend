@@ -14,11 +14,11 @@ export class ChampionsLeagueLifecycleService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Every minute: move Champions League match status by time.
+   * Every 5 minutes: move Champions League match status by time.
    * - SCHEDULED → IN_PLAY when scheduledDate <= now
    * - IN_PLAY → COMPLETED when scheduledDate + fixture duration <= now
    */
-  @Cron(CronSchedule.EVERY_MINUTE)
+  @Cron(CronSchedule.EVERY_5_MINUTES)
   async updateMatchStatusByTime() {
     const now = new Date();
     this.logger.log(

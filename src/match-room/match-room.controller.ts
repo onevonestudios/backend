@@ -7,8 +7,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { User } from '@prisma/client';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../common/guards/optional-jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
 import { MatchRoomService } from './match-room.service';
 import { JoinRoomDto } from './dto/join-room.dto';
 import { EndMatchDto } from './dto/end-match.dto';
@@ -71,12 +74,22 @@ export class MatchRoomController {
     return response(room, 'Room ensured');
   }
 
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
   @Get(':roomCode/stream-gate')
   @ApiOperation({
     summary: 'Probe Twitch/YouTube live state and stream kickoff gate (poll while pre-match)',
+    description:
+      'Public: works without auth. Verification code is only included when a valid JWT belongs to a player in this match.',
   })
-  async getStreamGate(@Param('roomCode') roomCode: string) {
-    const snapshot = await this.matchRoomService.getStreamGateSnapshot(roomCode);
+  async getStreamGate(
+    @Param('roomCode') roomCode: string,
+    @CurrentUser() user?: User,
+  ) {
+    const snapshot = await this.matchRoomService.getStreamGateSnapshot(
+      roomCode,
+      user?.id ?? null,
+    );
     return response(snapshot, 'Stream gate status');
   }
 
@@ -120,6 +133,22 @@ export class MatchRoomController {
     return response(result, 'Match started');
   }
 
+  @Post(':roomCode/refresh-replays')
+  @ApiOperation({
+    summary:
+      'Re-resolve Twitch channel streams to VOD replay URLs (after the broadcast ends)',
+  })
+  async refreshStreamReplays(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+  ) {
+    const room = await this.matchRoomService.refreshStreamReplays(
+      roomCode,
+      user.id,
+    );
+    return response(room, 'Replay links refreshed');
+  }
+
   @Post(':roomCode/stream')
   @ApiOperation({
     summary: 'Submit a Twitch or YouTube stream URL for this match room',
@@ -135,22 +164,6 @@ export class MatchRoomController {
       dto.streamUrl,
     );
     return response(result, 'Stream submitted');
-  }
-
-  @Post(':roomCode/refresh-replays')
-  @ApiOperation({
-    summary:
-      'Re-resolve Twitch VOD / YouTube archive URLs for stream replays (bypasses metadata cache)',
-  })
-  async refreshStreamReplays(
-    @CurrentUser() user: { id: string },
-    @Param('roomCode') roomCode: string,
-  ) {
-    const room = await this.matchRoomService.refreshStreamReplays(
-      roomCode,
-      user.id,
-    );
-    return response(room, 'Replay links refreshed');
   }
 
   @Get(':roomCode')

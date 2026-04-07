@@ -12,6 +12,7 @@ import { SkillVerificationModule } from '../skill-verification/skill-verificatio
 import { PaymentModule } from '../payment/payment.module';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { MatchRoomModule } from '../match-room/match-room.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     AuditModule,
     NotificationsModule,
     GatewayModule,
+    MatchRoomModule,
     forwardRef(() => PromotionalCardsModule),
   ],
   controllers: [SpectatorLiveController, LeaguesController],

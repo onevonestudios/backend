@@ -198,7 +198,7 @@ export class LeagueLifecycleService implements OnModuleInit {
   /**
    * Set leagues to COMPLETED when seasonEndDate has passed (status is IN_PROGRESS).
    */
-  @Cron(CronSchedule.EVERY_20_MINUTES)
+  @Cron(CronSchedule.EVERY_30_MINUTES)
   async completeLeaguesAfterSeasonEnd() {
     const now = new Date();
 
