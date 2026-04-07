@@ -457,6 +457,7 @@ describe('Scores (e2e)', () => {
       type: 'twitch',
       twitchChannel: 'featured_broadcaster',
       youtubeVideoId: null,
+      youtubeChannelId: null,
     });
   });
 
@@ -566,6 +567,7 @@ describe('Scores (e2e)', () => {
       type: 'twitch',
       twitchChannel: 'solo_broadcaster',
       youtubeVideoId: null,
+      youtubeChannelId: null,
     });
   });
 
@@ -1072,7 +1074,7 @@ describe('Scores (e2e)', () => {
       .expect(400);
   });
 
-  it('POST /leagues/scores/live/:matchId/chat returns 404 after match is no longer in live phase', async () => {
+  it('POST /leagues/scores/live/:matchId/chat returns 403 when match is in replay (interactions closed)', async () => {
     const gameVersion = await appInstance.prisma.gameVersion.findUnique({
       where: { code: 'FC25' },
     });
@@ -1165,17 +1167,19 @@ describe('Scores (e2e)', () => {
       },
     });
 
-    const spectatorId = 'cccccccc-cccc-4ccc-cccc-cccccccccccc';
+    const spectatorId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
-    await request(appInstance.app.getHttpServer())
+    const liveCtx = await request(appInstance.app.getHttpServer())
       .get(`/api/v1/leagues/scores/live/${endedMatch.id}`)
-      .expect(404);
+      .expect(200);
+    expect(liveCtx.body.data.spectatorMode).toBe('replay');
+    expect(liveCtx.body.data.interactionsOpen).toBe(false);
 
     await request(appInstance.app.getHttpServer())
       .post(`/api/v1/leagues/scores/live/${endedMatch.id}/chat`)
       .set('X-Spectator-Id', spectatorId)
       .send({ kind: 'TEXT', text: 'late' })
-      .expect(404);
+      .expect(403);
   });
 
   it('GET /leagues/scores/live/:matchId returns replay context when ended with featured YouTube id', async () => {
@@ -1291,7 +1295,7 @@ describe('Scores (e2e)', () => {
       totalVotes: 0,
     });
 
-    const spectatorId = 'dddddddd-dddd-4ddd-dddd-dddddddddddd';
+    const spectatorId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     await request(appInstance.app.getHttpServer())
       .post(`/api/v1/leagues/scores/live/${replayMatch.id}/chat`)
       .set('X-Spectator-Id', spectatorId)

@@ -11,7 +11,10 @@ import { PrismaService } from '../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SkillVerificationService } from '../skill-verification/skill-verification.service';
 import { StreamValidationService } from '../match-proof/stream-validation.service';
-import { buildPublicLiveStreamForScores } from './spectator-live-eligibility.util';
+import {
+  buildPublicLiveStreamForScores,
+  SCORES_LIVE_STREAM_PROBE_MAX_AGE_MS,
+} from './spectator-live-eligibility.util';
 import {
   parseReplayWatchUrlToEmbed,
   publicReplayWatchEligibleHeuristic,
@@ -1197,11 +1200,18 @@ export class LeaguesService {
         match.status,
         match.matchRoom,
       );
+      const probedLive = liveStreamByMatchId.get(match.id) ?? null;
       const resolved = this.resolveSpectatorStreamForScoresRow(
         match.status,
         match.matchRoom,
-        liveStreamByMatchId.get(match.id) ?? null,
+        probedLive,
       );
+      const mrForProbe = match.matchRoom;
+      const probeTooOld =
+        isLiveStatus(match.status) &&
+        mrForProbe?.streamLastProbeAt != null &&
+        Date.now() - mrForProbe.streamLastProbeAt.getTime() >
+          SCORES_LIVE_STREAM_PROBE_MAX_AGE_MS;
       const liveStream =
         gateStream != null
           ? {
@@ -1210,7 +1220,9 @@ export class LeaguesService {
               youtubeVideoId: gateStream.youtubeVideoId,
               youtubeChannelId: null,
             }
-          : resolved.liveStream;
+          : probeTooOld && !probedLive
+            ? null
+            : resolved.liveStream;
 
       const mr = match.matchRoom;
       const replayWatchAvailable = publicReplayWatchEligibleHeuristic(
