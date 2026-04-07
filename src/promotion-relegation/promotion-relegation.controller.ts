@@ -95,6 +95,7 @@ export class PromotionRelegationController {
   async getAllPromotionHistory(
     @Query('userId') userId?: string,
     @Query('seasonId') seasonId?: string,
+    @Query('topLevelSeasonId') topLevelSeasonId?: string,
     @Query('type') type?: string,
     @Query('leagueId') leagueId?: string,
     @Query('dateFrom') dateFrom?: string,
@@ -108,6 +109,7 @@ export class PromotionRelegationController {
     const data = await this.promotionRelegationService.getPromotionHistory({
       userId,
       seasonId,
+      topLevelSeasonId,
       type: type as 'PROMOTION' | 'RELEGATION' | undefined,
       leagueId,
       dateFrom,

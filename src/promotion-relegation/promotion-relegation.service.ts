@@ -860,7 +860,10 @@ export class PromotionRelegationService {
 
   async getPromotionHistory(filters: {
     userId?: string;
+    /** LeagueSeason id (per-league season row) */
     seasonId?: string;
+    /** Top-level competitive Season id — all promotion rows whose league belongs to this season */
+    topLevelSeasonId?: string;
     type?: 'PROMOTION' | 'RELEGATION';
     leagueId?: string;
     dateFrom?: string;
@@ -871,7 +874,15 @@ export class PromotionRelegationService {
   } = {}) {
     const where: any = {};
     if (filters.userId) where.userId = filters.userId;
-    if (filters.seasonId) where.seasonId = filters.seasonId;
+    if (filters.seasonId) {
+      where.seasonId = filters.seasonId;
+    } else if (filters.topLevelSeasonId) {
+      where.season = {
+        league: {
+          seasonId: filters.topLevelSeasonId,
+        },
+      };
+    }
     if (filters.type) where.type = filters.type;
     if (filters.leagueId) {
       where.OR = [

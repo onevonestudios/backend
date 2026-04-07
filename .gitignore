@@ -3,6 +3,20 @@
 /node_modules
 /build
 
+# tsc emit co-located with TS sources (Nest/scripts use ts-node / bun on .ts)
+/prisma/*.js
+/prisma/*.js.map
+/prisma/*.d.ts
+/prisma/seeder/*.js
+/prisma/seeder/*.js.map
+/prisma/seeder/*.d.ts
+/scripts/*.js
+/scripts/*.js.map
+/scripts/*.d.ts
+
+# tsc incremental cache (never commit; nest build uses tsBuildInfoFile under node_modules/.cache)
+*.tsbuildinfo
+
 # Logs
 logs
 *.log
