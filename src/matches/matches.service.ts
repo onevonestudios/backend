@@ -329,16 +329,18 @@ export class MatchesService {
     }
 
     if (result.status === ResultStatus.CONFIRMED) {
-      if (!this.isOcrAutoConfirmedResult(result)) {
-        throw new BadRequestException('Only OCR auto-confirmed results can be disputed after confirmation');
+      if (!this.isAutoConfirmedResultEligibleForDispute(result)) {
+        throw new BadRequestException(
+          'Only auto-confirmed results can be disputed after confirmation (OCR self-confirm or match-room / VOD pipeline)',
+        );
       }
 
       if (result.submittedBy === userId) {
-        throw new ForbiddenException('Only the other player can dispute an OCR auto-confirmed result');
+        throw new ForbiddenException('Only the other player can dispute an auto-confirmed result');
       }
 
       if (!result.confirmedAt || Date.now() - result.confirmedAt.getTime() > OCR_AUTO_DISPUTE_WINDOW_MS) {
-        throw new BadRequestException('The dispute window for this OCR auto-confirmed result has expired');
+        throw new BadRequestException('The dispute window for this auto-confirmed result has expired');
       }
     }
 
@@ -546,6 +548,7 @@ export class MatchesService {
                 player1: { include: { profile: true } },
                 player2: { include: { profile: true } },
                 league: { select: { id: true, name: true } },
+                matchRoom: { select: { id: true } },
               },
             },
           },
@@ -1047,6 +1050,30 @@ export class MatchesService {
     }
 
     return result.ocrDetectedScore === `${result.player1Score}-${result.player2Score}`;
+  }
+
+  /**
+   * After CONFIRMED, only certain auto paths may be disputed (opponent, within window):
+   * - OCR screenshot self-confirm; or
+   * - Match room risk / VOD pipeline (`confirmedBy` null, bookkeeping `submittedBy`).
+   */
+  private isAutoConfirmedResultEligibleForDispute(result: {
+    status: ResultStatus;
+    screenshotUrl: string | null;
+    submittedBy: string;
+    confirmedBy: string | null;
+    confirmedAt: Date | null;
+    ocrDetectedScore: string | null;
+    player1Score: number;
+    player2Score: number;
+  }): boolean {
+    if (result.status !== ResultStatus.CONFIRMED || !result.confirmedAt) {
+      return false;
+    }
+    if (this.isOcrAutoConfirmedResult(result)) {
+      return true;
+    }
+    return result.confirmedBy === null && Boolean(result.submittedBy);
   }
 
   private getDismissedResultStatus(result: {

@@ -15,6 +15,8 @@ interface RiskFactor {
   points: number;
   details: string;
   triggeredAt: Date;
+  /** When true, points reduce effective risk (trust bonus), not additive penalty. */
+  isTrust?: boolean;
 }
 
 const DEFAULT_WEIGHTS: Record<string, number> = {
@@ -28,7 +30,29 @@ const DEFAULT_WEIGHTS: Record<string, number> = {
   NEW_ACCOUNT: 10,
   DUPLICATE_MEDIA: 50,
   METADATA_MISMATCH: 35,
+  STREAM_TITLE_MISMATCH: 40,
+  SCORE_MONOTONICITY_VIOLATED: 80,
+  STREAM_CONTENT_MISMATCH: 35,
+  DUAL_STREAM_DIVERGENT: 75,
+  OVERHEAD_ID_MISMATCH: 100,
+  /** High-tier match: VOD completed but room verification code not seen on broadcast. */
+  STREAM_VERIFICATION_MISSING: 30,
+  /** Neither player chose home/away — HUD vs P1/P2 mapping may miss trust from VOD. */
+  SIDE_UNSET: 12,
 };
+
+const DEFAULT_TRUST_MAGNITUDES: Record<string, number> = {
+  STREAM_VERIFIED: 25,
+  VOD_SCORE_MATCHES_LIVE: 30,
+  TEAM_MAPPING_RESOLVED: 15,
+  DUAL_STREAM_ALIGNED: 35,
+};
+
+const TRUST_COMPOUND_EXTRA = 15;
+
+/** When ≥3 trust signals fire, widen auto-approve / soft-flag bands (per-match). */
+const TRUST_THRESHOLD_AUTO_APPROVE_BONUS = 10;
+const TRUST_THRESHOLD_SOFT_FLAG_BONUS = 6;
 
 @Injectable()
 export class RiskScoringService {
@@ -40,12 +64,16 @@ export class RiskScoringService {
     private readonly riskThresholdService: RiskThresholdService,
   ) {}
 
-  async assessMatch(matchRoomId: string): Promise<{
+  async assessMatch(
+    matchRoomId: string,
+    options?: { emitAssessmentEvent?: boolean },
+  ): Promise<{
     totalScore: number;
     normalizedScore: number;
     action: RiskAction;
     factors: RiskFactor[];
   }> {
+    const emitAssessmentEvent = options?.emitAssessmentEvent !== false;
     const room = await this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
       include: {
@@ -92,6 +120,28 @@ export class RiskScoringService {
       }
     }
 
+    const premiumStreamTiers: SkillTier[] = [
+      SkillTier.ELITE,
+      SkillTier.ADVANCED,
+    ];
+    const roomKickoffTitle = room as typeof room & {
+      kickoffStreamTitleHadToken?: boolean | null;
+    };
+    if (
+      roomKickoffTitle.kickoffStreamTitleHadToken === false &&
+      room.streams.length > 0 &&
+      (premiumStreamTiers.includes(room.match.player1.skillTier) ||
+        premiumStreamTiers.includes(room.match.player2.skillTier))
+    ) {
+      factors.push({
+        type: 'METADATA_MISMATCH',
+        points: weights.METADATA_MISMATCH,
+        details:
+          'Kickoff stream title did not include room or verification code (recommended for high-tier matches)',
+        triggeredAt: now,
+      });
+    }
+
     const eliteTiers: SkillTier[] = [SkillTier.ELITE];
 
     for (const proof of room.proofs) {
@@ -122,6 +172,20 @@ export class RiskScoringService {
           triggeredAt: now,
         });
       }
+    }
+
+    if (
+      room.streams.length > 0 &&
+      room.player1Side == null &&
+      room.player2Side == null
+    ) {
+      factors.push({
+        type: 'SIDE_UNSET',
+        points: weights.SIDE_UNSET ?? 12,
+        details:
+          'Neither player set home/away — set sides before proofs for reliable VOD score alignment',
+        triggeredAt: now,
+      });
     }
 
     const player1Id = room.match.player1Id;
@@ -213,17 +277,218 @@ export class RiskScoringService {
       }
     }
 
-    const totalScore = factors.reduce((sum, f) => sum + f.points, 0);
-    const maxPossible = Object.values(weights).reduce(
+    let dualStreamDivergent = false;
+    let dualStreamAligned = false;
+    for (const stream of room.streams) {
+      const streamRow = stream as typeof stream & {
+        contentAnalysisSummary?: unknown;
+      };
+      const summary = streamRow.contentAnalysisSummary as
+        | Record<string, unknown>
+        | null
+        | undefined;
+      if (!summary) continue;
+      if (summary.dualStreamDivergent === true) dualStreamDivergent = true;
+      if (summary.dualStreamAligned === true) dualStreamAligned = true;
+    }
+    if (dualStreamDivergent) {
+      factors.push({
+        type: 'DUAL_STREAM_DIVERGENT',
+        points: weights.DUAL_STREAM_DIVERGENT ?? 75,
+        details: 'Independent stream VOD timelines disagreed on score progression',
+        triggeredAt: now,
+      });
+    }
+    if (dualStreamAligned) {
+      factors.push({
+        type: 'DUAL_STREAM_ALIGNED',
+        points: DEFAULT_TRUST_MAGNITUDES.DUAL_STREAM_ALIGNED,
+        details: 'Two stream perspectives agreed on score timeline',
+        triggeredAt: now,
+        isTrust: true,
+      });
+    }
+
+    let anyStreamContentMismatch = false;
+    for (const stream of room.streams) {
+      const streamRow = stream as typeof stream & {
+        contentAnalysisStatus?: string | null;
+        contentAnalysisSummary?: unknown;
+      };
+      if (streamRow.contentAnalysisStatus !== 'COMPLETED') {
+        continue;
+      }
+      const summary = streamRow.contentAnalysisSummary as
+        | Record<string, unknown>
+        | null
+        | undefined;
+      if (!summary) continue;
+
+      const samples = Number(summary.timelineSampleCount ?? 0);
+      const hasReadableFinalHud =
+        typeof summary.finalHomeScore === 'number' &&
+        Number.isFinite(summary.finalHomeScore) &&
+        typeof summary.finalAwayScore === 'number' &&
+        Number.isFinite(summary.finalAwayScore);
+      if (
+        samples === 0 &&
+        !hasReadableFinalHud &&
+        stream.validationStatus === ProofValidationStatus.VALID
+      ) {
+        anyStreamContentMismatch = true;
+      }
+      if (
+        summary.monotonicityOk === false &&
+        samples >= 3
+      ) {
+        factors.push({
+          type: 'SCORE_MONOTONICITY_VIOLATED',
+          points: weights.SCORE_MONOTONICITY_VIOLATED ?? 80,
+          details: `Score timeline non-monotonic for stream ${stream.id}`,
+          triggeredAt: now,
+        });
+      }
+      if (summary.verificationCodeFound === true) {
+        factors.push({
+          type: 'STREAM_VERIFIED',
+          points: DEFAULT_TRUST_MAGNITUDES.STREAM_VERIFIED,
+          details: `Verification code detected on stream ${stream.id}`,
+          triggeredAt: now,
+          isTrust: true,
+        });
+      }
+      if (
+        summary.verificationCodeFound === false &&
+        stream.validationStatus === ProofValidationStatus.VALID &&
+        (premiumStreamTiers.includes(room.match.player1.skillTier) ||
+          premiumStreamTiers.includes(room.match.player2.skillTier))
+      ) {
+        factors.push({
+          type: 'STREAM_VERIFICATION_MISSING',
+          points: weights.STREAM_VERIFICATION_MISSING ?? 30,
+          details: `Verification code not detected on VOD for stream ${stream.id} (high-tier expectation)`,
+          triggeredAt: now,
+        });
+      }
+      if (summary.overheadNameplateForeign === true) {
+        factors.push({
+          type: 'OVERHEAD_ID_MISMATCH',
+          points: weights.OVERHEAD_ID_MISMATCH ?? 100,
+          details: `Overhead/nameplate OCR did not match linked gaming IDs (stream ${stream.id})`,
+          triggeredAt: now,
+        });
+      }
+      if (summary.vodScoreMatchesLive === true) {
+        factors.push({
+          type: 'VOD_SCORE_MATCHES_LIVE',
+          points: DEFAULT_TRUST_MAGNITUDES.VOD_SCORE_MATCHES_LIVE,
+          details: `VOD final score matched live room score (stream ${stream.id})`,
+          triggeredAt: now,
+          isTrust: true,
+        });
+      }
+    }
+    if (anyStreamContentMismatch) {
+      factors.push({
+        type: 'STREAM_CONTENT_MISMATCH',
+        points: weights.STREAM_CONTENT_MISMATCH ?? 35,
+        details: 'VOD analysis found no readable scoreboard frames on validated stream(s)',
+        triggeredAt: now,
+      });
+    }
+
+    const leagueSeasonId = room.match.seasonId;
+    if (leagueSeasonId) {
+      const prismaX = this.prisma as unknown as {
+        teamDetectionResult: {
+          findMany: (args: {
+            where: { matchRoomId: string };
+          }) => Promise<
+            Array<{ userId: string; detectedClubKey: string; confidence: number }>
+          >;
+        };
+        confirmedTeamSelection: {
+          findUnique: (args: {
+            where: {
+              userId_leagueSeasonId: {
+                userId: string;
+                leagueSeasonId: string;
+              };
+            };
+          }) => Promise<{ clubKey: string } | null>;
+        };
+      };
+      const detections = await prismaX.teamDetectionResult.findMany({
+        where: { matchRoomId },
+      });
+      let teamTrust = false;
+      for (const d of detections) {
+        if (d.confidence < 0.5) continue;
+        const conf = await prismaX.confirmedTeamSelection.findUnique({
+          where: {
+            userId_leagueSeasonId: {
+              userId: d.userId,
+              leagueSeasonId,
+            },
+          },
+        });
+        if (conf && conf.clubKey === d.detectedClubKey) {
+          teamTrust = true;
+          break;
+        }
+      }
+      if (teamTrust) {
+        factors.push({
+          type: 'TEAM_MAPPING_RESOLVED',
+          points: DEFAULT_TRUST_MAGNITUDES.TEAM_MAPPING_RESOLVED,
+          details: 'Detected club matched player-confirmed team for this season',
+          triggeredAt: now,
+          isTrust: true,
+        });
+      }
+    }
+
+    const penaltySum = factors
+      .filter((f) => !f.isTrust)
+      .reduce((sum, f) => sum + f.points, 0);
+    const trustSum = factors
+      .filter((f) => f.isTrust)
+      .reduce((sum, f) => sum + f.points, 0);
+    const trustSignalCount = factors.filter((f) => f.isTrust).length;
+    const compound =
+      trustSignalCount >= 2 ? TRUST_COMPOUND_EXTRA : 0;
+    const effectivePenalty = Math.max(
+      0,
+      penaltySum - trustSum - compound,
+    );
+
+    const maxPossibleRisk = Object.values(weights).reduce(
       (a, b) => a + b,
       0,
     );
     const normalizedScore = Math.min(
       100,
-      Math.round((totalScore / maxPossible) * 100),
+      Math.round((effectivePenalty / maxPossibleRisk) * 100),
     );
 
-    const action = this.riskThresholdService.resolveAction(normalizedScore, config);
+    let thresholdConfig = config;
+    if (trustSignalCount >= 3) {
+      thresholdConfig = {
+        ...config,
+        autoApproveMax: config.autoApproveMax + TRUST_THRESHOLD_AUTO_APPROVE_BONUS,
+        softFlagMax: config.softFlagMax + TRUST_THRESHOLD_SOFT_FLAG_BONUS,
+      };
+    }
+
+    let action = this.riskThresholdService.resolveAction(
+      normalizedScore,
+      thresholdConfig,
+    );
+    if (dualStreamDivergent) {
+      action = RiskAction.HARD_FLAG;
+    }
+
+    const totalScore = effectivePenalty;
 
     await this.prisma.matchRiskAssessment.upsert({
       where: { matchRoomId },
@@ -243,15 +508,17 @@ export class RiskScoringService {
       },
     });
 
-    this.eventEmitter.emit(
-      'match.risk.assessed',
-      new MatchRiskAssessedEvent(
-        matchRoomId,
-        room.matchId,
-        normalizedScore,
-        action,
-      ),
-    );
+    if (emitAssessmentEvent) {
+      this.eventEmitter.emit(
+        'match.risk.assessed',
+        new MatchRiskAssessedEvent(
+          matchRoomId,
+          room.matchId,
+          normalizedScore,
+          action,
+        ),
+      );
+    }
 
     this.logger.log(
       `Risk assessment for room ${matchRoomId}: score=${normalizedScore}, action=${action}`,

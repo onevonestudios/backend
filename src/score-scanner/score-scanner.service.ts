@@ -30,13 +30,16 @@ const SCORE_REGION_CANDIDATES: Array<{
   height: number;
   threshold?: number;
 }> = [
-  { left: 800, top: 115, width: 320, height: 90 },                    // Top-center (fulltime_2)
-  { left: 700, top: 880, width: 520, height: 200, threshold: 160 },    // Bottom-center (fulltime_1, darker bar)
-  { left: 900, top: 50, width: 120, height: 60 },                     // Top-right (in-game HUD)
+  { left: 12, top: 16, width: 360, height: 96, threshold: 170 }, // Top-left broadcast / in-game HUD (most common)
+  { left: 800, top: 115, width: 320, height: 90 }, // Top-center (full-time style bar)
+  { left: 480, top: 640, width: 960, height: 280, threshold: 155 }, // Bottom-middle (goal replay / celebration overlay)
+  { left: 700, top: 880, width: 520, height: 200, threshold: 160 }, // Bottom strip (FULL-TIME bar)
+  { left: 900, top: 50, width: 120, height: 60 }, // Top-right corner HUD
 ];
 
 const FULL_TIME_LAYOUT_REGION = { left: 560, top: 780, width: 820, height: 240 };
-const TOP_SCOREBOARD_REGION = { left: 380, top: 0, width: 1180, height: 260 };
+/** Full-width top band so top-left scores (x under ~380) are included; narrow strip missed broadcast HUD. */
+const TOP_SCOREBOARD_REGION = { left: 0, top: 0, width: REFERENCE_WIDTH, height: 260 };
 const USERNAME_REGION_CANDIDATES = [
   { left: 220, top: 470, width: 620, height: 120 },
   { left: 820, top: 470, width: 620, height: 120 },
@@ -193,6 +196,11 @@ export class ScoreScannerService {
    * Returns a valid score if regex finds "N - N" / "N N" / "N/N" in raw text and it passes validation.
    */
   private async scanAndFindScore(scaledBuffer: Buffer, accumulatedText: string[]): Promise<ScanResult | null> {
+    const topLeftResult = await this.scanTopLeftScoreWindow(scaledBuffer, accumulatedText);
+    if (topLeftResult) {
+      return topLeftResult;
+    }
+
     const topScoreboardResult = await this.scanTopScoreboardWindow(scaledBuffer, accumulatedText);
     if (topScoreboardResult) {
       return topScoreboardResult;
@@ -245,6 +253,78 @@ export class ScoreScannerService {
         }
       }
     }
+    return null;
+  }
+
+  /**
+   * Compact top-left crop: broadcast and many in-game layouts put the score here (not top-center).
+   */
+  private async scanTopLeftScoreWindow(
+    scaledBuffer: Buffer,
+    accumulatedText: string[],
+  ): Promise<ScanResult | null> {
+    const region = { left: 0, top: 0, width: 520, height: 140 };
+    const variants = [
+      async () =>
+        sharp(scaledBuffer)
+          .extract(region)
+          .greyscale()
+          .threshold(165)
+          .toBuffer(),
+      async () =>
+        sharp(scaledBuffer)
+          .extract(region)
+          .greyscale()
+          .threshold(180)
+          .toBuffer(),
+      async () =>
+        sharp(scaledBuffer)
+          .extract(region)
+          .greyscale()
+          .linear(SCAN_FIND_CONTRAST, 128 * (1 - SCAN_FIND_CONTRAST))
+          .sharpen()
+          .toBuffer(),
+    ];
+
+    for (const createCropBuffer of variants) {
+      let cropBuffer: Buffer;
+      try {
+        cropBuffer = await createCropBuffer();
+      } catch {
+        continue;
+      }
+
+      let worker;
+      try {
+        worker = await createWorker('eng');
+        await worker.setParameters({
+          tessedit_char_whitelist: '0123456789-/',
+        });
+        const { data } = await worker.recognize(cropBuffer);
+        await worker.terminate();
+        worker = undefined;
+
+        const raw = (data.text ?? '').trim();
+        if (raw) {
+          accumulatedText.push(raw);
+        }
+
+        const parsed =
+          this.parseScorePatternMatch(raw) ?? this.parseScoreText(raw);
+        if (parsed) {
+          return { player1Score: parsed[0], player2Score: parsed[1] };
+        }
+      } catch {
+        if (worker) {
+          try {
+            await worker.terminate();
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
     return null;
   }
 
@@ -394,6 +474,16 @@ export class ScoreScannerService {
       .filter(Boolean);
 
     for (const line of lines) {
+      const compactScore =
+        this.parseScorePatternMatch(line) ?? this.parseScoreText(line);
+      if (
+        compactScore &&
+        line.length <= 48 &&
+        !/[a-z]{5,}/i.test(line.replace(/[\d\s\-/]/g, ''))
+      ) {
+        return compactScore;
+      }
+
       const hasScorePattern = SCORE_PATTERN.test(line);
       const uppercaseWordCount = (line.match(/[A-Z]{3,}/g) ?? []).length;
       if (!hasScorePattern || uppercaseWordCount < 2) {
@@ -415,7 +505,8 @@ export class ScoreScannerService {
         return false;
       }
 
-      return word.bbox.y0 >= 150 && word.bbox.y1 <= 260;
+      // Include upper rows (top-left / compact scoreboard) — old y0>=150 missed scores in the top ~140px of the crop.
+      return word.bbox.y0 >= 8 && word.bbox.y1 <= 255;
     });
 
     return this.extractScoreFromRowWords(rowWords);
@@ -937,5 +1028,117 @@ export class ScoreScannerService {
     }
 
     return bestMatch;
+  }
+
+  /**
+   * Crop a specific region from a scaled 1080p frame and run OCR with configurable preprocessing.
+   */
+  async extractTextFromRegion(
+    imageBuffer: Buffer,
+    region: { left: number; top: number; width: number; height: number },
+    options?: { threshold?: number; contrast?: number },
+  ): Promise<string> {
+    let scaledBuffer: Buffer;
+    try {
+      scaledBuffer = await sharp(imageBuffer)
+        .resize(SCALE_TARGET.width, SCALE_TARGET.height, {
+          fit: 'cover',
+          position: 'centre',
+          withoutEnlargement: false,
+        })
+        .toBuffer();
+    } catch (err) {
+      this.logger.warn(
+        `extractTextFromRegion scale failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return '';
+    }
+
+    let cropBuffer: Buffer;
+    try {
+      let pipeline = sharp(scaledBuffer).extract(region).greyscale();
+      if (options?.contrast) {
+        pipeline = pipeline.linear(
+          options.contrast,
+          128 * (1 - options.contrast),
+        ) as typeof pipeline;
+        pipeline = pipeline.sharpen() as typeof pipeline;
+      } else if (options?.threshold != null) {
+        pipeline = pipeline.threshold(options.threshold) as typeof pipeline;
+      } else {
+        pipeline = pipeline.threshold(OCR_THRESHOLD) as typeof pipeline;
+      }
+      cropBuffer = await pipeline.toBuffer();
+    } catch (err) {
+      this.logger.warn(
+        `extractTextFromRegion crop failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return '';
+    }
+
+    let worker: Awaited<ReturnType<typeof createWorker>> | undefined;
+    try {
+      worker = await createWorker('eng');
+      const { data } = await worker.recognize(cropBuffer);
+      await worker.terminate();
+      worker = undefined;
+      return (data.text ?? '').trim();
+    } catch (err) {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch {
+          /* ignore */
+        }
+      }
+      this.logger.warn(
+        `extractTextFromRegion OCR failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return '';
+    }
+  }
+
+  /**
+   * Full-frame OCR for arbitrary on-screen text (e.g. match-room verification overlay).
+   */
+  async extractRawTextFromImageBuffer(imageBuffer: Buffer): Promise<string> {
+    let scaledBuffer: Buffer;
+    try {
+      scaledBuffer = await sharp(imageBuffer)
+        .resize(SCALE_TARGET.width, SCALE_TARGET.height, {
+          fit: 'cover',
+          position: 'centre',
+          withoutEnlargement: false,
+        })
+        .greyscale()
+        .linear(SCAN_FIND_CONTRAST, 128 * (1 - SCAN_FIND_CONTRAST))
+        .sharpen()
+        .toBuffer();
+    } catch (err) {
+      this.logger.warn(
+        `extractRawTextFromImageBuffer preprocess failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return '';
+    }
+    let worker: Awaited<ReturnType<typeof createWorker>> | undefined;
+    try {
+      worker = await createWorker('eng');
+      const { data } = await worker.recognize(scaledBuffer);
+      await worker.terminate();
+      worker = undefined;
+      return (data.text ?? '').trim();
+    } catch (err) {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch {
+          /* ignore */
+        }
+      }
+      this.logger.warn(
+        `extractRawTextFromImageBuffer OCR failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return '';
+    }
   }
 }

@@ -1,0 +1,103 @@
+# Additional clubs (merge into clubs.json via yarn merge-club-names in backend)
+# One name per line, or semicolon-separated on one line.
+
+# Nordic
+Bodø/Glimt; Molde FK; Rosenborg BK; SK Brann; Viking FK; Strømsgodset Toppfotball; Lillestrøm SK; HamKam Fotball; Tromsø IL; Odds BK; Sarpsborg 08 FF; Kristiansund BK; Haugesund FK; Sandefjord Fotball; Fredrikstad FK; KFUM Oslo
+Malmö FF; AIK Fotboll; Djurgårdens IF; IFK Göteborg; IF Elfsborg; BK Häcken; Hammarby IF; IFK Norrköping; Kalmar FF; Halmstads BK; Sirius FK; Mjällby AIF; IFK Värnamo; GAIS; Östers IF; Degerfors IF; IK Sirius
+FC Copenhagen; FC Midtjylland; Brøndby IF; AGF Aarhus; FC Nordsjælland; Randers FC; Silkeborg IF; Viborg FF; Odense Boldklub; Lyngby Boldklub; Vejle Boldklub
+IFK Mariehamn; HJK Helsinki; KuPS; Inter Turku; SJK Seinäjoki; VPS Vaasa
+
+# Central / Eastern Europe
+Red Bull Salzburg; SK Rapid Wien; FK Austria Wien; SK Sturm Graz; LASK; Wolfsberger AC; TSV Hartberg; SCR Altach; SV Ried
+BSC Young Boys; FC Basel 1893; FC Zürich; Grasshopper Club Zürich; Servette FC; FC Luzern; FC St. Gallen; FC Winterthur
+Legia Warszawa; Lech Poznań; Raków Częstochowa; Górnik Zabrze; Śląsk Wrocław; Jagiellonia Białystok; Pogoń Szczecin; Widzew Łódź; Zagłębie Lubin; Korona Kielce; Cracovia; Piast Gliwice
+ŠK Slovan Bratislava; Spartak Trnava; MŠK Žilina; DAC Dunajská Streda
+FC Spartak Moscow; PFC CSKA Moscow; FC Zenit Saint Petersburg; FC Lokomotiv Moscow; FC Krasnodar; FC Dynamo Moscow; FC Rostov; FC Sochi; FC Ural Yekaterinburg
+FC Shakhtar Donetsk; FC Dynamo Kyiv; FC Dnipro-1; FC Zorya Luhansk; SC Tavriya Simferopol
+FCSB; CFR Cluj; FC Universitatea Craiova; FC Rapid București; FC Farul Constanța; FC Petrolul Ploiești; FC UTA Arad; FC Hermannstadt; FC Voluntari; FC Botoșani
+Olympiacos FC; Panathinaikos FC; AEK Athens; PAOK FC; Aris Thessaloniki; OFI Crete; Asteras Tripolis; Volos NFC; Panetolikos FC; Atromitos Athens; PAS Giannina; Ionikos Nikea
+GNK Dinamo Zagreb; HNK Hajduk Split; HNK Rijeka; NK Osijek; NK Lokomotiva Zagreb
+FK Crvena zvezda; FK Partizan; FK Vojvodina; FK Čukarički
+FK Željezničar Sarajevo; FK Sarajevo; HŠK Zrinjski Mostar
+KF Shkëndija; KF Tirana; Partizani Tirana
+PFC Ludogorets Razgrad; PFC CSKA Sofia; PFC Levski Sofia; PFC Botev Plovdiv; PFC Slavia Sofia
+FC Sheriff Tiraspol; FC Petrocub Hîncești; FC Zimbru Chișinău
+
+# Israel / Cyprus / Turkey extra
+Maccabi Tel Aviv FC; Maccabi Haifa FC; Hapoel Be'er Sheva FC; Hapoel Tel Aviv FC; Beitar Jerusalem FC; Maccabi Petah Tikva FC
+APOEL Nicosia; Omonia Nicosia; Anorthosis Famagusta; AEL Limassol; Apollon Limassol; Pafos FC
+Trabzonspor; Konyaspor; Adana Demirspor; Sivasspor; Alanyaspor; Kasımpaşa SK; Hatayspor; Antalyaspor; Göztepe SK; Çaykur Rizespor; Fatih Karagümrük SK; Pendikspor; Samsunspor; Eyüpspor
+
+# Middle East / Asia / Oceania extra
+Al-Ahli Saudi FC; Al-Ittihad Club; Al-Nassr FC; Al-Hilal SFC; Al-Shabab FC; Al-Fateh SC; Al-Ettifaq FC; Al-Taawoun FC; Damac FC; Al-Riyadh SC; Al-Okhdood Club; Al-Khaleej FC; Al-Raed FC; Al-Fayha FC; Al-Wehda FC
+Al-Sadd SC; Al-Duhail SC; Al-Arabi SC; Al-Gharafa SC; Al-Rayyan SC; Al-Wakrah SC; Qatar SC
+Al-Ain FC; Al-Wasl FC; Shabab Al-Ahli Dubai; Sharjah FC; Al-Jazira Club; Baniyas Club
+Persepolis FC; Esteghlal Tehran FC; Sepahan SC; Foolad Khuzestan FC; Tractor SC; Malavan FC
+Al-Shorta SC; Al-Quwa Al-Jawiya; Al-Zawraa SC
+Mumbai City FC; FC Goa; Bengaluru FC; Kerala Blasters FC; ATK Mohun Bagan; Hyderabad FC; Odisha FC; Jamshedpur FC; NorthEast United FC; East Bengal FC; Chennaiyin FC
+Persija Jakarta; Persib Bandung; Bali United; Arema FC; PSM Makassar; Persebaya Surabaya
+Johor Darul Ta'zim FC; Selangor FC; Kedah Darul Aman FC; Terengganu FC
+Buriram United FC; Port FC; BG Pathum United; Muangthong United; Chonburi FC
+Hanoi FC; Ho Chi Minh City FC; Thep Xanh Nam Dinh
+Sydney FC; Melbourne Victory FC; Melbourne City FC; Western Sydney Wanderers FC; Brisbane Roar FC; Adelaide United FC; Perth Glory FC; Wellington Phoenix FC; Newcastle Jets FC; Central Coast Mariners FC; Macarthur FC; Western United FC
+Auckland FC; Wellington Phoenix FC
+
+# Americas extra
+Atlético Nacional; Millonarios FC; América de Cali; Independiente Santa Fe; Deportivo Cali; Junior FC; Atlético Junior; Independiente Medellín; Once Caldas; Deportes Tolima; Águilas Doradas; La Equidad; Envigado FC; Patriotas Boyacá
+Colo-Colo; Club Universidad de Chile; Universidad Católica; Unión Española; Audax Italiano; Coquimbo Unido; Huachipato; O'Higgins FC; Curicó Unido; Palestino; Cobresal; Everton de Viña del Mar
+Club Alianza Lima; Club Universitario de Peñarol; Sporting Cristal; Melgar; Cienciano; Cusco FC; Carlos A. Mannucci; ADT Tarma
+Club Nacional de Football; Peñarol; Defensor Sporting; Danubio FC; Liverpool Montevideo; Montevideo Wanderers; Cerro Largo FC
+Barcelona Sporting Club; CS Emelec; LDU Quito; Independiente del Valle; Aucas; El Nacional; Universidad Católica del Ecuador; Mushuc Runa; Delfín SC; Orense SC
+Club Olimpia; Cerro Porteño; Libertad; Guaraní; Nacional Asunción; Sportivo Luqueño; General Caballero; 12 de Octubre
+The Strongest; Club Bolívar; Always Ready; Oriente Petrolero; Jorge Wilstermann; Blooming; Real Tomayapo; Nacional Potosí
+Deportivo Táchira; Caracas FC; Metropolitanos FC; Monagas SC; Mineros de Guayana; Estudiantes de Mérida; Zamora FC
+CSD Municipal; Comunicaciones FC; Antigua GFC; Xelajú MC; Malacateco; Cobán Imperial
+CD Olimpia; Motagua; Marathon; Real España; Platense FC; Victoria
+Alajuelense; Saprissa; Herediano; Cartaginés; Pérez Zeledón; Guadalupe FC
+Tauro FC; Plaza Amador; Sporting San Miguelito; CAI; Herrera FC
+W Connection; Defence Force; Central FC; Point Fortin Civic
+Vancouver Whitecaps FC; CF Montréal; Toronto FC; Forge FC; Cavalry FC; Pacific FC; Valour FC; York United FC; HFX Wanderers FC; Atlético Ottawa
+
+# England lower / Scotland / Ireland / Wales
+Ipswich Town FC; Leicester City FC; Southampton FC; Blackburn Rovers FC; Preston North End FC; Hull City AFC; Middlesbrough FC; Coventry City FC; West Bromwich Albion FC; Norwich City FC; Bristol City FC; Watford FC; Millwall FC; Swansea City AFC; Stoke City AFC; Queens Park Rangers FC; Birmingham City FC; Cardiff City FC; Plymouth Argyle FC; Huddersfield Town AFC; Sheffield Wednesday FC; Rotherham United FC; Wigan Athletic FC; Blackpool FC; Reading FC; Bolton Wanderers FC; Derby County FC; Portsmouth FC; Barnsley FC; Charlton Athletic FC; Oxford United FC; Lincoln City FC; Stevenage FC; Burton Albion FC; Northampton Town FC; Wycombe Wanderers FC; Bristol Rovers FC; Exeter City FC; Leyton Orient FC; Cambridge United FC; Shrewsbury Town AFC; Wrexham AFC; AFC Wimbledon; Gillingham FC; Crawley Town FC; Milton Keynes Dons FC; Notts County FC; Mansfield Town FC; Doncaster Rovers FC; Crewe Alexandra FC; Barrow AFC; Stockport County FC; Walsall FC; Tranmere Rovers FC; Swindon Town FC; Salford City FC; Harrogate Town AFC; Forest Green Rovers FC; Colchester United FC; Grimsby Town FC; Accrington Stanley FC; Morecambe FC; Bradford City AFC; Carlisle United FC; Newport County AFC; Sutton United FC; AFC Wimbledon
+Heart of Midlothian FC; Hibernian FC; Aberdeen FC; Dundee United FC; Motherwell FC; Kilmarnock FC; St Mirren FC; Ross County FC; St Johnstone FC; Livingston FC; Dundee FC
+Celtic FC; Rangers FC
+Shamrock Rovers FC; Dundalk FC; Bohemian FC; St Patrick's Athletic FC; Derry City FC; Shelbourne FC; Cork City FC; Sligo Rovers FC; Waterford FC; Galway United FC
+The New Saints FC; Connah's Quay Nomads FC; Bala Town FC; Cardiff Metropolitan University FC; Penybont FC; Haverfordwest County AFC; Barry Town United FC; Caernarfon Town FC
+
+# Spain Segunda / Portugal extra
+RCD Espanyol de Barcelona; Real Valladolid CF; Real Zaragoza; CD Leganés; SD Eibar; Elche CF; Sporting de Gijón; CD Tenerife; UD Las Palmas; Málaga CF; Real Oviedo; CD Mirandés; Burgos CF; FC Cartagena; AD Alcorcón; SD Huesca; CD Lugo; Albacete Balompié; Real Racing Club; CD Castellón; Córdoba CF; Granada CF; Deportivo La Coruña; Cádiz CF; Real Sociedad B; FC Andorra; SD Amorebieta; AD Ceuta FC
+Vitória SC; Gil Vicente FC; Casa Pia AC; Estoril Praia; FC Vizela; GD Chaves; Portimonense SC; Rio Ave FC; Moreirense FC; Farense; Estrela da Amadora; AVS Futebol SAD; Nacional da Madeira; Santa Clara; Académico de Viseu; Penafiel; Leixões SC; Feirense; Mafra; Torreense; União de Leiria; Oliveirense
+
+# Italy Serie B extra
+Parma Calcio 1913; Como 1907; Venezia FC; Brescia Calcio; US Cremonese; US Salernitana 1919; Palermo FC; US Catanzaro 1929; SSC Bari; Modena FC; AC Reggiana 1919; Spezia Calcio; UC Sampdoria; Pisa SC; US Sassuolo Calcio; AC Pisa 1909; Ternana Calcio; Feralpisalò; Südtirol; Carrarese Calcio; Mantova 1911; Juve Stabia; Cesena FC; Carrarese; Padova
+
+# Germany 2. Bundesliga / 3. Liga extra
+Hertha BSC; FC Schalke 04; Hamburger SV; 1. FC Kaiserslautern; SV Darmstadt 98; Karlsruher SC; Fortuna Düsseldorf; 1. FC Nürnberg; Hannover 96; SSV Jahn Regensburg; SpVgg Greuther Fürth; Eintracht Braunschweig; SC Paderborn 07; 1. FC Magdeburg; SV Elversberg; Preußen Münster; 1. FC Köln; Arminia Bielefeld; VfL Osnabrück; Dynamo Dresden; 1. FC Saarbrücken; Rot-Weiss Essen; SV Waldhof Mannheim; TSV 1860 München; FC Ingolstadt 04; Erzgebirge Aue; Hallescher FC; SV Wehen Wiesbaden; VfB Lübeck; Hansa Rostock; SC Verl; Rot-Weiß Oberhausen; MSV Duisburg; VfR Aalen
+
+# France Ligue 2 extra
+AS Saint-Étienne; AJ Auxerre; SC Bastia; EA Guingamp; Amiens SC; Stade Lavallois; Pau FC; Grenoble Foot 38; Rodez AF; USL Dunkerque; US Concarneau; Annecy FC; Quevilly-Rouen Métropole; Stade de Reims; Paris FC; Red Star FC; Martigues; US Boulogne; Chamois Niortais; FC Sochaux-Montbéliard; Valenciennes FC; US Orléans; LB Châteauroux; Le Mans FC; Paris 13 Atletico
+
+# Netherlands Eerste / Belgium Challenger
+FC Emmen; De Graafschap; FC Den Bosch; NAC Breda; FC Dordrecht; MVV Maastricht; Helmond Sport; TOP Oss; VVV-Venlo; Almere City FC; ADO Den Haag; Roda JC Kerkrade; FC Eindhoven; Jong AZ; Jong Ajax; Jong PSV; Jong Utrecht; Telstar; SC Cambuur; Vitesse Arnhem
+K Beerschot VA; KMSK Deinze; RFC Seraing; Royal Francs Borains; RAAL La Louvière; KSK Lierse Kempenzonen; KVC Westerlo; Patro Eisden Maasmechelen
+
+# Africa extra
+Al Ahly SC; Zamalek SC; Pyramids FC; Al Masry SC; Ismaily SC; ENPPI SC; Smouha SC; Ceramica Cleopatra; Future FC; National Bank of Egypt SC
+Wydad AC; Raja Casablanca; FAR Rabat; FUS Rabat; Hassania Agadir; Moghreb Tétouan; Olympique Safi; Difaa El Jadida; MAS Fes; IR Tanger
+Espérance Sportive de Tunis; Club Africain; Étoile du Sahel; CS Sfaxien; US Monastir; Stade Tunisien
+MC Alger; CR Belouizdad; ES Sétif; JS Kabylie; USM Alger; CS Constantine; Paradou AC; NA Hussein Dey; MC Oran; US Biskra
+TP Mazembe; AS Vita Club; DC Motema Pembe; Saint-Éloi Lupopo; Lubumbashi Sport
+Mamelodi Sundowns FC; Orlando Pirates FC; Kaizer Chiefs FC; SuperSport United FC; Cape Town City FC; AmaZulu FC; Stellenbosch FC; TS Galaxy FC; Royal AM FC; Sekhukhune United FC; Chippa United FC; Golden Arrows FC; Moroka Swallows FC; Richards Bay FC
+Al-Hilal Omdurman; Al-Merrikh SC; Al-Ahly Shendi; Hay Al-Arab SC
+Enyimba International FC; Rivers United FC; Remo Stars FC; Shooting Stars SC; Bendel Insurance FC; Kwara United FC; Plateau United FC; Kano Pillars FC; Rangers International FC; Lobi Stars FC
+Asante Kotoko SC; Hearts of Oak SC; Medeama SC; Aduana Stars FC; Dreams FC; Great Olympics; Legon Cities FC; Berekum Chelsea FC; King Faisal Babes FC
+Simba SC; Young Africans SC; Azam FC; Coastal Union FC; Namungo FC; Geita Gold FC
+Gor Mahia FC; AFC Leopards; Tusker FC; Bandari FC; KCB FC; Sofapaka FC; Kakamega Homeboyz FC; Nairobi City Stars FC
+
+# Women’s / national-style club brands (optional keys)
+Arsenal WFC; Chelsea Women; Manchester City Women; Manchester United Women; Tottenham Hotspur Women; Liverpool FC Women; West Ham United Women; Aston Villa Women; Everton Women; Brighton & Hove Albion Women; Leicester City Women
+FC Barcelona Femení; Real Madrid Femenino; Atlético de Madrid Femenino; Athletic Club Femenino; Sevilla FC Femenino; Real Sociedad Femenino
+Olympique Lyonnais Féminin; Paris Saint-Germain Féminin; Paris FC Féminin; Montpellier HSC Féminin; FC Fleury 91 Féminin
+VfL Wolfsburg Frauen; FC Bayern München Frauen; Eintracht Frankfurt Frauen; 1. FFC Turbine Potsdam; MSV Duisburg Frauen; SGS Essen Frauen
+Juventus Women; AS Roma Women; AC Milan Women; Fiorentina Women; Inter Women; Sassuolo Women

@@ -9,7 +9,13 @@ import { createHash } from 'crypto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import { FileUploadService } from '../common/file-upload/file-upload.service';
-import { ProofType, ProofValidationStatus, MatchRoomStatus, ReviewDecision } from '@prisma/client';
+import { StreamValidationService } from './stream-validation.service';
+import {
+  ProofType,
+  ProofValidationStatus,
+  ReviewDecision,
+  StreamPlatform,
+} from '@prisma/client';
 import { MatchProofSubmittedEvent } from '../common/events';
 
 const MIN_MATCH_DURATION_MS = 3 * 60 * 1000;
@@ -33,25 +39,18 @@ export class MatchProofService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly fileUploadService: FileUploadService,
+    private readonly streamValidation: StreamValidationService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  async submitProof(
+  /**
+   * Shared checks for file proof and replay-as-proof: participant, match ended, deadlines, duplicate proof.
+   */
+  private async assertEligibleForProofSubmission(
     matchRoomId: string,
     userId: string,
-    proofType: ProofType,
-    file: Express.Multer.File,
   ) {
-    const room = await this.prisma.matchRoom.findUnique({
-      where: { id: matchRoomId },
-      include: {
-        match: { select: { player1Id: true, player2Id: true } },
-        review: {
-          select: { decision: true, additionalProofDeadline: true },
-        },
-      },
-    });
-
+    const room = await this.loadRoomWithStreamsForProof(matchRoomId);
     if (!room) throw new NotFoundException('Match room not found');
 
     const { match, review: matchReview } = room;
@@ -100,6 +99,41 @@ export class MatchProofService {
       }
     }
 
+    return { room, isLate };
+  }
+
+  private loadRoomWithStreamsForProof(matchRoomId: string) {
+    return this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
+      include: {
+        match: { select: { player1Id: true, player2Id: true } },
+        review: {
+          select: { decision: true, additionalProofDeadline: true },
+        },
+        streams: {
+          select: {
+            playerId: true,
+            platform: true,
+            streamUrl: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+  }
+
+  async submitProof(
+    matchRoomId: string,
+    userId: string,
+    proofType: ProofType,
+    file: Express.Multer.File,
+  ) {
+    const { room, isLate } = await this.assertEligibleForProofSubmission(
+      matchRoomId,
+      userId,
+    );
+
     this.validateFile(file, proofType);
 
     const fileHash = createHash('sha256').update(file.buffer).digest('hex');
@@ -138,6 +172,87 @@ export class MatchProofService {
     return {
       proofId: proof.id,
       fileUrl,
+      validationStatus: validationErrors.length === 0 ? 'VALID' : 'INVALID',
+      validationErrors,
+    };
+  }
+
+  /**
+   * Submits the resolved Twitch VOD / YouTube archive for this player's linked stream as STREAM proof.
+   */
+  async submitReplayAsProof(matchRoomId: string, userId: string) {
+    const { room, isLate } = await this.assertEligibleForProofSubmission(
+      matchRoomId,
+      userId,
+    );
+
+    const rows = room.streams.filter(
+      (s) =>
+        s.playerId === userId &&
+        (s.platform === StreamPlatform.TWITCH ||
+          s.platform === StreamPlatform.YOUTUBE),
+    );
+    if (rows.length === 0) {
+      throw new BadRequestException(
+        'No Twitch or YouTube stream is linked to this match for your account. Submit a screenshot or video instead.',
+      );
+    }
+
+    const stream = rows.reduce((a, b) =>
+      a.createdAt.getTime() >= b.createdAt.getTime() ? a : b,
+    );
+
+    const replayUrl = await this.streamValidation.resolveReplayWatchUrl(
+      stream.platform,
+      stream.streamUrl,
+      true,
+    );
+
+    const rawStream = stream.streamUrl.trim();
+    const normalizedStreamUrl = rawStream.startsWith('http')
+      ? rawStream
+      : `https://${rawStream}`;
+
+    let trimmedUrl: string;
+    let replayPending = false;
+    if (replayUrl?.trim()) {
+      trimmedUrl = replayUrl.trim();
+    } else {
+      trimmedUrl = normalizedStreamUrl;
+      replayPending = true;
+    }
+
+    const fileHash = createHash('sha256').update(trimmedUrl).digest('hex');
+
+    const proof = await this.prisma.matchProof.create({
+      data: {
+        matchRoomId,
+        playerId: userId,
+        proofType: ProofType.STREAM,
+        fileUrl: trimmedUrl,
+        fileHash,
+        metadata: {
+          kind: 'replay_link',
+          platform: stream.platform,
+          submittedStreamUrl: stream.streamUrl,
+          submittedAt: new Date().toISOString(),
+          ...(replayPending ? { replayPending: true } : {}),
+        },
+        isLate,
+      },
+    });
+
+    this.eventEmitter.emit(
+      'match.proof.submitted',
+      new MatchProofSubmittedEvent(matchRoomId, userId, ProofType.STREAM),
+    );
+
+    const validationErrors = await this.runBasicValidation(proof.id, room);
+
+    return {
+      proofId: proof.id,
+      fileUrl: trimmedUrl,
+      replayPending,
       validationStatus: validationErrors.length === 0 ? 'VALID' : 'INVALID',
       validationErrors,
     };

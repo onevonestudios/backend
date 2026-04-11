@@ -87,6 +87,16 @@ export class MatchLifecycleService {
         status: MatchStatus.PENDING_PROOF,
         matchRoom: {
           proofDeadline: { lte: proofGraceCutoff },
+          vodAnalysisJobs: {
+            none: { status: { in: ['PENDING', 'PROCESSING'] } },
+          },
+          streams: {
+            none: {
+              validationStatus: 'VALID',
+              platform: { in: ['TWITCH', 'YOUTUBE'] },
+              contentAnalysisStatus: { in: ['PENDING', 'RUNNING'] },
+            },
+          },
         },
       },
       data: { status: MatchStatus.COMPLETED },

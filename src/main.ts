@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import * as express from 'express';
@@ -19,6 +19,12 @@ async function bootstrap() {
   });
 
   const configService = app.get(ConfigService);
+
+  if (!configService.get('VOD_ANALYSIS_ENABLED')) {
+    new Logger('Bootstrap').warn(
+      'VOD_ANALYSIS_ENABLED is false: VOD content analysis and related risk trust factors (verification code, score match) will not run for rooms without enqueued jobs. Enable in env for full stream-path auto-confirmation.',
+    );
+  }
 
   // Serve uploaded files (match result screenshots, dispute evidence, etc.) at /uploads
   const uploadDest = configService.fileUpload.uploadDest;

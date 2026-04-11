@@ -1,6 +1,7 @@
 import {
   Controller,
   Post,
+  Patch,
   Get,
   Body,
   Param,
@@ -17,6 +18,8 @@ import { JoinRoomDto } from './dto/join-room.dto';
 import { EndMatchDto } from './dto/end-match.dto';
 import { SubmitStreamDto } from './dto/submit-stream.dto';
 import { ActivateStreamDto } from './dto/activate-stream.dto';
+import { ConfirmTeamDto } from './dto/confirm-team.dto';
+import { SetStreamPresentationDto } from './dto/set-stream-presentation.dto';
 import { response } from '../common/utils/response.util';
 
 @ApiTags('Match Rooms')
@@ -149,6 +152,41 @@ export class MatchRoomController {
     return response(room, 'Replay links refreshed');
   }
 
+  @Post(':roomCode/confirm-team')
+  @ApiOperation({
+    summary:
+      'Confirm detected club key for this league season (team-mapping trust signal)',
+  })
+  async confirmTeam(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+    @Body() dto: ConfirmTeamDto,
+  ) {
+    const result = await this.matchRoomService.confirmTeamForRoom(
+      roomCode,
+      user.id,
+      dto.clubKey,
+    );
+    return response(result, 'Team selection saved');
+  }
+
+  @Patch(':roomCode/stream-presentation')
+  @ApiOperation({
+    summary: 'Set HOME/AWAY side and optional kit color before kickoff (stream overlay context)',
+  })
+  async setStreamPresentation(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+    @Body() dto: SetStreamPresentationDto,
+  ) {
+    const result = await this.matchRoomService.setStreamPresentationForRoom(
+      roomCode,
+      user.id,
+      { side: dto.side, kitColor: dto.kitColor },
+    );
+    return response(result, 'Stream presentation updated');
+  }
+
   @Post(':roomCode/stream')
   @ApiOperation({
     summary: 'Submit a Twitch or YouTube stream URL for this match room',
@@ -168,8 +206,11 @@ export class MatchRoomController {
 
   @Get(':roomCode')
   @ApiOperation({ summary: 'Get match room details by room code' })
-  async getRoom(@Param('roomCode') roomCode: string) {
-    const room = await this.matchRoomService.getRoomByCode(roomCode);
+  async getRoom(
+    @Param('roomCode') roomCode: string,
+    @CurrentUser() user: { id: string },
+  ) {
+    const room = await this.matchRoomService.getRoomByCode(roomCode, user.id);
     return response(room, 'Room details');
   }
 }

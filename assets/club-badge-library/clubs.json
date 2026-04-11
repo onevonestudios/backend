@@ -1,0 +1,7472 @@
+{
+  "version": 3,
+  "generatedAt": "2026-04-09T15:50:45.964Z",
+  "note": "Slugs are filesystem-safe keys; add matching PNG/WebP/JPEG as {slug}.{ext} for crest matching.",
+  "count": 1866,
+  "clubs": [
+    {
+      "slug": "1_fc_heidenheim",
+      "name": "1. FC Heidenheim"
+    },
+    {
+      "slug": "1_fc_kaiserslautern",
+      "name": "1. FC Kaiserslautern"
+    },
+    {
+      "slug": "1_fc_kaiserslautern_2",
+      "name": "1. FC Kaiserslautern"
+    },
+    {
+      "slug": "1_fc_koln",
+      "name": "1. FC Köln"
+    },
+    {
+      "slug": "1_fc_koln_2",
+      "name": "1. FC Köln"
+    },
+    {
+      "slug": "1_fc_magdeburg",
+      "name": "1. FC Magdeburg"
+    },
+    {
+      "slug": "1_fc_magdeburg_2",
+      "name": "1. FC Magdeburg"
+    },
+    {
+      "slug": "1_fc_nurnberg",
+      "name": "1. FC Nürnberg"
+    },
+    {
+      "slug": "1_fc_nurnberg_2",
+      "name": "1. FC Nürnberg"
+    },
+    {
+      "slug": "1_fc_saarbrucken",
+      "name": "1. FC Saarbrücken"
+    },
+    {
+      "slug": "1_fc_saarbrucken_2",
+      "name": "1. FC Saarbrücken"
+    },
+    {
+      "slug": "1_fc_union_berlin",
+      "name": "1. FC Union Berlin"
+    },
+    {
+      "slug": "1_ffc_turbine_potsdam",
+      "name": "1. FFC Turbine Potsdam"
+    },
+    {
+      "slug": "1_ffc_turbine_potsdam_2",
+      "name": "1. FFC Turbine Potsdam"
+    },
+    {
+      "slug": "1_fsv_mainz_05",
+      "name": "1. FSV Mainz 05"
+    },
+    {
+      "slug": "12_de_octubre",
+      "name": "12 de Octubre"
+    },
+    {
+      "slug": "12_de_octubre_2",
+      "name": "12 de Octubre"
+    },
+    {
+      "slug": "aberdeen",
+      "name": "Aberdeen"
+    },
+    {
+      "slug": "aberdeen_fc",
+      "name": "Aberdeen FC"
+    },
+    {
+      "slug": "aberdeen_fc_2",
+      "name": "Aberdeen FC"
+    },
+    {
+      "slug": "ac_milan",
+      "name": "AC Milan"
+    },
+    {
+      "slug": "ac_milan_women",
+      "name": "AC Milan Women"
+    },
+    {
+      "slug": "ac_milan_women_2",
+      "name": "AC Milan Women"
+    },
+    {
+      "slug": "ac_pisa_1909",
+      "name": "AC Pisa 1909"
+    },
+    {
+      "slug": "ac_pisa_1909_2",
+      "name": "AC Pisa 1909"
+    },
+    {
+      "slug": "ac_reggiana_1919",
+      "name": "AC Reggiana 1919"
+    },
+    {
+      "slug": "ac_reggiana_1919_2",
+      "name": "AC Reggiana 1919"
+    },
+    {
+      "slug": "academico_de_viseu",
+      "name": "Académico de Viseu"
+    },
+    {
+      "slug": "academico_de_viseu_2",
+      "name": "Académico de Viseu"
+    },
+    {
+      "slug": "accrington_stanley_fc",
+      "name": "Accrington Stanley FC"
+    },
+    {
+      "slug": "accrington_stanley_fc_2",
+      "name": "Accrington Stanley FC"
+    },
+    {
+      "slug": "ad_alcorcon",
+      "name": "AD Alcorcón"
+    },
+    {
+      "slug": "ad_alcorcon_2",
+      "name": "AD Alcorcón"
+    },
+    {
+      "slug": "ad_ceuta_fc",
+      "name": "AD Ceuta FC"
+    },
+    {
+      "slug": "ad_ceuta_fc_2",
+      "name": "AD Ceuta FC"
+    },
+    {
+      "slug": "adana_demirspor",
+      "name": "Adana Demirspor"
+    },
+    {
+      "slug": "adana_demirspor_2",
+      "name": "Adana Demirspor"
+    },
+    {
+      "slug": "adana_demirspor_3",
+      "name": "Adana Demirspor"
+    },
+    {
+      "slug": "additional_clubs_merge_into_clubs_json_via_yarn_merge_club_names_in_backend",
+      "name": "# Additional clubs (merge into clubs.json via yarn merge-club-names in backend)"
+    },
+    {
+      "slug": "additional_clubs_merge_into_clubs_json_via_yarn_merge_club_names_in_backend_2",
+      "name": "# Additional clubs (merge into clubs.json via yarn merge-club-names in backend)"
+    },
+    {
+      "slug": "adelaide_united",
+      "name": "Adelaide United"
+    },
+    {
+      "slug": "adelaide_united_fc",
+      "name": "Adelaide United FC"
+    },
+    {
+      "slug": "adelaide_united_fc_2",
+      "name": "Adelaide United FC"
+    },
+    {
+      "slug": "ado_den_haag",
+      "name": "ADO Den Haag"
+    },
+    {
+      "slug": "ado_den_haag_2",
+      "name": "ADO Den Haag"
+    },
+    {
+      "slug": "adt_tarma",
+      "name": "ADT Tarma"
+    },
+    {
+      "slug": "adt_tarma_2",
+      "name": "ADT Tarma"
+    },
+    {
+      "slug": "aduana_stars_fc",
+      "name": "Aduana Stars FC"
+    },
+    {
+      "slug": "aduana_stars_fc_2",
+      "name": "Aduana Stars FC"
+    },
+    {
+      "slug": "aek_athens",
+      "name": "AEK Athens"
+    },
+    {
+      "slug": "aek_athens_2",
+      "name": "AEK Athens"
+    },
+    {
+      "slug": "ael_limassol",
+      "name": "AEL Limassol"
+    },
+    {
+      "slug": "ael_limassol_2",
+      "name": "AEL Limassol"
+    },
+    {
+      "slug": "afc_bournemouth",
+      "name": "AFC Bournemouth"
+    },
+    {
+      "slug": "afc_leopards",
+      "name": "AFC Leopards"
+    },
+    {
+      "slug": "afc_leopards_2",
+      "name": "AFC Leopards"
+    },
+    {
+      "slug": "afc_wimbledon",
+      "name": "AFC Wimbledon"
+    },
+    {
+      "slug": "afc_wimbledon_2",
+      "name": "AFC Wimbledon"
+    },
+    {
+      "slug": "afc_wimbledon_3",
+      "name": "AFC Wimbledon"
+    },
+    {
+      "slug": "afc_wimbledon_4",
+      "name": "AFC Wimbledon"
+    },
+    {
+      "slug": "africa_extra",
+      "name": "# Africa extra"
+    },
+    {
+      "slug": "africa_extra_2",
+      "name": "# Africa extra"
+    },
+    {
+      "slug": "agf_aarhus",
+      "name": "AGF Aarhus"
+    },
+    {
+      "slug": "agf_aarhus_2",
+      "name": "AGF Aarhus"
+    },
+    {
+      "slug": "aguilas_doradas",
+      "name": "Águilas Doradas"
+    },
+    {
+      "slug": "aguilas_doradas_2",
+      "name": "Águilas Doradas"
+    },
+    {
+      "slug": "aik_fotboll",
+      "name": "AIK Fotboll"
+    },
+    {
+      "slug": "aik_fotboll_2",
+      "name": "AIK Fotboll"
+    },
+    {
+      "slug": "aj_auxerre",
+      "name": "AJ Auxerre"
+    },
+    {
+      "slug": "aj_auxerre_2",
+      "name": "AJ Auxerre"
+    },
+    {
+      "slug": "aj_auxerre_3",
+      "name": "AJ Auxerre"
+    },
+    {
+      "slug": "ajax",
+      "name": "Ajax"
+    },
+    {
+      "slug": "al_adalah",
+      "name": "Al Adalah"
+    },
+    {
+      "slug": "al_ahli",
+      "name": "Al Ahli"
+    },
+    {
+      "slug": "al_ahli_saudi_fc",
+      "name": "Al-Ahli Saudi FC"
+    },
+    {
+      "slug": "al_ahli_saudi_fc_2",
+      "name": "Al-Ahli Saudi FC"
+    },
+    {
+      "slug": "al_ahly",
+      "name": "Al Ahly"
+    },
+    {
+      "slug": "al_ahly_sc",
+      "name": "Al Ahly SC"
+    },
+    {
+      "slug": "al_ahly_sc_2",
+      "name": "Al Ahly SC"
+    },
+    {
+      "slug": "al_ahly_shendi",
+      "name": "Al-Ahly Shendi"
+    },
+    {
+      "slug": "al_ahly_shendi_2",
+      "name": "Al-Ahly Shendi"
+    },
+    {
+      "slug": "al_ain_fc",
+      "name": "Al-Ain FC"
+    },
+    {
+      "slug": "al_ain_fc_2",
+      "name": "Al-Ain FC"
+    },
+    {
+      "slug": "al_arabi_sc",
+      "name": "Al-Arabi SC"
+    },
+    {
+      "slug": "al_arabi_sc_2",
+      "name": "Al-Arabi SC"
+    },
+    {
+      "slug": "al_duhail_sc",
+      "name": "Al-Duhail SC"
+    },
+    {
+      "slug": "al_duhail_sc_2",
+      "name": "Al-Duhail SC"
+    },
+    {
+      "slug": "al_ettifaq",
+      "name": "Al Ettifaq"
+    },
+    {
+      "slug": "al_ettifaq_fc",
+      "name": "Al-Ettifaq FC"
+    },
+    {
+      "slug": "al_ettifaq_fc_2",
+      "name": "Al-Ettifaq FC"
+    },
+    {
+      "slug": "al_fateh",
+      "name": "Al Fateh"
+    },
+    {
+      "slug": "al_fateh_sc",
+      "name": "Al-Fateh SC"
+    },
+    {
+      "slug": "al_fateh_sc_2",
+      "name": "Al-Fateh SC"
+    },
+    {
+      "slug": "al_fayha_fc",
+      "name": "Al-Fayha FC"
+    },
+    {
+      "slug": "al_fayha_fc_2",
+      "name": "Al-Fayha FC"
+    },
+    {
+      "slug": "al_feiha",
+      "name": "Al Feiha"
+    },
+    {
+      "slug": "al_gharafa_sc",
+      "name": "Al-Gharafa SC"
+    },
+    {
+      "slug": "al_gharafa_sc_2",
+      "name": "Al-Gharafa SC"
+    },
+    {
+      "slug": "al_hazem",
+      "name": "Al Hazem"
+    },
+    {
+      "slug": "al_hilal",
+      "name": "Al Hilal"
+    },
+    {
+      "slug": "al_hilal_omdurman",
+      "name": "Al-Hilal Omdurman"
+    },
+    {
+      "slug": "al_hilal_omdurman_2",
+      "name": "Al-Hilal Omdurman"
+    },
+    {
+      "slug": "al_hilal_sfc",
+      "name": "Al-Hilal SFC"
+    },
+    {
+      "slug": "al_hilal_sfc_2",
+      "name": "Al-Hilal SFC"
+    },
+    {
+      "slug": "al_ittihad",
+      "name": "Al Ittihad"
+    },
+    {
+      "slug": "al_ittihad_club",
+      "name": "Al-Ittihad Club"
+    },
+    {
+      "slug": "al_ittihad_club_2",
+      "name": "Al-Ittihad Club"
+    },
+    {
+      "slug": "al_jazira_club",
+      "name": "Al-Jazira Club"
+    },
+    {
+      "slug": "al_jazira_club_2",
+      "name": "Al-Jazira Club"
+    },
+    {
+      "slug": "al_khaleej",
+      "name": "Al Khaleej"
+    },
+    {
+      "slug": "al_khaleej_fc",
+      "name": "Al-Khaleej FC"
+    },
+    {
+      "slug": "al_khaleej_fc_2",
+      "name": "Al-Khaleej FC"
+    },
+    {
+      "slug": "al_masry_sc",
+      "name": "Al Masry SC"
+    },
+    {
+      "slug": "al_masry_sc_2",
+      "name": "Al Masry SC"
+    },
+    {
+      "slug": "al_merrikh_sc",
+      "name": "Al-Merrikh SC"
+    },
+    {
+      "slug": "al_merrikh_sc_2",
+      "name": "Al-Merrikh SC"
+    },
+    {
+      "slug": "al_najmah",
+      "name": "Al Najmah"
+    },
+    {
+      "slug": "al_nassr",
+      "name": "Al Nassr"
+    },
+    {
+      "slug": "al_nassr_fc",
+      "name": "Al-Nassr FC"
+    },
+    {
+      "slug": "al_nassr_fc_2",
+      "name": "Al-Nassr FC"
+    },
+    {
+      "slug": "al_okhdood",
+      "name": "Al Okhdood"
+    },
+    {
+      "slug": "al_okhdood_club",
+      "name": "Al-Okhdood Club"
+    },
+    {
+      "slug": "al_okhdood_club_2",
+      "name": "Al-Okhdood Club"
+    },
+    {
+      "slug": "al_quwa_al_jawiya",
+      "name": "Al-Quwa Al-Jawiya"
+    },
+    {
+      "slug": "al_quwa_al_jawiya_2",
+      "name": "Al-Quwa Al-Jawiya"
+    },
+    {
+      "slug": "al_raed",
+      "name": "Al Raed"
+    },
+    {
+      "slug": "al_raed_fc",
+      "name": "Al-Raed FC"
+    },
+    {
+      "slug": "al_raed_fc_2",
+      "name": "Al-Raed FC"
+    },
+    {
+      "slug": "al_rayyan_sc",
+      "name": "Al-Rayyan SC"
+    },
+    {
+      "slug": "al_rayyan_sc_2",
+      "name": "Al-Rayyan SC"
+    },
+    {
+      "slug": "al_riyadh",
+      "name": "Al Riyadh"
+    },
+    {
+      "slug": "al_riyadh_sc",
+      "name": "Al-Riyadh SC"
+    },
+    {
+      "slug": "al_riyadh_sc_2",
+      "name": "Al-Riyadh SC"
+    },
+    {
+      "slug": "al_sadd_sc",
+      "name": "Al-Sadd SC"
+    },
+    {
+      "slug": "al_sadd_sc_2",
+      "name": "Al-Sadd SC"
+    },
+    {
+      "slug": "al_shabab",
+      "name": "Al Shabab"
+    },
+    {
+      "slug": "al_shabab_fc",
+      "name": "Al-Shabab FC"
+    },
+    {
+      "slug": "al_shabab_fc_2",
+      "name": "Al-Shabab FC"
+    },
+    {
+      "slug": "al_shorta_sc",
+      "name": "Al-Shorta SC"
+    },
+    {
+      "slug": "al_shorta_sc_2",
+      "name": "Al-Shorta SC"
+    },
+    {
+      "slug": "al_taawoun",
+      "name": "Al Taawoun"
+    },
+    {
+      "slug": "al_taawoun_fc",
+      "name": "Al-Taawoun FC"
+    },
+    {
+      "slug": "al_taawoun_fc_2",
+      "name": "Al-Taawoun FC"
+    },
+    {
+      "slug": "al_wakrah_sc",
+      "name": "Al-Wakrah SC"
+    },
+    {
+      "slug": "al_wakrah_sc_2",
+      "name": "Al-Wakrah SC"
+    },
+    {
+      "slug": "al_wasl_fc",
+      "name": "Al-Wasl FC"
+    },
+    {
+      "slug": "al_wasl_fc_2",
+      "name": "Al-Wasl FC"
+    },
+    {
+      "slug": "al_wehda",
+      "name": "Al Wehda"
+    },
+    {
+      "slug": "al_wehda_fc",
+      "name": "Al-Wehda FC"
+    },
+    {
+      "slug": "al_wehda_fc_2",
+      "name": "Al-Wehda FC"
+    },
+    {
+      "slug": "al_zawraa_sc",
+      "name": "Al-Zawraa SC"
+    },
+    {
+      "slug": "al_zawraa_sc_2",
+      "name": "Al-Zawraa SC"
+    },
+    {
+      "slug": "alajuelense",
+      "name": "Alajuelense"
+    },
+    {
+      "slug": "alajuelense_2",
+      "name": "Alajuelense"
+    },
+    {
+      "slug": "alanyaspor",
+      "name": "Alanyaspor"
+    },
+    {
+      "slug": "alanyaspor_2",
+      "name": "Alanyaspor"
+    },
+    {
+      "slug": "alanyaspor_3",
+      "name": "Alanyaspor"
+    },
+    {
+      "slug": "albacete_balompie",
+      "name": "Albacete Balompié"
+    },
+    {
+      "slug": "albacete_balompie_2",
+      "name": "Albacete Balompié"
+    },
+    {
+      "slug": "almere_city",
+      "name": "Almere City"
+    },
+    {
+      "slug": "almere_city_fc",
+      "name": "Almere City FC"
+    },
+    {
+      "slug": "almere_city_fc_2",
+      "name": "Almere City FC"
+    },
+    {
+      "slug": "always_ready",
+      "name": "Always Ready"
+    },
+    {
+      "slug": "always_ready_2",
+      "name": "Always Ready"
+    },
+    {
+      "slug": "amazulu",
+      "name": "AmaZulu"
+    },
+    {
+      "slug": "amazulu_fc",
+      "name": "AmaZulu FC"
+    },
+    {
+      "slug": "amazulu_fc_2",
+      "name": "AmaZulu FC"
+    },
+    {
+      "slug": "america",
+      "name": "América"
+    },
+    {
+      "slug": "america_de_cali",
+      "name": "América de Cali"
+    },
+    {
+      "slug": "america_de_cali_2",
+      "name": "América de Cali"
+    },
+    {
+      "slug": "americas_extra",
+      "name": "# Americas extra"
+    },
+    {
+      "slug": "americas_extra_2",
+      "name": "# Americas extra"
+    },
+    {
+      "slug": "amiens_sc",
+      "name": "Amiens SC"
+    },
+    {
+      "slug": "amiens_sc_2",
+      "name": "Amiens SC"
+    },
+    {
+      "slug": "anderlecht",
+      "name": "Anderlecht"
+    },
+    {
+      "slug": "angers_sco",
+      "name": "Angers SCO"
+    },
+    {
+      "slug": "annecy_fc",
+      "name": "Annecy FC"
+    },
+    {
+      "slug": "annecy_fc_2",
+      "name": "Annecy FC"
+    },
+    {
+      "slug": "anorthosis_famagusta",
+      "name": "Anorthosis Famagusta"
+    },
+    {
+      "slug": "anorthosis_famagusta_2",
+      "name": "Anorthosis Famagusta"
+    },
+    {
+      "slug": "antalyaspor",
+      "name": "Antalyaspor"
+    },
+    {
+      "slug": "antalyaspor_2",
+      "name": "Antalyaspor"
+    },
+    {
+      "slug": "antalyaspor_3",
+      "name": "Antalyaspor"
+    },
+    {
+      "slug": "antigua_gfc",
+      "name": "Antigua GFC"
+    },
+    {
+      "slug": "antigua_gfc_2",
+      "name": "Antigua GFC"
+    },
+    {
+      "slug": "anyang",
+      "name": "Anyang"
+    },
+    {
+      "slug": "apoel_nicosia",
+      "name": "APOEL Nicosia"
+    },
+    {
+      "slug": "apoel_nicosia_2",
+      "name": "APOEL Nicosia"
+    },
+    {
+      "slug": "apollon_limassol",
+      "name": "Apollon Limassol"
+    },
+    {
+      "slug": "apollon_limassol_2",
+      "name": "Apollon Limassol"
+    },
+    {
+      "slug": "arema_fc",
+      "name": "Arema FC"
+    },
+    {
+      "slug": "arema_fc_2",
+      "name": "Arema FC"
+    },
+    {
+      "slug": "aris_thessaloniki",
+      "name": "Aris Thessaloniki"
+    },
+    {
+      "slug": "aris_thessaloniki_2",
+      "name": "Aris Thessaloniki"
+    },
+    {
+      "slug": "arminia_bielefeld",
+      "name": "Arminia Bielefeld"
+    },
+    {
+      "slug": "arminia_bielefeld_2",
+      "name": "Arminia Bielefeld"
+    },
+    {
+      "slug": "arouca",
+      "name": "Arouca"
+    },
+    {
+      "slug": "arsenal",
+      "name": "Arsenal"
+    },
+    {
+      "slug": "arsenal_wfc",
+      "name": "Arsenal WFC"
+    },
+    {
+      "slug": "arsenal_wfc_2",
+      "name": "Arsenal WFC"
+    },
+    {
+      "slug": "arsenal_women",
+      "name": "Arsenal Women"
+    },
+    {
+      "slug": "as_monaco",
+      "name": "AS Monaco"
+    },
+    {
+      "slug": "as_roma_women",
+      "name": "AS Roma Women"
+    },
+    {
+      "slug": "as_roma_women_2",
+      "name": "AS Roma Women"
+    },
+    {
+      "slug": "as_saint_etienne",
+      "name": "AS Saint-Étienne"
+    },
+    {
+      "slug": "as_saint_etienne_2",
+      "name": "AS Saint-Étienne"
+    },
+    {
+      "slug": "as_saint_etienne_3",
+      "name": "AS Saint-Étienne"
+    },
+    {
+      "slug": "as_vita_club",
+      "name": "AS Vita Club"
+    },
+    {
+      "slug": "as_vita_club_2",
+      "name": "AS Vita Club"
+    },
+    {
+      "slug": "asante_kotoko_sc",
+      "name": "Asante Kotoko SC"
+    },
+    {
+      "slug": "asante_kotoko_sc_2",
+      "name": "Asante Kotoko SC"
+    },
+    {
+      "slug": "asteras_tripolis",
+      "name": "Asteras Tripolis"
+    },
+    {
+      "slug": "asteras_tripolis_2",
+      "name": "Asteras Tripolis"
+    },
+    {
+      "slug": "aston_villa",
+      "name": "Aston Villa"
+    },
+    {
+      "slug": "aston_villa_women",
+      "name": "Aston Villa Women"
+    },
+    {
+      "slug": "aston_villa_women_2",
+      "name": "Aston Villa Women"
+    },
+    {
+      "slug": "atalanta",
+      "name": "Atalanta"
+    },
+    {
+      "slug": "athletic_club",
+      "name": "Athletic Club"
+    },
+    {
+      "slug": "athletic_club_femenino",
+      "name": "Athletic Club Femenino"
+    },
+    {
+      "slug": "athletic_club_femenino_2",
+      "name": "Athletic Club Femenino"
+    },
+    {
+      "slug": "athletico_paranaense",
+      "name": "Athletico Paranaense"
+    },
+    {
+      "slug": "atk_mohun_bagan",
+      "name": "ATK Mohun Bagan"
+    },
+    {
+      "slug": "atk_mohun_bagan_2",
+      "name": "ATK Mohun Bagan"
+    },
+    {
+      "slug": "atlanta_united",
+      "name": "Atlanta United"
+    },
+    {
+      "slug": "atlas",
+      "name": "Atlas"
+    },
+    {
+      "slug": "atletico_de_madrid_femenino",
+      "name": "Atlético de Madrid Femenino"
+    },
+    {
+      "slug": "atletico_de_madrid_femenino_2",
+      "name": "Atlético de Madrid Femenino"
+    },
+    {
+      "slug": "atletico_junior",
+      "name": "Atlético Junior"
+    },
+    {
+      "slug": "atletico_junior_2",
+      "name": "Atlético Junior"
+    },
+    {
+      "slug": "atletico_madrid",
+      "name": "Atlético Madrid"
+    },
+    {
+      "slug": "atletico_mineiro",
+      "name": "Atlético Mineiro"
+    },
+    {
+      "slug": "atletico_nacional",
+      "name": "Atlético Nacional"
+    },
+    {
+      "slug": "atletico_nacional_2",
+      "name": "Atlético Nacional"
+    },
+    {
+      "slug": "atletico_ottawa",
+      "name": "Atlético Ottawa"
+    },
+    {
+      "slug": "atletico_ottawa_2",
+      "name": "Atlético Ottawa"
+    },
+    {
+      "slug": "atromitos_athens",
+      "name": "Atromitos Athens"
+    },
+    {
+      "slug": "atromitos_athens_2",
+      "name": "Atromitos Athens"
+    },
+    {
+      "slug": "aucas",
+      "name": "Aucas"
+    },
+    {
+      "slug": "aucas_2",
+      "name": "Aucas"
+    },
+    {
+      "slug": "auckland_fc",
+      "name": "Auckland FC"
+    },
+    {
+      "slug": "auckland_fc_2",
+      "name": "Auckland FC"
+    },
+    {
+      "slug": "auckland_fc_3",
+      "name": "Auckland FC"
+    },
+    {
+      "slug": "audax_italiano",
+      "name": "Audax Italiano"
+    },
+    {
+      "slug": "audax_italiano_2",
+      "name": "Audax Italiano"
+    },
+    {
+      "slug": "austin_fc",
+      "name": "Austin FC"
+    },
+    {
+      "slug": "avs",
+      "name": "AVS"
+    },
+    {
+      "slug": "avs_futebol_sad",
+      "name": "AVS Futebol SAD"
+    },
+    {
+      "slug": "avs_futebol_sad_2",
+      "name": "AVS Futebol SAD"
+    },
+    {
+      "slug": "az_alkmaar",
+      "name": "AZ Alkmaar"
+    },
+    {
+      "slug": "azam_fc",
+      "name": "Azam FC"
+    },
+    {
+      "slug": "azam_fc_2",
+      "name": "Azam FC"
+    },
+    {
+      "slug": "bahia",
+      "name": "Bahia"
+    },
+    {
+      "slug": "bala_town_fc",
+      "name": "Bala Town FC"
+    },
+    {
+      "slug": "bala_town_fc_2",
+      "name": "Bala Town FC"
+    },
+    {
+      "slug": "bali_united",
+      "name": "Bali United"
+    },
+    {
+      "slug": "bali_united_2",
+      "name": "Bali United"
+    },
+    {
+      "slug": "bandari_fc",
+      "name": "Bandari FC"
+    },
+    {
+      "slug": "bandari_fc_2",
+      "name": "Bandari FC"
+    },
+    {
+      "slug": "banfield",
+      "name": "Banfield"
+    },
+    {
+      "slug": "baniyas_club",
+      "name": "Baniyas Club"
+    },
+    {
+      "slug": "baniyas_club_2",
+      "name": "Baniyas Club"
+    },
+    {
+      "slug": "barcelona",
+      "name": "Barcelona"
+    },
+    {
+      "slug": "barcelona_femeni",
+      "name": "Barcelona Femení"
+    },
+    {
+      "slug": "barcelona_sporting_club",
+      "name": "Barcelona Sporting Club"
+    },
+    {
+      "slug": "barcelona_sporting_club_2",
+      "name": "Barcelona Sporting Club"
+    },
+    {
+      "slug": "barnsley_fc",
+      "name": "Barnsley FC"
+    },
+    {
+      "slug": "barnsley_fc_2",
+      "name": "Barnsley FC"
+    },
+    {
+      "slug": "barrow_afc",
+      "name": "Barrow AFC"
+    },
+    {
+      "slug": "barrow_afc_2",
+      "name": "Barrow AFC"
+    },
+    {
+      "slug": "barry_town_united_fc",
+      "name": "Barry Town United FC"
+    },
+    {
+      "slug": "barry_town_united_fc_2",
+      "name": "Barry Town United FC"
+    },
+    {
+      "slug": "basaksehir",
+      "name": "Başakşehir"
+    },
+    {
+      "slug": "bayer_leverkusen",
+      "name": "Bayer Leverkusen"
+    },
+    {
+      "slug": "bayern_munich",
+      "name": "Bayern Munich"
+    },
+    {
+      "slug": "beerschot",
+      "name": "Beerschot"
+    },
+    {
+      "slug": "beijing_guoan",
+      "name": "Beijing Guoan"
+    },
+    {
+      "slug": "beitar_jerusalem_fc",
+      "name": "Beitar Jerusalem FC"
+    },
+    {
+      "slug": "beitar_jerusalem_fc_2",
+      "name": "Beitar Jerusalem FC"
+    },
+    {
+      "slug": "belgrano",
+      "name": "Belgrano"
+    },
+    {
+      "slug": "bendel_insurance_fc",
+      "name": "Bendel Insurance FC"
+    },
+    {
+      "slug": "bendel_insurance_fc_2",
+      "name": "Bendel Insurance FC"
+    },
+    {
+      "slug": "benfica",
+      "name": "Benfica"
+    },
+    {
+      "slug": "bengaluru_fc",
+      "name": "Bengaluru FC"
+    },
+    {
+      "slug": "bengaluru_fc_2",
+      "name": "Bengaluru FC"
+    },
+    {
+      "slug": "berekum_chelsea_fc",
+      "name": "Berekum Chelsea FC"
+    },
+    {
+      "slug": "berekum_chelsea_fc_2",
+      "name": "Berekum Chelsea FC"
+    },
+    {
+      "slug": "besiktas",
+      "name": "Beşiktaş"
+    },
+    {
+      "slug": "bg_pathum_united",
+      "name": "BG Pathum United"
+    },
+    {
+      "slug": "bg_pathum_united_2",
+      "name": "BG Pathum United"
+    },
+    {
+      "slug": "birmingham_city_fc",
+      "name": "Birmingham City FC"
+    },
+    {
+      "slug": "birmingham_city_fc_2",
+      "name": "Birmingham City FC"
+    },
+    {
+      "slug": "bk_hacken",
+      "name": "BK Häcken"
+    },
+    {
+      "slug": "bk_hacken_2",
+      "name": "BK Häcken"
+    },
+    {
+      "slug": "blackburn_rovers_fc",
+      "name": "Blackburn Rovers FC"
+    },
+    {
+      "slug": "blackburn_rovers_fc_2",
+      "name": "Blackburn Rovers FC"
+    },
+    {
+      "slug": "blackpool_fc",
+      "name": "Blackpool FC"
+    },
+    {
+      "slug": "blackpool_fc_2",
+      "name": "Blackpool FC"
+    },
+    {
+      "slug": "blooming",
+      "name": "Blooming"
+    },
+    {
+      "slug": "blooming_2",
+      "name": "Blooming"
+    },
+    {
+      "slug": "boavista",
+      "name": "Boavista"
+    },
+    {
+      "slug": "boca_juniors",
+      "name": "Boca Juniors"
+    },
+    {
+      "slug": "bod_glimt",
+      "name": "Bodø/Glimt"
+    },
+    {
+      "slug": "bod_glimt_2",
+      "name": "Bodø/Glimt"
+    },
+    {
+      "slug": "bodrumspor",
+      "name": "Bodrumspor"
+    },
+    {
+      "slug": "bohemian_fc",
+      "name": "Bohemian FC"
+    },
+    {
+      "slug": "bohemian_fc_2",
+      "name": "Bohemian FC"
+    },
+    {
+      "slug": "bologna",
+      "name": "Bologna"
+    },
+    {
+      "slug": "bolton_wanderers_fc",
+      "name": "Bolton Wanderers FC"
+    },
+    {
+      "slug": "bolton_wanderers_fc_2",
+      "name": "Bolton Wanderers FC"
+    },
+    {
+      "slug": "borussia_dortmund",
+      "name": "Borussia Dortmund"
+    },
+    {
+      "slug": "borussia_monchengladbach",
+      "name": "Borussia Mönchengladbach"
+    },
+    {
+      "slug": "botafogo",
+      "name": "Botafogo"
+    },
+    {
+      "slug": "br_ndby_if",
+      "name": "Brøndby IF"
+    },
+    {
+      "slug": "br_ndby_if_2",
+      "name": "Brøndby IF"
+    },
+    {
+      "slug": "bradford_city_afc",
+      "name": "Bradford City AFC"
+    },
+    {
+      "slug": "bradford_city_afc_2",
+      "name": "Bradford City AFC"
+    },
+    {
+      "slug": "braga",
+      "name": "Braga"
+    },
+    {
+      "slug": "bragantino",
+      "name": "Bragantino"
+    },
+    {
+      "slug": "brentford",
+      "name": "Brentford"
+    },
+    {
+      "slug": "brescia_calcio",
+      "name": "Brescia Calcio"
+    },
+    {
+      "slug": "brescia_calcio_2",
+      "name": "Brescia Calcio"
+    },
+    {
+      "slug": "brighton_and_hove_albion",
+      "name": "Brighton & Hove Albion"
+    },
+    {
+      "slug": "brighton_and_hove_albion_women",
+      "name": "Brighton & Hove Albion Women"
+    },
+    {
+      "slug": "brighton_and_hove_albion_women_2",
+      "name": "Brighton & Hove Albion Women"
+    },
+    {
+      "slug": "brisbane_roar",
+      "name": "Brisbane Roar"
+    },
+    {
+      "slug": "brisbane_roar_fc",
+      "name": "Brisbane Roar FC"
+    },
+    {
+      "slug": "brisbane_roar_fc_2",
+      "name": "Brisbane Roar FC"
+    },
+    {
+      "slug": "bristol_city_fc",
+      "name": "Bristol City FC"
+    },
+    {
+      "slug": "bristol_city_fc_2",
+      "name": "Bristol City FC"
+    },
+    {
+      "slug": "bristol_rovers_fc",
+      "name": "Bristol Rovers FC"
+    },
+    {
+      "slug": "bristol_rovers_fc_2",
+      "name": "Bristol Rovers FC"
+    },
+    {
+      "slug": "bsc_young_boys",
+      "name": "BSC Young Boys"
+    },
+    {
+      "slug": "bsc_young_boys_2",
+      "name": "BSC Young Boys"
+    },
+    {
+      "slug": "burgos_cf",
+      "name": "Burgos CF"
+    },
+    {
+      "slug": "burgos_cf_2",
+      "name": "Burgos CF"
+    },
+    {
+      "slug": "buriram_united_fc",
+      "name": "Buriram United FC"
+    },
+    {
+      "slug": "buriram_united_fc_2",
+      "name": "Buriram United FC"
+    },
+    {
+      "slug": "burton_albion_fc",
+      "name": "Burton Albion FC"
+    },
+    {
+      "slug": "burton_albion_fc_2",
+      "name": "Burton Albion FC"
+    },
+    {
+      "slug": "ca_osasuna",
+      "name": "CA Osasuna"
+    },
+    {
+      "slug": "cadiz_cf",
+      "name": "Cádiz CF"
+    },
+    {
+      "slug": "cadiz_cf_2",
+      "name": "Cádiz CF"
+    },
+    {
+      "slug": "caernarfon_town_fc",
+      "name": "Caernarfon Town FC"
+    },
+    {
+      "slug": "caernarfon_town_fc_2",
+      "name": "Caernarfon Town FC"
+    },
+    {
+      "slug": "cagliari",
+      "name": "Cagliari"
+    },
+    {
+      "slug": "cai",
+      "name": "CAI"
+    },
+    {
+      "slug": "cai_2",
+      "name": "CAI"
+    },
+    {
+      "slug": "cambridge_united_fc",
+      "name": "Cambridge United FC"
+    },
+    {
+      "slug": "cambridge_united_fc_2",
+      "name": "Cambridge United FC"
+    },
+    {
+      "slug": "cape_town_city",
+      "name": "Cape Town City"
+    },
+    {
+      "slug": "cape_town_city_fc",
+      "name": "Cape Town City FC"
+    },
+    {
+      "slug": "cape_town_city_fc_2",
+      "name": "Cape Town City FC"
+    },
+    {
+      "slug": "caracas_fc",
+      "name": "Caracas FC"
+    },
+    {
+      "slug": "caracas_fc_2",
+      "name": "Caracas FC"
+    },
+    {
+      "slug": "cardiff_city_fc",
+      "name": "Cardiff City FC"
+    },
+    {
+      "slug": "cardiff_city_fc_2",
+      "name": "Cardiff City FC"
+    },
+    {
+      "slug": "cardiff_metropolitan_university_fc",
+      "name": "Cardiff Metropolitan University FC"
+    },
+    {
+      "slug": "cardiff_metropolitan_university_fc_2",
+      "name": "Cardiff Metropolitan University FC"
+    },
+    {
+      "slug": "carlisle_united_fc",
+      "name": "Carlisle United FC"
+    },
+    {
+      "slug": "carlisle_united_fc_2",
+      "name": "Carlisle United FC"
+    },
+    {
+      "slug": "carlos_a_mannucci",
+      "name": "Carlos A. Mannucci"
+    },
+    {
+      "slug": "carlos_a_mannucci_2",
+      "name": "Carlos A. Mannucci"
+    },
+    {
+      "slug": "carrarese",
+      "name": "Carrarese"
+    },
+    {
+      "slug": "carrarese_2",
+      "name": "Carrarese"
+    },
+    {
+      "slug": "carrarese_calcio",
+      "name": "Carrarese Calcio"
+    },
+    {
+      "slug": "carrarese_calcio_2",
+      "name": "Carrarese Calcio"
+    },
+    {
+      "slug": "cartagines",
+      "name": "Cartaginés"
+    },
+    {
+      "slug": "cartagines_2",
+      "name": "Cartaginés"
+    },
+    {
+      "slug": "casa_pia",
+      "name": "Casa Pia"
+    },
+    {
+      "slug": "casa_pia_ac",
+      "name": "Casa Pia AC"
+    },
+    {
+      "slug": "casa_pia_ac_2",
+      "name": "Casa Pia AC"
+    },
+    {
+      "slug": "cavalry_fc",
+      "name": "Cavalry FC"
+    },
+    {
+      "slug": "cavalry_fc_2",
+      "name": "Cavalry FC"
+    },
+    {
+      "slug": "caykur_rizespor",
+      "name": "Çaykur Rizespor"
+    },
+    {
+      "slug": "caykur_rizespor_2",
+      "name": "Çaykur Rizespor"
+    },
+    {
+      "slug": "cd_castellon",
+      "name": "CD Castellón"
+    },
+    {
+      "slug": "cd_castellon_2",
+      "name": "CD Castellón"
+    },
+    {
+      "slug": "cd_leganes",
+      "name": "CD Leganés"
+    },
+    {
+      "slug": "cd_leganes_2",
+      "name": "CD Leganés"
+    },
+    {
+      "slug": "cd_leganes_3",
+      "name": "CD Leganés"
+    },
+    {
+      "slug": "cd_lugo",
+      "name": "CD Lugo"
+    },
+    {
+      "slug": "cd_lugo_2",
+      "name": "CD Lugo"
+    },
+    {
+      "slug": "cd_mirandes",
+      "name": "CD Mirandés"
+    },
+    {
+      "slug": "cd_mirandes_2",
+      "name": "CD Mirandés"
+    },
+    {
+      "slug": "cd_olimpia",
+      "name": "CD Olimpia"
+    },
+    {
+      "slug": "cd_olimpia_2",
+      "name": "CD Olimpia"
+    },
+    {
+      "slug": "cd_tenerife",
+      "name": "CD Tenerife"
+    },
+    {
+      "slug": "cd_tenerife_2",
+      "name": "CD Tenerife"
+    },
+    {
+      "slug": "ceara",
+      "name": "Ceará"
+    },
+    {
+      "slug": "celtic",
+      "name": "Celtic"
+    },
+    {
+      "slug": "celtic_fc",
+      "name": "Celtic FC"
+    },
+    {
+      "slug": "celtic_fc_2",
+      "name": "Celtic FC"
+    },
+    {
+      "slug": "central_coast",
+      "name": "Central Coast"
+    },
+    {
+      "slug": "central_coast_mariners_fc",
+      "name": "Central Coast Mariners FC"
+    },
+    {
+      "slug": "central_coast_mariners_fc_2",
+      "name": "Central Coast Mariners FC"
+    },
+    {
+      "slug": "central_eastern_europe",
+      "name": "# Central / Eastern Europe"
+    },
+    {
+      "slug": "central_eastern_europe_2",
+      "name": "# Central / Eastern Europe"
+    },
+    {
+      "slug": "central_fc",
+      "name": "Central FC"
+    },
+    {
+      "slug": "central_fc_2",
+      "name": "Central FC"
+    },
+    {
+      "slug": "ceramica_cleopatra",
+      "name": "Ceramica Cleopatra"
+    },
+    {
+      "slug": "ceramica_cleopatra_2",
+      "name": "Ceramica Cleopatra"
+    },
+    {
+      "slug": "cercle_brugge",
+      "name": "Cercle Brugge"
+    },
+    {
+      "slug": "cerezo_osaka",
+      "name": "Cerezo Osaka"
+    },
+    {
+      "slug": "cerro_largo_fc",
+      "name": "Cerro Largo FC"
+    },
+    {
+      "slug": "cerro_largo_fc_2",
+      "name": "Cerro Largo FC"
+    },
+    {
+      "slug": "cerro_porteno",
+      "name": "Cerro Porteño"
+    },
+    {
+      "slug": "cerro_porteno_2",
+      "name": "Cerro Porteño"
+    },
+    {
+      "slug": "cesena_fc",
+      "name": "Cesena FC"
+    },
+    {
+      "slug": "cesena_fc_2",
+      "name": "Cesena FC"
+    },
+    {
+      "slug": "cf_montreal",
+      "name": "CF Montréal"
+    },
+    {
+      "slug": "cf_montreal_2",
+      "name": "CF Montréal"
+    },
+    {
+      "slug": "cf_montreal_3",
+      "name": "CF Montréal"
+    },
+    {
+      "slug": "cfr_cluj",
+      "name": "CFR Cluj"
+    },
+    {
+      "slug": "cfr_cluj_2",
+      "name": "CFR Cluj"
+    },
+    {
+      "slug": "chamois_niortais",
+      "name": "Chamois Niortais"
+    },
+    {
+      "slug": "chamois_niortais_2",
+      "name": "Chamois Niortais"
+    },
+    {
+      "slug": "charleroi",
+      "name": "Charleroi"
+    },
+    {
+      "slug": "charlotte_fc",
+      "name": "Charlotte FC"
+    },
+    {
+      "slug": "charlton_athletic_fc",
+      "name": "Charlton Athletic FC"
+    },
+    {
+      "slug": "charlton_athletic_fc_2",
+      "name": "Charlton Athletic FC"
+    },
+    {
+      "slug": "chelsea",
+      "name": "Chelsea"
+    },
+    {
+      "slug": "chelsea_women",
+      "name": "Chelsea Women"
+    },
+    {
+      "slug": "chelsea_women_2",
+      "name": "Chelsea Women"
+    },
+    {
+      "slug": "chelsea_women_3",
+      "name": "Chelsea Women"
+    },
+    {
+      "slug": "chengdu_rongcheng",
+      "name": "Chengdu Rongcheng"
+    },
+    {
+      "slug": "chennaiyin_fc",
+      "name": "Chennaiyin FC"
+    },
+    {
+      "slug": "chennaiyin_fc_2",
+      "name": "Chennaiyin FC"
+    },
+    {
+      "slug": "chicago_fire",
+      "name": "Chicago Fire"
+    },
+    {
+      "slug": "chippa_united_fc",
+      "name": "Chippa United FC"
+    },
+    {
+      "slug": "chippa_united_fc_2",
+      "name": "Chippa United FC"
+    },
+    {
+      "slug": "chonburi_fc",
+      "name": "Chonburi FC"
+    },
+    {
+      "slug": "chonburi_fc_2",
+      "name": "Chonburi FC"
+    },
+    {
+      "slug": "cienciano",
+      "name": "Cienciano"
+    },
+    {
+      "slug": "cienciano_2",
+      "name": "Cienciano"
+    },
+    {
+      "slug": "club_africain",
+      "name": "Club Africain"
+    },
+    {
+      "slug": "club_africain_2",
+      "name": "Club Africain"
+    },
+    {
+      "slug": "club_alianza_lima",
+      "name": "Club Alianza Lima"
+    },
+    {
+      "slug": "club_alianza_lima_2",
+      "name": "Club Alianza Lima"
+    },
+    {
+      "slug": "club_bolivar",
+      "name": "Club Bolívar"
+    },
+    {
+      "slug": "club_bolivar_2",
+      "name": "Club Bolívar"
+    },
+    {
+      "slug": "club_brugge",
+      "name": "Club Brugge"
+    },
+    {
+      "slug": "club_nacional_de_football",
+      "name": "Club Nacional de Football"
+    },
+    {
+      "slug": "club_nacional_de_football_2",
+      "name": "Club Nacional de Football"
+    },
+    {
+      "slug": "club_olimpia",
+      "name": "Club Olimpia"
+    },
+    {
+      "slug": "club_olimpia_2",
+      "name": "Club Olimpia"
+    },
+    {
+      "slug": "club_universidad_de_chile",
+      "name": "Club Universidad de Chile"
+    },
+    {
+      "slug": "club_universidad_de_chile_2",
+      "name": "Club Universidad de Chile"
+    },
+    {
+      "slug": "club_universitario_de_penarol",
+      "name": "Club Universitario de Peñarol"
+    },
+    {
+      "slug": "club_universitario_de_penarol_2",
+      "name": "Club Universitario de Peñarol"
+    },
+    {
+      "slug": "coastal_union_fc",
+      "name": "Coastal Union FC"
+    },
+    {
+      "slug": "coastal_union_fc_2",
+      "name": "Coastal Union FC"
+    },
+    {
+      "slug": "coban_imperial",
+      "name": "Cobán Imperial"
+    },
+    {
+      "slug": "coban_imperial_2",
+      "name": "Cobán Imperial"
+    },
+    {
+      "slug": "cobresal",
+      "name": "Cobresal"
+    },
+    {
+      "slug": "cobresal_2",
+      "name": "Cobresal"
+    },
+    {
+      "slug": "colchester_united_fc",
+      "name": "Colchester United FC"
+    },
+    {
+      "slug": "colchester_united_fc_2",
+      "name": "Colchester United FC"
+    },
+    {
+      "slug": "colo_colo",
+      "name": "Colo-Colo"
+    },
+    {
+      "slug": "colo_colo_2",
+      "name": "Colo-Colo"
+    },
+    {
+      "slug": "colorado_rapids",
+      "name": "Colorado Rapids"
+    },
+    {
+      "slug": "columbus_crew",
+      "name": "Columbus Crew"
+    },
+    {
+      "slug": "como_1907",
+      "name": "Como 1907"
+    },
+    {
+      "slug": "como_1907_2",
+      "name": "Como 1907"
+    },
+    {
+      "slug": "como_1907_3",
+      "name": "Como 1907"
+    },
+    {
+      "slug": "comunicaciones_fc",
+      "name": "Comunicaciones FC"
+    },
+    {
+      "slug": "comunicaciones_fc_2",
+      "name": "Comunicaciones FC"
+    },
+    {
+      "slug": "connah_s_quay_nomads_fc",
+      "name": "Connah's Quay Nomads FC"
+    },
+    {
+      "slug": "connah_s_quay_nomads_fc_2",
+      "name": "Connah's Quay Nomads FC"
+    },
+    {
+      "slug": "coquimbo_unido",
+      "name": "Coquimbo Unido"
+    },
+    {
+      "slug": "coquimbo_unido_2",
+      "name": "Coquimbo Unido"
+    },
+    {
+      "slug": "cordoba_cf",
+      "name": "Córdoba CF"
+    },
+    {
+      "slug": "cordoba_cf_2",
+      "name": "Córdoba CF"
+    },
+    {
+      "slug": "corinthians",
+      "name": "Corinthians"
+    },
+    {
+      "slug": "cork_city_fc",
+      "name": "Cork City FC"
+    },
+    {
+      "slug": "cork_city_fc_2",
+      "name": "Cork City FC"
+    },
+    {
+      "slug": "coventry_city_fc",
+      "name": "Coventry City FC"
+    },
+    {
+      "slug": "coventry_city_fc_2",
+      "name": "Coventry City FC"
+    },
+    {
+      "slug": "cr_belouizdad",
+      "name": "CR Belouizdad"
+    },
+    {
+      "slug": "cr_belouizdad_2",
+      "name": "CR Belouizdad"
+    },
+    {
+      "slug": "cracovia",
+      "name": "Cracovia"
+    },
+    {
+      "slug": "cracovia_2",
+      "name": "Cracovia"
+    },
+    {
+      "slug": "crawley_town_fc",
+      "name": "Crawley Town FC"
+    },
+    {
+      "slug": "crawley_town_fc_2",
+      "name": "Crawley Town FC"
+    },
+    {
+      "slug": "crewe_alexandra_fc",
+      "name": "Crewe Alexandra FC"
+    },
+    {
+      "slug": "crewe_alexandra_fc_2",
+      "name": "Crewe Alexandra FC"
+    },
+    {
+      "slug": "cruz_azul",
+      "name": "Cruz Azul"
+    },
+    {
+      "slug": "cruzeiro",
+      "name": "Cruzeiro"
+    },
+    {
+      "slug": "crystal_palace",
+      "name": "Crystal Palace"
+    },
+    {
+      "slug": "cs_constantine",
+      "name": "CS Constantine"
+    },
+    {
+      "slug": "cs_constantine_2",
+      "name": "CS Constantine"
+    },
+    {
+      "slug": "cs_emelec",
+      "name": "CS Emelec"
+    },
+    {
+      "slug": "cs_emelec_2",
+      "name": "CS Emelec"
+    },
+    {
+      "slug": "cs_sfaxien",
+      "name": "CS Sfaxien"
+    },
+    {
+      "slug": "cs_sfaxien_2",
+      "name": "CS Sfaxien"
+    },
+    {
+      "slug": "csd_municipal",
+      "name": "CSD Municipal"
+    },
+    {
+      "slug": "csd_municipal_2",
+      "name": "CSD Municipal"
+    },
+    {
+      "slug": "cuiaba",
+      "name": "Cuiabá"
+    },
+    {
+      "slug": "curico_unido",
+      "name": "Curicó Unido"
+    },
+    {
+      "slug": "curico_unido_2",
+      "name": "Curicó Unido"
+    },
+    {
+      "slug": "cusco_fc",
+      "name": "Cusco FC"
+    },
+    {
+      "slug": "cusco_fc_2",
+      "name": "Cusco FC"
+    },
+    {
+      "slug": "d_c_united",
+      "name": "D.C. United"
+    },
+    {
+      "slug": "dac_dunajska_streda",
+      "name": "DAC Dunajská Streda"
+    },
+    {
+      "slug": "dac_dunajska_streda_2",
+      "name": "DAC Dunajská Streda"
+    },
+    {
+      "slug": "daegu",
+      "name": "Daegu"
+    },
+    {
+      "slug": "daejeon",
+      "name": "Daejeon"
+    },
+    {
+      "slug": "damac",
+      "name": "Damac"
+    },
+    {
+      "slug": "damac_fc",
+      "name": "Damac FC"
+    },
+    {
+      "slug": "damac_fc_2",
+      "name": "Damac FC"
+    },
+    {
+      "slug": "danubio_fc",
+      "name": "Danubio FC"
+    },
+    {
+      "slug": "danubio_fc_2",
+      "name": "Danubio FC"
+    },
+    {
+      "slug": "dc_motema_pembe",
+      "name": "DC Motema Pembe"
+    },
+    {
+      "slug": "dc_motema_pembe_2",
+      "name": "DC Motema Pembe"
+    },
+    {
+      "slug": "de_graafschap",
+      "name": "De Graafschap"
+    },
+    {
+      "slug": "de_graafschap_2",
+      "name": "De Graafschap"
+    },
+    {
+      "slug": "defence_force",
+      "name": "Defence Force"
+    },
+    {
+      "slug": "defence_force_2",
+      "name": "Defence Force"
+    },
+    {
+      "slug": "defensa_y_justicia",
+      "name": "Defensa y Justicia"
+    },
+    {
+      "slug": "defensor_sporting",
+      "name": "Defensor Sporting"
+    },
+    {
+      "slug": "defensor_sporting_2",
+      "name": "Defensor Sporting"
+    },
+    {
+      "slug": "degerfors_if",
+      "name": "Degerfors IF"
+    },
+    {
+      "slug": "degerfors_if_2",
+      "name": "Degerfors IF"
+    },
+    {
+      "slug": "delfin_sc",
+      "name": "Delfín SC"
+    },
+    {
+      "slug": "delfin_sc_2",
+      "name": "Delfín SC"
+    },
+    {
+      "slug": "dender",
+      "name": "Dender"
+    },
+    {
+      "slug": "deportes_tolima",
+      "name": "Deportes Tolima"
+    },
+    {
+      "slug": "deportes_tolima_2",
+      "name": "Deportes Tolima"
+    },
+    {
+      "slug": "deportivo_alaves",
+      "name": "Deportivo Alaves"
+    },
+    {
+      "slug": "deportivo_cali",
+      "name": "Deportivo Cali"
+    },
+    {
+      "slug": "deportivo_cali_2",
+      "name": "Deportivo Cali"
+    },
+    {
+      "slug": "deportivo_la_coruna",
+      "name": "Deportivo La Coruña"
+    },
+    {
+      "slug": "deportivo_la_coruna_2",
+      "name": "Deportivo La Coruña"
+    },
+    {
+      "slug": "deportivo_tachira",
+      "name": "Deportivo Táchira"
+    },
+    {
+      "slug": "deportivo_tachira_2",
+      "name": "Deportivo Táchira"
+    },
+    {
+      "slug": "derby_county_fc",
+      "name": "Derby County FC"
+    },
+    {
+      "slug": "derby_county_fc_2",
+      "name": "Derby County FC"
+    },
+    {
+      "slug": "derry_city_fc",
+      "name": "Derry City FC"
+    },
+    {
+      "slug": "derry_city_fc_2",
+      "name": "Derry City FC"
+    },
+    {
+      "slug": "difaa_el_jadida",
+      "name": "Difaa El Jadida"
+    },
+    {
+      "slug": "difaa_el_jadida_2",
+      "name": "Difaa El Jadida"
+    },
+    {
+      "slug": "djurgardens_if",
+      "name": "Djurgårdens IF"
+    },
+    {
+      "slug": "djurgardens_if_2",
+      "name": "Djurgårdens IF"
+    },
+    {
+      "slug": "doncaster_rovers_fc",
+      "name": "Doncaster Rovers FC"
+    },
+    {
+      "slug": "doncaster_rovers_fc_2",
+      "name": "Doncaster Rovers FC"
+    },
+    {
+      "slug": "dreams_fc",
+      "name": "Dreams FC"
+    },
+    {
+      "slug": "dreams_fc_2",
+      "name": "Dreams FC"
+    },
+    {
+      "slug": "dundalk_fc",
+      "name": "Dundalk FC"
+    },
+    {
+      "slug": "dundalk_fc_2",
+      "name": "Dundalk FC"
+    },
+    {
+      "slug": "dundee",
+      "name": "Dundee"
+    },
+    {
+      "slug": "dundee_fc",
+      "name": "Dundee FC"
+    },
+    {
+      "slug": "dundee_fc_2",
+      "name": "Dundee FC"
+    },
+    {
+      "slug": "dundee_united",
+      "name": "Dundee United"
+    },
+    {
+      "slug": "dundee_united_fc",
+      "name": "Dundee United FC"
+    },
+    {
+      "slug": "dundee_united_fc_2",
+      "name": "Dundee United FC"
+    },
+    {
+      "slug": "dynamo_dresden",
+      "name": "Dynamo Dresden"
+    },
+    {
+      "slug": "dynamo_dresden_2",
+      "name": "Dynamo Dresden"
+    },
+    {
+      "slug": "ea_guingamp",
+      "name": "EA Guingamp"
+    },
+    {
+      "slug": "ea_guingamp_2",
+      "name": "EA Guingamp"
+    },
+    {
+      "slug": "east_bengal_fc",
+      "name": "East Bengal FC"
+    },
+    {
+      "slug": "east_bengal_fc_2",
+      "name": "East Bengal FC"
+    },
+    {
+      "slug": "eintracht_braunschweig",
+      "name": "Eintracht Braunschweig"
+    },
+    {
+      "slug": "eintracht_braunschweig_2",
+      "name": "Eintracht Braunschweig"
+    },
+    {
+      "slug": "eintracht_frankfurt",
+      "name": "Eintracht Frankfurt"
+    },
+    {
+      "slug": "eintracht_frankfurt_frauen",
+      "name": "Eintracht Frankfurt Frauen"
+    },
+    {
+      "slug": "eintracht_frankfurt_frauen_2",
+      "name": "Eintracht Frankfurt Frauen"
+    },
+    {
+      "slug": "el_nacional",
+      "name": "El Nacional"
+    },
+    {
+      "slug": "el_nacional_2",
+      "name": "El Nacional"
+    },
+    {
+      "slug": "elche_cf",
+      "name": "Elche CF"
+    },
+    {
+      "slug": "elche_cf_2",
+      "name": "Elche CF"
+    },
+    {
+      "slug": "empoli",
+      "name": "Empoli"
+    },
+    {
+      "slug": "england_lower_scotland_ireland_wales",
+      "name": "# England lower / Scotland / Ireland / Wales"
+    },
+    {
+      "slug": "england_lower_scotland_ireland_wales_2",
+      "name": "# England lower / Scotland / Ireland / Wales"
+    },
+    {
+      "slug": "enppi_sc",
+      "name": "ENPPI SC"
+    },
+    {
+      "slug": "enppi_sc_2",
+      "name": "ENPPI SC"
+    },
+    {
+      "slug": "envigado_fc",
+      "name": "Envigado FC"
+    },
+    {
+      "slug": "envigado_fc_2",
+      "name": "Envigado FC"
+    },
+    {
+      "slug": "enyimba_international_fc",
+      "name": "Enyimba International FC"
+    },
+    {
+      "slug": "enyimba_international_fc_2",
+      "name": "Enyimba International FC"
+    },
+    {
+      "slug": "erzgebirge_aue",
+      "name": "Erzgebirge Aue"
+    },
+    {
+      "slug": "erzgebirge_aue_2",
+      "name": "Erzgebirge Aue"
+    },
+    {
+      "slug": "es_setif",
+      "name": "ES Sétif"
+    },
+    {
+      "slug": "es_setif_2",
+      "name": "ES Sétif"
+    },
+    {
+      "slug": "esperance_sportive_de_tunis",
+      "name": "Espérance Sportive de Tunis"
+    },
+    {
+      "slug": "esperance_sportive_de_tunis_2",
+      "name": "Espérance Sportive de Tunis"
+    },
+    {
+      "slug": "esteghlal_tehran_fc",
+      "name": "Esteghlal Tehran FC"
+    },
+    {
+      "slug": "esteghlal_tehran_fc_2",
+      "name": "Esteghlal Tehran FC"
+    },
+    {
+      "slug": "estoril",
+      "name": "Estoril"
+    },
+    {
+      "slug": "estoril_praia",
+      "name": "Estoril Praia"
+    },
+    {
+      "slug": "estoril_praia_2",
+      "name": "Estoril Praia"
+    },
+    {
+      "slug": "estrela_amadora",
+      "name": "Estrela Amadora"
+    },
+    {
+      "slug": "estrela_da_amadora",
+      "name": "Estrela da Amadora"
+    },
+    {
+      "slug": "estrela_da_amadora_2",
+      "name": "Estrela da Amadora"
+    },
+    {
+      "slug": "estudiantes",
+      "name": "Estudiantes"
+    },
+    {
+      "slug": "estudiantes_de_merida",
+      "name": "Estudiantes de Mérida"
+    },
+    {
+      "slug": "estudiantes_de_merida_2",
+      "name": "Estudiantes de Mérida"
+    },
+    {
+      "slug": "etoile_du_sahel",
+      "name": "Étoile du Sahel"
+    },
+    {
+      "slug": "etoile_du_sahel_2",
+      "name": "Étoile du Sahel"
+    },
+    {
+      "slug": "everton",
+      "name": "Everton"
+    },
+    {
+      "slug": "everton_de_vina_del_mar",
+      "name": "Everton de Viña del Mar"
+    },
+    {
+      "slug": "everton_de_vina_del_mar_2",
+      "name": "Everton de Viña del Mar"
+    },
+    {
+      "slug": "everton_women",
+      "name": "Everton Women"
+    },
+    {
+      "slug": "everton_women_2",
+      "name": "Everton Women"
+    },
+    {
+      "slug": "exeter_city_fc",
+      "name": "Exeter City FC"
+    },
+    {
+      "slug": "exeter_city_fc_2",
+      "name": "Exeter City FC"
+    },
+    {
+      "slug": "eyupspor",
+      "name": "Eyüpspor"
+    },
+    {
+      "slug": "eyupspor_2",
+      "name": "Eyüpspor"
+    },
+    {
+      "slug": "eyupspor_3",
+      "name": "Eyüpspor"
+    },
+    {
+      "slug": "famalicao",
+      "name": "Famalicao"
+    },
+    {
+      "slug": "far_rabat",
+      "name": "FAR Rabat"
+    },
+    {
+      "slug": "far_rabat_2",
+      "name": "FAR Rabat"
+    },
+    {
+      "slug": "far_rabat_3",
+      "name": "FAR Rabat"
+    },
+    {
+      "slug": "farense",
+      "name": "Farense"
+    },
+    {
+      "slug": "farense_2",
+      "name": "Farense"
+    },
+    {
+      "slug": "farense_3",
+      "name": "Farense"
+    },
+    {
+      "slug": "fatih_karagumruk_sk",
+      "name": "Fatih Karagümrük SK"
+    },
+    {
+      "slug": "fatih_karagumruk_sk_2",
+      "name": "Fatih Karagümrük SK"
+    },
+    {
+      "slug": "fc_andorra",
+      "name": "FC Andorra"
+    },
+    {
+      "slug": "fc_andorra_2",
+      "name": "FC Andorra"
+    },
+    {
+      "slug": "fc_augsburg",
+      "name": "FC Augsburg"
+    },
+    {
+      "slug": "fc_barcelona_femeni",
+      "name": "FC Barcelona Femení"
+    },
+    {
+      "slug": "fc_barcelona_femeni_2",
+      "name": "FC Barcelona Femení"
+    },
+    {
+      "slug": "fc_basel_1893",
+      "name": "FC Basel 1893"
+    },
+    {
+      "slug": "fc_basel_1893_2",
+      "name": "FC Basel 1893"
+    },
+    {
+      "slug": "fc_bayern_munchen_frauen",
+      "name": "FC Bayern München Frauen"
+    },
+    {
+      "slug": "fc_bayern_munchen_frauen_2",
+      "name": "FC Bayern München Frauen"
+    },
+    {
+      "slug": "fc_botosani",
+      "name": "FC Botoșani"
+    },
+    {
+      "slug": "fc_botosani_2",
+      "name": "FC Botoșani"
+    },
+    {
+      "slug": "fc_cartagena",
+      "name": "FC Cartagena"
+    },
+    {
+      "slug": "fc_cartagena_2",
+      "name": "FC Cartagena"
+    },
+    {
+      "slug": "fc_cincinnati",
+      "name": "FC Cincinnati"
+    },
+    {
+      "slug": "fc_copenhagen",
+      "name": "FC Copenhagen"
+    },
+    {
+      "slug": "fc_copenhagen_2",
+      "name": "FC Copenhagen"
+    },
+    {
+      "slug": "fc_dallas",
+      "name": "FC Dallas"
+    },
+    {
+      "slug": "fc_den_bosch",
+      "name": "FC Den Bosch"
+    },
+    {
+      "slug": "fc_den_bosch_2",
+      "name": "FC Den Bosch"
+    },
+    {
+      "slug": "fc_dnipro_1",
+      "name": "FC Dnipro-1"
+    },
+    {
+      "slug": "fc_dnipro_1_2",
+      "name": "FC Dnipro-1"
+    },
+    {
+      "slug": "fc_dordrecht",
+      "name": "FC Dordrecht"
+    },
+    {
+      "slug": "fc_dordrecht_2",
+      "name": "FC Dordrecht"
+    },
+    {
+      "slug": "fc_dynamo_kyiv",
+      "name": "FC Dynamo Kyiv"
+    },
+    {
+      "slug": "fc_dynamo_kyiv_2",
+      "name": "FC Dynamo Kyiv"
+    },
+    {
+      "slug": "fc_dynamo_moscow",
+      "name": "FC Dynamo Moscow"
+    },
+    {
+      "slug": "fc_dynamo_moscow_2",
+      "name": "FC Dynamo Moscow"
+    },
+    {
+      "slug": "fc_eindhoven",
+      "name": "FC Eindhoven"
+    },
+    {
+      "slug": "fc_eindhoven_2",
+      "name": "FC Eindhoven"
+    },
+    {
+      "slug": "fc_emmen",
+      "name": "FC Emmen"
+    },
+    {
+      "slug": "fc_emmen_2",
+      "name": "FC Emmen"
+    },
+    {
+      "slug": "fc_farul_constanta",
+      "name": "FC Farul Constanța"
+    },
+    {
+      "slug": "fc_farul_constanta_2",
+      "name": "FC Farul Constanța"
+    },
+    {
+      "slug": "fc_fleury_91_feminin",
+      "name": "FC Fleury 91 Féminin"
+    },
+    {
+      "slug": "fc_fleury_91_feminin_2",
+      "name": "FC Fleury 91 Féminin"
+    },
+    {
+      "slug": "fc_goa",
+      "name": "FC Goa"
+    },
+    {
+      "slug": "fc_goa_2",
+      "name": "FC Goa"
+    },
+    {
+      "slug": "fc_hermannstadt",
+      "name": "FC Hermannstadt"
+    },
+    {
+      "slug": "fc_hermannstadt_2",
+      "name": "FC Hermannstadt"
+    },
+    {
+      "slug": "fc_ingolstadt_04",
+      "name": "FC Ingolstadt 04"
+    },
+    {
+      "slug": "fc_ingolstadt_04_2",
+      "name": "FC Ingolstadt 04"
+    },
+    {
+      "slug": "fc_krasnodar",
+      "name": "FC Krasnodar"
+    },
+    {
+      "slug": "fc_krasnodar_2",
+      "name": "FC Krasnodar"
+    },
+    {
+      "slug": "fc_lokomotiv_moscow",
+      "name": "FC Lokomotiv Moscow"
+    },
+    {
+      "slug": "fc_lokomotiv_moscow_2",
+      "name": "FC Lokomotiv Moscow"
+    },
+    {
+      "slug": "fc_luzern",
+      "name": "FC Luzern"
+    },
+    {
+      "slug": "fc_luzern_2",
+      "name": "FC Luzern"
+    },
+    {
+      "slug": "fc_midtjylland",
+      "name": "FC Midtjylland"
+    },
+    {
+      "slug": "fc_midtjylland_2",
+      "name": "FC Midtjylland"
+    },
+    {
+      "slug": "fc_nantes",
+      "name": "FC Nantes"
+    },
+    {
+      "slug": "fc_nordsj_lland",
+      "name": "FC Nordsjælland"
+    },
+    {
+      "slug": "fc_nordsj_lland_2",
+      "name": "FC Nordsjælland"
+    },
+    {
+      "slug": "fc_petrocub_hincesti",
+      "name": "FC Petrocub Hîncești"
+    },
+    {
+      "slug": "fc_petrocub_hincesti_2",
+      "name": "FC Petrocub Hîncești"
+    },
+    {
+      "slug": "fc_petrolul_ploiesti",
+      "name": "FC Petrolul Ploiești"
+    },
+    {
+      "slug": "fc_petrolul_ploiesti_2",
+      "name": "FC Petrolul Ploiești"
+    },
+    {
+      "slug": "fc_rapid_bucuresti",
+      "name": "FC Rapid București"
+    },
+    {
+      "slug": "fc_rapid_bucuresti_2",
+      "name": "FC Rapid București"
+    },
+    {
+      "slug": "fc_rostov",
+      "name": "FC Rostov"
+    },
+    {
+      "slug": "fc_rostov_2",
+      "name": "FC Rostov"
+    },
+    {
+      "slug": "fc_schalke_04",
+      "name": "FC Schalke 04"
+    },
+    {
+      "slug": "fc_schalke_04_2",
+      "name": "FC Schalke 04"
+    },
+    {
+      "slug": "fc_shakhtar_donetsk",
+      "name": "FC Shakhtar Donetsk"
+    },
+    {
+      "slug": "fc_shakhtar_donetsk_2",
+      "name": "FC Shakhtar Donetsk"
+    },
+    {
+      "slug": "fc_sheriff_tiraspol",
+      "name": "FC Sheriff Tiraspol"
+    },
+    {
+      "slug": "fc_sheriff_tiraspol_2",
+      "name": "FC Sheriff Tiraspol"
+    },
+    {
+      "slug": "fc_sochaux_montbeliard",
+      "name": "FC Sochaux-Montbéliard"
+    },
+    {
+      "slug": "fc_sochaux_montbeliard_2",
+      "name": "FC Sochaux-Montbéliard"
+    },
+    {
+      "slug": "fc_sochi",
+      "name": "FC Sochi"
+    },
+    {
+      "slug": "fc_sochi_2",
+      "name": "FC Sochi"
+    },
+    {
+      "slug": "fc_spartak_moscow",
+      "name": "FC Spartak Moscow"
+    },
+    {
+      "slug": "fc_spartak_moscow_2",
+      "name": "FC Spartak Moscow"
+    },
+    {
+      "slug": "fc_st_gallen",
+      "name": "FC St. Gallen"
+    },
+    {
+      "slug": "fc_st_gallen_2",
+      "name": "FC St. Gallen"
+    },
+    {
+      "slug": "fc_st_pauli",
+      "name": "FC St. Pauli"
+    },
+    {
+      "slug": "fc_tokyo",
+      "name": "FC Tokyo"
+    },
+    {
+      "slug": "fc_twente",
+      "name": "FC Twente"
+    },
+    {
+      "slug": "fc_universitatea_craiova",
+      "name": "FC Universitatea Craiova"
+    },
+    {
+      "slug": "fc_universitatea_craiova_2",
+      "name": "FC Universitatea Craiova"
+    },
+    {
+      "slug": "fc_ural_yekaterinburg",
+      "name": "FC Ural Yekaterinburg"
+    },
+    {
+      "slug": "fc_ural_yekaterinburg_2",
+      "name": "FC Ural Yekaterinburg"
+    },
+    {
+      "slug": "fc_uta_arad",
+      "name": "FC UTA Arad"
+    },
+    {
+      "slug": "fc_uta_arad_2",
+      "name": "FC UTA Arad"
+    },
+    {
+      "slug": "fc_utrecht",
+      "name": "FC Utrecht"
+    },
+    {
+      "slug": "fc_vizela",
+      "name": "FC Vizela"
+    },
+    {
+      "slug": "fc_vizela_2",
+      "name": "FC Vizela"
+    },
+    {
+      "slug": "fc_voluntari",
+      "name": "FC Voluntari"
+    },
+    {
+      "slug": "fc_voluntari_2",
+      "name": "FC Voluntari"
+    },
+    {
+      "slug": "fc_winterthur",
+      "name": "FC Winterthur"
+    },
+    {
+      "slug": "fc_winterthur_2",
+      "name": "FC Winterthur"
+    },
+    {
+      "slug": "fc_zenit_saint_petersburg",
+      "name": "FC Zenit Saint Petersburg"
+    },
+    {
+      "slug": "fc_zenit_saint_petersburg_2",
+      "name": "FC Zenit Saint Petersburg"
+    },
+    {
+      "slug": "fc_zimbru_chisinau",
+      "name": "FC Zimbru Chișinău"
+    },
+    {
+      "slug": "fc_zimbru_chisinau_2",
+      "name": "FC Zimbru Chișinău"
+    },
+    {
+      "slug": "fc_zorya_luhansk",
+      "name": "FC Zorya Luhansk"
+    },
+    {
+      "slug": "fc_zorya_luhansk_2",
+      "name": "FC Zorya Luhansk"
+    },
+    {
+      "slug": "fc_zurich",
+      "name": "FC Zürich"
+    },
+    {
+      "slug": "fc_zurich_2",
+      "name": "FC Zürich"
+    },
+    {
+      "slug": "fcsb",
+      "name": "FCSB"
+    },
+    {
+      "slug": "fcsb_2",
+      "name": "FCSB"
+    },
+    {
+      "slug": "feirense",
+      "name": "Feirense"
+    },
+    {
+      "slug": "feirense_2",
+      "name": "Feirense"
+    },
+    {
+      "slug": "fenerbahce",
+      "name": "Fenerbahçe"
+    },
+    {
+      "slug": "feralpisalo",
+      "name": "Feralpisalò"
+    },
+    {
+      "slug": "feralpisalo_2",
+      "name": "Feralpisalò"
+    },
+    {
+      "slug": "feyenoord",
+      "name": "Feyenoord"
+    },
+    {
+      "slug": "fiorentina",
+      "name": "Fiorentina"
+    },
+    {
+      "slug": "fiorentina_women",
+      "name": "Fiorentina Women"
+    },
+    {
+      "slug": "fiorentina_women_2",
+      "name": "Fiorentina Women"
+    },
+    {
+      "slug": "fk_austria_wien",
+      "name": "FK Austria Wien"
+    },
+    {
+      "slug": "fk_austria_wien_2",
+      "name": "FK Austria Wien"
+    },
+    {
+      "slug": "fk_crvena_zvezda",
+      "name": "FK Crvena zvezda"
+    },
+    {
+      "slug": "fk_crvena_zvezda_2",
+      "name": "FK Crvena zvezda"
+    },
+    {
+      "slug": "fk_cukaricki",
+      "name": "FK Čukarički"
+    },
+    {
+      "slug": "fk_cukaricki_2",
+      "name": "FK Čukarički"
+    },
+    {
+      "slug": "fk_partizan",
+      "name": "FK Partizan"
+    },
+    {
+      "slug": "fk_partizan_2",
+      "name": "FK Partizan"
+    },
+    {
+      "slug": "fk_sarajevo",
+      "name": "FK Sarajevo"
+    },
+    {
+      "slug": "fk_sarajevo_2",
+      "name": "FK Sarajevo"
+    },
+    {
+      "slug": "fk_vojvodina",
+      "name": "FK Vojvodina"
+    },
+    {
+      "slug": "fk_vojvodina_2",
+      "name": "FK Vojvodina"
+    },
+    {
+      "slug": "fk_zeljeznicar_sarajevo",
+      "name": "FK Željezničar Sarajevo"
+    },
+    {
+      "slug": "fk_zeljeznicar_sarajevo_2",
+      "name": "FK Željezničar Sarajevo"
+    },
+    {
+      "slug": "flamengo",
+      "name": "Flamengo"
+    },
+    {
+      "slug": "fluminense",
+      "name": "Fluminense"
+    },
+    {
+      "slug": "foolad_khuzestan_fc",
+      "name": "Foolad Khuzestan FC"
+    },
+    {
+      "slug": "foolad_khuzestan_fc_2",
+      "name": "Foolad Khuzestan FC"
+    },
+    {
+      "slug": "forest_green_rovers_fc",
+      "name": "Forest Green Rovers FC"
+    },
+    {
+      "slug": "forest_green_rovers_fc_2",
+      "name": "Forest Green Rovers FC"
+    },
+    {
+      "slug": "forge_fc",
+      "name": "Forge FC"
+    },
+    {
+      "slug": "forge_fc_2",
+      "name": "Forge FC"
+    },
+    {
+      "slug": "fortaleza",
+      "name": "Fortaleza"
+    },
+    {
+      "slug": "fortuna_dusseldorf",
+      "name": "Fortuna Düsseldorf"
+    },
+    {
+      "slug": "fortuna_dusseldorf_2",
+      "name": "Fortuna Düsseldorf"
+    },
+    {
+      "slug": "fortuna_sittard",
+      "name": "Fortuna Sittard"
+    },
+    {
+      "slug": "france_ligue_2_extra",
+      "name": "# France Ligue 2 extra"
+    },
+    {
+      "slug": "france_ligue_2_extra_2",
+      "name": "# France Ligue 2 extra"
+    },
+    {
+      "slug": "fredrikstad_fk",
+      "name": "Fredrikstad FK"
+    },
+    {
+      "slug": "fredrikstad_fk_2",
+      "name": "Fredrikstad FK"
+    },
+    {
+      "slug": "fulham",
+      "name": "Fulham"
+    },
+    {
+      "slug": "fus_rabat",
+      "name": "FUS Rabat"
+    },
+    {
+      "slug": "fus_rabat_2",
+      "name": "FUS Rabat"
+    },
+    {
+      "slug": "future_fc",
+      "name": "Future FC"
+    },
+    {
+      "slug": "future_fc_2",
+      "name": "Future FC"
+    },
+    {
+      "slug": "gais",
+      "name": "GAIS"
+    },
+    {
+      "slug": "gais_2",
+      "name": "GAIS"
+    },
+    {
+      "slug": "galatasaray",
+      "name": "Galatasaray"
+    },
+    {
+      "slug": "galway_united_fc",
+      "name": "Galway United FC"
+    },
+    {
+      "slug": "galway_united_fc_2",
+      "name": "Galway United FC"
+    },
+    {
+      "slug": "gamba_osaka",
+      "name": "Gamba Osaka"
+    },
+    {
+      "slug": "gangwon",
+      "name": "Gangwon"
+    },
+    {
+      "slug": "gaziantep",
+      "name": "Gaziantep"
+    },
+    {
+      "slug": "gd_chaves",
+      "name": "GD Chaves"
+    },
+    {
+      "slug": "gd_chaves_2",
+      "name": "GD Chaves"
+    },
+    {
+      "slug": "geita_gold_fc",
+      "name": "Geita Gold FC"
+    },
+    {
+      "slug": "geita_gold_fc_2",
+      "name": "Geita Gold FC"
+    },
+    {
+      "slug": "general_caballero",
+      "name": "General Caballero"
+    },
+    {
+      "slug": "general_caballero_2",
+      "name": "General Caballero"
+    },
+    {
+      "slug": "genk",
+      "name": "Genk"
+    },
+    {
+      "slug": "genoa",
+      "name": "Genoa"
+    },
+    {
+      "slug": "gent",
+      "name": "Gent"
+    },
+    {
+      "slug": "germany_2_bundesliga_3_liga_extra",
+      "name": "# Germany 2. Bundesliga / 3. Liga extra"
+    },
+    {
+      "slug": "germany_2_bundesliga_3_liga_extra_2",
+      "name": "# Germany 2. Bundesliga / 3. Liga extra"
+    },
+    {
+      "slug": "getafe_cf",
+      "name": "Getafe CF"
+    },
+    {
+      "slug": "gil_vicente",
+      "name": "Gil Vicente"
+    },
+    {
+      "slug": "gil_vicente_fc",
+      "name": "Gil Vicente FC"
+    },
+    {
+      "slug": "gil_vicente_fc_2",
+      "name": "Gil Vicente FC"
+    },
+    {
+      "slug": "gillingham_fc",
+      "name": "Gillingham FC"
+    },
+    {
+      "slug": "gillingham_fc_2",
+      "name": "Gillingham FC"
+    },
+    {
+      "slug": "gimnasia",
+      "name": "Gimnasia"
+    },
+    {
+      "slug": "girona_fc",
+      "name": "Girona FC"
+    },
+    {
+      "slug": "gnk_dinamo_zagreb",
+      "name": "GNK Dinamo Zagreb"
+    },
+    {
+      "slug": "gnk_dinamo_zagreb_2",
+      "name": "GNK Dinamo Zagreb"
+    },
+    {
+      "slug": "go_ahead_eagles",
+      "name": "Go Ahead Eagles"
+    },
+    {
+      "slug": "golden_arrows_fc",
+      "name": "Golden Arrows FC"
+    },
+    {
+      "slug": "golden_arrows_fc_2",
+      "name": "Golden Arrows FC"
+    },
+    {
+      "slug": "gor_mahia_fc",
+      "name": "Gor Mahia FC"
+    },
+    {
+      "slug": "gor_mahia_fc_2",
+      "name": "Gor Mahia FC"
+    },
+    {
+      "slug": "gornik_zabrze",
+      "name": "Górnik Zabrze"
+    },
+    {
+      "slug": "gornik_zabrze_2",
+      "name": "Górnik Zabrze"
+    },
+    {
+      "slug": "goztepe",
+      "name": "Göztepe"
+    },
+    {
+      "slug": "goztepe_sk",
+      "name": "Göztepe SK"
+    },
+    {
+      "slug": "goztepe_sk_2",
+      "name": "Göztepe SK"
+    },
+    {
+      "slug": "granada_cf",
+      "name": "Granada CF"
+    },
+    {
+      "slug": "granada_cf_2",
+      "name": "Granada CF"
+    },
+    {
+      "slug": "grasshopper_club_zurich",
+      "name": "Grasshopper Club Zürich"
+    },
+    {
+      "slug": "grasshopper_club_zurich_2",
+      "name": "Grasshopper Club Zürich"
+    },
+    {
+      "slug": "great_olympics",
+      "name": "Great Olympics"
+    },
+    {
+      "slug": "great_olympics_2",
+      "name": "Great Olympics"
+    },
+    {
+      "slug": "gremio",
+      "name": "Grêmio"
+    },
+    {
+      "slug": "grenoble_foot_38",
+      "name": "Grenoble Foot 38"
+    },
+    {
+      "slug": "grenoble_foot_38_2",
+      "name": "Grenoble Foot 38"
+    },
+    {
+      "slug": "grimsby_town_fc",
+      "name": "Grimsby Town FC"
+    },
+    {
+      "slug": "grimsby_town_fc_2",
+      "name": "Grimsby Town FC"
+    },
+    {
+      "slug": "groningen",
+      "name": "Groningen"
+    },
+    {
+      "slug": "guadalajara",
+      "name": "Guadalajara"
+    },
+    {
+      "slug": "guadalupe_fc",
+      "name": "Guadalupe FC"
+    },
+    {
+      "slug": "guadalupe_fc_2",
+      "name": "Guadalupe FC"
+    },
+    {
+      "slug": "guangzhou",
+      "name": "Guangzhou"
+    },
+    {
+      "slug": "guarani",
+      "name": "Guaraní"
+    },
+    {
+      "slug": "guarani_2",
+      "name": "Guaraní"
+    },
+    {
+      "slug": "gwangju",
+      "name": "Gwangju"
+    },
+    {
+      "slug": "hallescher_fc",
+      "name": "Hallescher FC"
+    },
+    {
+      "slug": "hallescher_fc_2",
+      "name": "Hallescher FC"
+    },
+    {
+      "slug": "halmstads_bk",
+      "name": "Halmstads BK"
+    },
+    {
+      "slug": "halmstads_bk_2",
+      "name": "Halmstads BK"
+    },
+    {
+      "slug": "hamburger_sv",
+      "name": "Hamburger SV"
+    },
+    {
+      "slug": "hamburger_sv_2",
+      "name": "Hamburger SV"
+    },
+    {
+      "slug": "hamkam_fotball",
+      "name": "HamKam Fotball"
+    },
+    {
+      "slug": "hamkam_fotball_2",
+      "name": "HamKam Fotball"
+    },
+    {
+      "slug": "hammarby_if",
+      "name": "Hammarby IF"
+    },
+    {
+      "slug": "hammarby_if_2",
+      "name": "Hammarby IF"
+    },
+    {
+      "slug": "hannover_96",
+      "name": "Hannover 96"
+    },
+    {
+      "slug": "hannover_96_2",
+      "name": "Hannover 96"
+    },
+    {
+      "slug": "hanoi_fc",
+      "name": "Hanoi FC"
+    },
+    {
+      "slug": "hanoi_fc_2",
+      "name": "Hanoi FC"
+    },
+    {
+      "slug": "hansa_rostock",
+      "name": "Hansa Rostock"
+    },
+    {
+      "slug": "hansa_rostock_2",
+      "name": "Hansa Rostock"
+    },
+    {
+      "slug": "hapoel_be_er_sheva_fc",
+      "name": "Hapoel Be'er Sheva FC"
+    },
+    {
+      "slug": "hapoel_be_er_sheva_fc_2",
+      "name": "Hapoel Be'er Sheva FC"
+    },
+    {
+      "slug": "hapoel_tel_aviv_fc",
+      "name": "Hapoel Tel Aviv FC"
+    },
+    {
+      "slug": "hapoel_tel_aviv_fc_2",
+      "name": "Hapoel Tel Aviv FC"
+    },
+    {
+      "slug": "harrogate_town_afc",
+      "name": "Harrogate Town AFC"
+    },
+    {
+      "slug": "harrogate_town_afc_2",
+      "name": "Harrogate Town AFC"
+    },
+    {
+      "slug": "hassania_agadir",
+      "name": "Hassania Agadir"
+    },
+    {
+      "slug": "hassania_agadir_2",
+      "name": "Hassania Agadir"
+    },
+    {
+      "slug": "hassania_agadir_3",
+      "name": "Hassania Agadir"
+    },
+    {
+      "slug": "hatayspor",
+      "name": "Hatayspor"
+    },
+    {
+      "slug": "hatayspor_2",
+      "name": "Hatayspor"
+    },
+    {
+      "slug": "hatayspor_3",
+      "name": "Hatayspor"
+    },
+    {
+      "slug": "haugesund_fk",
+      "name": "Haugesund FK"
+    },
+    {
+      "slug": "haugesund_fk_2",
+      "name": "Haugesund FK"
+    },
+    {
+      "slug": "haverfordwest_county_afc",
+      "name": "Haverfordwest County AFC"
+    },
+    {
+      "slug": "haverfordwest_county_afc_2",
+      "name": "Haverfordwest County AFC"
+    },
+    {
+      "slug": "hay_al_arab_sc",
+      "name": "Hay Al-Arab SC"
+    },
+    {
+      "slug": "hay_al_arab_sc_2",
+      "name": "Hay Al-Arab SC"
+    },
+    {
+      "slug": "heart_of_midlothian_fc",
+      "name": "Heart of Midlothian FC"
+    },
+    {
+      "slug": "heart_of_midlothian_fc_2",
+      "name": "Heart of Midlothian FC"
+    },
+    {
+      "slug": "hearts",
+      "name": "Hearts"
+    },
+    {
+      "slug": "hearts_of_oak_sc",
+      "name": "Hearts of Oak SC"
+    },
+    {
+      "slug": "hearts_of_oak_sc_2",
+      "name": "Hearts of Oak SC"
+    },
+    {
+      "slug": "helmond_sport",
+      "name": "Helmond Sport"
+    },
+    {
+      "slug": "helmond_sport_2",
+      "name": "Helmond Sport"
+    },
+    {
+      "slug": "heracles_almelo",
+      "name": "Heracles Almelo"
+    },
+    {
+      "slug": "herediano",
+      "name": "Herediano"
+    },
+    {
+      "slug": "herediano_2",
+      "name": "Herediano"
+    },
+    {
+      "slug": "herrera_fc",
+      "name": "Herrera FC"
+    },
+    {
+      "slug": "herrera_fc_2",
+      "name": "Herrera FC"
+    },
+    {
+      "slug": "hertha_bsc",
+      "name": "Hertha BSC"
+    },
+    {
+      "slug": "hertha_bsc_2",
+      "name": "Hertha BSC"
+    },
+    {
+      "slug": "hfx_wanderers_fc",
+      "name": "HFX Wanderers FC"
+    },
+    {
+      "slug": "hfx_wanderers_fc_2",
+      "name": "HFX Wanderers FC"
+    },
+    {
+      "slug": "hibernian",
+      "name": "Hibernian"
+    },
+    {
+      "slug": "hibernian_fc",
+      "name": "Hibernian FC"
+    },
+    {
+      "slug": "hibernian_fc_2",
+      "name": "Hibernian FC"
+    },
+    {
+      "slug": "hjk_helsinki",
+      "name": "HJK Helsinki"
+    },
+    {
+      "slug": "hjk_helsinki_2",
+      "name": "HJK Helsinki"
+    },
+    {
+      "slug": "hnk_hajduk_split",
+      "name": "HNK Hajduk Split"
+    },
+    {
+      "slug": "hnk_hajduk_split_2",
+      "name": "HNK Hajduk Split"
+    },
+    {
+      "slug": "hnk_rijeka",
+      "name": "HNK Rijeka"
+    },
+    {
+      "slug": "hnk_rijeka_2",
+      "name": "HNK Rijeka"
+    },
+    {
+      "slug": "ho_chi_minh_city_fc",
+      "name": "Ho Chi Minh City FC"
+    },
+    {
+      "slug": "ho_chi_minh_city_fc_2",
+      "name": "Ho Chi Minh City FC"
+    },
+    {
+      "slug": "holstein_kiel",
+      "name": "Holstein Kiel"
+    },
+    {
+      "slug": "houston_dynamo",
+      "name": "Houston Dynamo"
+    },
+    {
+      "slug": "hsk_zrinjski_mostar",
+      "name": "HŠK Zrinjski Mostar"
+    },
+    {
+      "slug": "hsk_zrinjski_mostar_2",
+      "name": "HŠK Zrinjski Mostar"
+    },
+    {
+      "slug": "huachipato",
+      "name": "Huachipato"
+    },
+    {
+      "slug": "huachipato_2",
+      "name": "Huachipato"
+    },
+    {
+      "slug": "huddersfield_town_afc",
+      "name": "Huddersfield Town AFC"
+    },
+    {
+      "slug": "huddersfield_town_afc_2",
+      "name": "Huddersfield Town AFC"
+    },
+    {
+      "slug": "hull_city_afc",
+      "name": "Hull City AFC"
+    },
+    {
+      "slug": "hull_city_afc_2",
+      "name": "Hull City AFC"
+    },
+    {
+      "slug": "huracan",
+      "name": "Huracán"
+    },
+    {
+      "slug": "hyderabad_fc",
+      "name": "Hyderabad FC"
+    },
+    {
+      "slug": "hyderabad_fc_2",
+      "name": "Hyderabad FC"
+    },
+    {
+      "slug": "if_elfsborg",
+      "name": "IF Elfsborg"
+    },
+    {
+      "slug": "if_elfsborg_2",
+      "name": "IF Elfsborg"
+    },
+    {
+      "slug": "ifk_goteborg",
+      "name": "IFK Göteborg"
+    },
+    {
+      "slug": "ifk_goteborg_2",
+      "name": "IFK Göteborg"
+    },
+    {
+      "slug": "ifk_mariehamn",
+      "name": "IFK Mariehamn"
+    },
+    {
+      "slug": "ifk_mariehamn_2",
+      "name": "IFK Mariehamn"
+    },
+    {
+      "slug": "ifk_norrkoping",
+      "name": "IFK Norrköping"
+    },
+    {
+      "slug": "ifk_norrkoping_2",
+      "name": "IFK Norrköping"
+    },
+    {
+      "slug": "ifk_varnamo",
+      "name": "IFK Värnamo"
+    },
+    {
+      "slug": "ifk_varnamo_2",
+      "name": "IFK Värnamo"
+    },
+    {
+      "slug": "ik_sirius",
+      "name": "IK Sirius"
+    },
+    {
+      "slug": "ik_sirius_2",
+      "name": "IK Sirius"
+    },
+    {
+      "slug": "incheon",
+      "name": "Incheon"
+    },
+    {
+      "slug": "independiente",
+      "name": "Independiente"
+    },
+    {
+      "slug": "independiente_del_valle",
+      "name": "Independiente del Valle"
+    },
+    {
+      "slug": "independiente_del_valle_2",
+      "name": "Independiente del Valle"
+    },
+    {
+      "slug": "independiente_medellin",
+      "name": "Independiente Medellín"
+    },
+    {
+      "slug": "independiente_medellin_2",
+      "name": "Independiente Medellín"
+    },
+    {
+      "slug": "independiente_santa_fe",
+      "name": "Independiente Santa Fe"
+    },
+    {
+      "slug": "independiente_santa_fe_2",
+      "name": "Independiente Santa Fe"
+    },
+    {
+      "slug": "inter_miami",
+      "name": "Inter Miami"
+    },
+    {
+      "slug": "inter_milan",
+      "name": "Inter Milan"
+    },
+    {
+      "slug": "inter_turku",
+      "name": "Inter Turku"
+    },
+    {
+      "slug": "inter_turku_2",
+      "name": "Inter Turku"
+    },
+    {
+      "slug": "inter_women",
+      "name": "Inter Women"
+    },
+    {
+      "slug": "inter_women_2",
+      "name": "Inter Women"
+    },
+    {
+      "slug": "internacional",
+      "name": "Internacional"
+    },
+    {
+      "slug": "ionikos_nikea",
+      "name": "Ionikos Nikea"
+    },
+    {
+      "slug": "ionikos_nikea_2",
+      "name": "Ionikos Nikea"
+    },
+    {
+      "slug": "ipswich_town",
+      "name": "Ipswich Town"
+    },
+    {
+      "slug": "ipswich_town_fc",
+      "name": "Ipswich Town FC"
+    },
+    {
+      "slug": "ipswich_town_fc_2",
+      "name": "Ipswich Town FC"
+    },
+    {
+      "slug": "ir_tanger",
+      "name": "IR Tanger"
+    },
+    {
+      "slug": "ir_tanger_2",
+      "name": "IR Tanger"
+    },
+    {
+      "slug": "ismaily_sc",
+      "name": "Ismaily SC"
+    },
+    {
+      "slug": "ismaily_sc_2",
+      "name": "Ismaily SC"
+    },
+    {
+      "slug": "israel_cyprus_turkey_extra",
+      "name": "# Israel / Cyprus / Turkey extra"
+    },
+    {
+      "slug": "israel_cyprus_turkey_extra_2",
+      "name": "# Israel / Cyprus / Turkey extra"
+    },
+    {
+      "slug": "italy_serie_b_extra",
+      "name": "# Italy Serie B extra"
+    },
+    {
+      "slug": "italy_serie_b_extra_2",
+      "name": "# Italy Serie B extra"
+    },
+    {
+      "slug": "jagiellonia_bia_ystok",
+      "name": "Jagiellonia Białystok"
+    },
+    {
+      "slug": "jagiellonia_bia_ystok_2",
+      "name": "Jagiellonia Białystok"
+    },
+    {
+      "slug": "jamshedpur_fc",
+      "name": "Jamshedpur FC"
+    },
+    {
+      "slug": "jamshedpur_fc_2",
+      "name": "Jamshedpur FC"
+    },
+    {
+      "slug": "jeju",
+      "name": "Jeju"
+    },
+    {
+      "slug": "jeonbuk",
+      "name": "Jeonbuk"
+    },
+    {
+      "slug": "johor_darul_ta_zim_fc",
+      "name": "Johor Darul Ta'zim FC"
+    },
+    {
+      "slug": "johor_darul_ta_zim_fc_2",
+      "name": "Johor Darul Ta'zim FC"
+    },
+    {
+      "slug": "jong_ajax",
+      "name": "Jong Ajax"
+    },
+    {
+      "slug": "jong_ajax_2",
+      "name": "Jong Ajax"
+    },
+    {
+      "slug": "jong_az",
+      "name": "Jong AZ"
+    },
+    {
+      "slug": "jong_az_2",
+      "name": "Jong AZ"
+    },
+    {
+      "slug": "jong_psv",
+      "name": "Jong PSV"
+    },
+    {
+      "slug": "jong_psv_2",
+      "name": "Jong PSV"
+    },
+    {
+      "slug": "jong_utrecht",
+      "name": "Jong Utrecht"
+    },
+    {
+      "slug": "jong_utrecht_2",
+      "name": "Jong Utrecht"
+    },
+    {
+      "slug": "jorge_wilstermann",
+      "name": "Jorge Wilstermann"
+    },
+    {
+      "slug": "jorge_wilstermann_2",
+      "name": "Jorge Wilstermann"
+    },
+    {
+      "slug": "js_kabylie",
+      "name": "JS Kabylie"
+    },
+    {
+      "slug": "js_kabylie_2",
+      "name": "JS Kabylie"
+    },
+    {
+      "slug": "juarez",
+      "name": "Juárez"
+    },
+    {
+      "slug": "junior_fc",
+      "name": "Junior FC"
+    },
+    {
+      "slug": "junior_fc_2",
+      "name": "Junior FC"
+    },
+    {
+      "slug": "juve_stabia",
+      "name": "Juve Stabia"
+    },
+    {
+      "slug": "juve_stabia_2",
+      "name": "Juve Stabia"
+    },
+    {
+      "slug": "juventude",
+      "name": "Juventude"
+    },
+    {
+      "slug": "juventus",
+      "name": "Juventus"
+    },
+    {
+      "slug": "juventus_women",
+      "name": "Juventus Women"
+    },
+    {
+      "slug": "juventus_women_2",
+      "name": "Juventus Women"
+    },
+    {
+      "slug": "k_beerschot_va",
+      "name": "K Beerschot VA"
+    },
+    {
+      "slug": "k_beerschot_va_2",
+      "name": "K Beerschot VA"
+    },
+    {
+      "slug": "kaizer_chiefs",
+      "name": "Kaizer Chiefs"
+    },
+    {
+      "slug": "kaizer_chiefs_fc",
+      "name": "Kaizer Chiefs FC"
+    },
+    {
+      "slug": "kaizer_chiefs_fc_2",
+      "name": "Kaizer Chiefs FC"
+    },
+    {
+      "slug": "kakamega_homeboyz_fc",
+      "name": "Kakamega Homeboyz FC"
+    },
+    {
+      "slug": "kakamega_homeboyz_fc_2",
+      "name": "Kakamega Homeboyz FC"
+    },
+    {
+      "slug": "kalmar_ff",
+      "name": "Kalmar FF"
+    },
+    {
+      "slug": "kalmar_ff_2",
+      "name": "Kalmar FF"
+    },
+    {
+      "slug": "kano_pillars_fc",
+      "name": "Kano Pillars FC"
+    },
+    {
+      "slug": "kano_pillars_fc_2",
+      "name": "Kano Pillars FC"
+    },
+    {
+      "slug": "karlsruher_sc",
+      "name": "Karlsruher SC"
+    },
+    {
+      "slug": "karlsruher_sc_2",
+      "name": "Karlsruher SC"
+    },
+    {
+      "slug": "kas_mpasa",
+      "name": "Kasımpaşa"
+    },
+    {
+      "slug": "kas_mpasa_sk",
+      "name": "Kasımpaşa SK"
+    },
+    {
+      "slug": "kas_mpasa_sk_2",
+      "name": "Kasımpaşa SK"
+    },
+    {
+      "slug": "kashima_antlers",
+      "name": "Kashima Antlers"
+    },
+    {
+      "slug": "kawasaki_frontale",
+      "name": "Kawasaki Frontale"
+    },
+    {
+      "slug": "kayserispor",
+      "name": "Kayserispor"
+    },
+    {
+      "slug": "kcb_fc",
+      "name": "KCB FC"
+    },
+    {
+      "slug": "kcb_fc_2",
+      "name": "KCB FC"
+    },
+    {
+      "slug": "kedah_darul_aman_fc",
+      "name": "Kedah Darul Aman FC"
+    },
+    {
+      "slug": "kedah_darul_aman_fc_2",
+      "name": "Kedah Darul Aman FC"
+    },
+    {
+      "slug": "kerala_blasters_fc",
+      "name": "Kerala Blasters FC"
+    },
+    {
+      "slug": "kerala_blasters_fc_2",
+      "name": "Kerala Blasters FC"
+    },
+    {
+      "slug": "kf_shkendija",
+      "name": "KF Shkëndija"
+    },
+    {
+      "slug": "kf_shkendija_2",
+      "name": "KF Shkëndija"
+    },
+    {
+      "slug": "kf_tirana",
+      "name": "KF Tirana"
+    },
+    {
+      "slug": "kf_tirana_2",
+      "name": "KF Tirana"
+    },
+    {
+      "slug": "kfum_oslo",
+      "name": "KFUM Oslo"
+    },
+    {
+      "slug": "kfum_oslo_2",
+      "name": "KFUM Oslo"
+    },
+    {
+      "slug": "kilmarnock",
+      "name": "Kilmarnock"
+    },
+    {
+      "slug": "kilmarnock_fc",
+      "name": "Kilmarnock FC"
+    },
+    {
+      "slug": "kilmarnock_fc_2",
+      "name": "Kilmarnock FC"
+    },
+    {
+      "slug": "king_faisal_babes_fc",
+      "name": "King Faisal Babes FC"
+    },
+    {
+      "slug": "king_faisal_babes_fc_2",
+      "name": "King Faisal Babes FC"
+    },
+    {
+      "slug": "kmsk_deinze",
+      "name": "KMSK Deinze"
+    },
+    {
+      "slug": "kmsk_deinze_2",
+      "name": "KMSK Deinze"
+    },
+    {
+      "slug": "konyaspor",
+      "name": "Konyaspor"
+    },
+    {
+      "slug": "konyaspor_2",
+      "name": "Konyaspor"
+    },
+    {
+      "slug": "konyaspor_3",
+      "name": "Konyaspor"
+    },
+    {
+      "slug": "korona_kielce",
+      "name": "Korona Kielce"
+    },
+    {
+      "slug": "korona_kielce_2",
+      "name": "Korona Kielce"
+    },
+    {
+      "slug": "kristiansund_bk",
+      "name": "Kristiansund BK"
+    },
+    {
+      "slug": "kristiansund_bk_2",
+      "name": "Kristiansund BK"
+    },
+    {
+      "slug": "ksk_lierse_kempenzonen",
+      "name": "KSK Lierse Kempenzonen"
+    },
+    {
+      "slug": "ksk_lierse_kempenzonen_2",
+      "name": "KSK Lierse Kempenzonen"
+    },
+    {
+      "slug": "kups",
+      "name": "KuPS"
+    },
+    {
+      "slug": "kups_2",
+      "name": "KuPS"
+    },
+    {
+      "slug": "kv_kortrijk",
+      "name": "KV Kortrijk"
+    },
+    {
+      "slug": "kv_mechelen",
+      "name": "KV Mechelen"
+    },
+    {
+      "slug": "kvc_westerlo",
+      "name": "KVC Westerlo"
+    },
+    {
+      "slug": "kvc_westerlo_2",
+      "name": "KVC Westerlo"
+    },
+    {
+      "slug": "kwara_united_fc",
+      "name": "Kwara United FC"
+    },
+    {
+      "slug": "kwara_united_fc_2",
+      "name": "Kwara United FC"
+    },
+    {
+      "slug": "la_equidad",
+      "name": "La Equidad"
+    },
+    {
+      "slug": "la_equidad_2",
+      "name": "La Equidad"
+    },
+    {
+      "slug": "la_galaxy",
+      "name": "LA Galaxy"
+    },
+    {
+      "slug": "lafc",
+      "name": "LAFC"
+    },
+    {
+      "slug": "lanus",
+      "name": "Lanús"
+    },
+    {
+      "slug": "lask",
+      "name": "LASK"
+    },
+    {
+      "slug": "lask_2",
+      "name": "LASK"
+    },
+    {
+      "slug": "lazio",
+      "name": "Lazio"
+    },
+    {
+      "slug": "lb_chateauroux",
+      "name": "LB Châteauroux"
+    },
+    {
+      "slug": "lb_chateauroux_2",
+      "name": "LB Châteauroux"
+    },
+    {
+      "slug": "ldu_quito",
+      "name": "LDU Quito"
+    },
+    {
+      "slug": "ldu_quito_2",
+      "name": "LDU Quito"
+    },
+    {
+      "slug": "le_havre_ac",
+      "name": "Le Havre AC"
+    },
+    {
+      "slug": "le_mans_fc",
+      "name": "Le Mans FC"
+    },
+    {
+      "slug": "le_mans_fc_2",
+      "name": "Le Mans FC"
+    },
+    {
+      "slug": "lecce",
+      "name": "Lecce"
+    },
+    {
+      "slug": "lech_poznan",
+      "name": "Lech Poznań"
+    },
+    {
+      "slug": "lech_poznan_2",
+      "name": "Lech Poznań"
+    },
+    {
+      "slug": "legia_warszawa",
+      "name": "Legia Warszawa"
+    },
+    {
+      "slug": "legia_warszawa_2",
+      "name": "Legia Warszawa"
+    },
+    {
+      "slug": "legon_cities_fc",
+      "name": "Legon Cities FC"
+    },
+    {
+      "slug": "legon_cities_fc_2",
+      "name": "Legon Cities FC"
+    },
+    {
+      "slug": "leicester_city",
+      "name": "Leicester City"
+    },
+    {
+      "slug": "leicester_city_fc",
+      "name": "Leicester City FC"
+    },
+    {
+      "slug": "leicester_city_fc_2",
+      "name": "Leicester City FC"
+    },
+    {
+      "slug": "leicester_city_women",
+      "name": "Leicester City Women"
+    },
+    {
+      "slug": "leicester_city_women_2",
+      "name": "Leicester City Women"
+    },
+    {
+      "slug": "leixoes_sc",
+      "name": "Leixões SC"
+    },
+    {
+      "slug": "leixoes_sc_2",
+      "name": "Leixões SC"
+    },
+    {
+      "slug": "leon",
+      "name": "León"
+    },
+    {
+      "slug": "leyton_orient_fc",
+      "name": "Leyton Orient FC"
+    },
+    {
+      "slug": "leyton_orient_fc_2",
+      "name": "Leyton Orient FC"
+    },
+    {
+      "slug": "libertad",
+      "name": "Libertad"
+    },
+    {
+      "slug": "libertad_2",
+      "name": "Libertad"
+    },
+    {
+      "slug": "lillestr_m_sk",
+      "name": "Lillestrøm SK"
+    },
+    {
+      "slug": "lillestr_m_sk_2",
+      "name": "Lillestrøm SK"
+    },
+    {
+      "slug": "lincoln_city_fc",
+      "name": "Lincoln City FC"
+    },
+    {
+      "slug": "lincoln_city_fc_2",
+      "name": "Lincoln City FC"
+    },
+    {
+      "slug": "liverpool",
+      "name": "Liverpool"
+    },
+    {
+      "slug": "liverpool_fc_women",
+      "name": "Liverpool FC Women"
+    },
+    {
+      "slug": "liverpool_fc_women_2",
+      "name": "Liverpool FC Women"
+    },
+    {
+      "slug": "liverpool_montevideo",
+      "name": "Liverpool Montevideo"
+    },
+    {
+      "slug": "liverpool_montevideo_2",
+      "name": "Liverpool Montevideo"
+    },
+    {
+      "slug": "livingston_fc",
+      "name": "Livingston FC"
+    },
+    {
+      "slug": "livingston_fc_2",
+      "name": "Livingston FC"
+    },
+    {
+      "slug": "lobi_stars_fc",
+      "name": "Lobi Stars FC"
+    },
+    {
+      "slug": "lobi_stars_fc_2",
+      "name": "Lobi Stars FC"
+    },
+    {
+      "slug": "losc_lille",
+      "name": "LOSC Lille"
+    },
+    {
+      "slug": "lubumbashi_sport",
+      "name": "Lubumbashi Sport"
+    },
+    {
+      "slug": "lubumbashi_sport_2",
+      "name": "Lubumbashi Sport"
+    },
+    {
+      "slug": "lyngby_boldklub",
+      "name": "Lyngby Boldklub"
+    },
+    {
+      "slug": "lyngby_boldklub_2",
+      "name": "Lyngby Boldklub"
+    },
+    {
+      "slug": "lyon_feminin",
+      "name": "Lyon Féminin"
+    },
+    {
+      "slug": "macarthur",
+      "name": "Macarthur"
+    },
+    {
+      "slug": "macarthur_fc",
+      "name": "Macarthur FC"
+    },
+    {
+      "slug": "macarthur_fc_2",
+      "name": "Macarthur FC"
+    },
+    {
+      "slug": "maccabi_haifa_fc",
+      "name": "Maccabi Haifa FC"
+    },
+    {
+      "slug": "maccabi_haifa_fc_2",
+      "name": "Maccabi Haifa FC"
+    },
+    {
+      "slug": "maccabi_petah_tikva_fc",
+      "name": "Maccabi Petah Tikva FC"
+    },
+    {
+      "slug": "maccabi_petah_tikva_fc_2",
+      "name": "Maccabi Petah Tikva FC"
+    },
+    {
+      "slug": "maccabi_tel_aviv_fc",
+      "name": "Maccabi Tel Aviv FC"
+    },
+    {
+      "slug": "maccabi_tel_aviv_fc_2",
+      "name": "Maccabi Tel Aviv FC"
+    },
+    {
+      "slug": "mafra",
+      "name": "Mafra"
+    },
+    {
+      "slug": "mafra_2",
+      "name": "Mafra"
+    },
+    {
+      "slug": "malacateco",
+      "name": "Malacateco"
+    },
+    {
+      "slug": "malacateco_2",
+      "name": "Malacateco"
+    },
+    {
+      "slug": "malaga_cf",
+      "name": "Málaga CF"
+    },
+    {
+      "slug": "malaga_cf_2",
+      "name": "Málaga CF"
+    },
+    {
+      "slug": "malavan_fc",
+      "name": "Malavan FC"
+    },
+    {
+      "slug": "malavan_fc_2",
+      "name": "Malavan FC"
+    },
+    {
+      "slug": "malmo_ff",
+      "name": "Malmö FF"
+    },
+    {
+      "slug": "malmo_ff_2",
+      "name": "Malmö FF"
+    },
+    {
+      "slug": "mamelodi_sundowns",
+      "name": "Mamelodi Sundowns"
+    },
+    {
+      "slug": "mamelodi_sundowns_fc",
+      "name": "Mamelodi Sundowns FC"
+    },
+    {
+      "slug": "mamelodi_sundowns_fc_2",
+      "name": "Mamelodi Sundowns FC"
+    },
+    {
+      "slug": "manchester_city",
+      "name": "Manchester City"
+    },
+    {
+      "slug": "manchester_city_women",
+      "name": "Manchester City Women"
+    },
+    {
+      "slug": "manchester_city_women_2",
+      "name": "Manchester City Women"
+    },
+    {
+      "slug": "manchester_united",
+      "name": "Manchester United"
+    },
+    {
+      "slug": "manchester_united_women",
+      "name": "Manchester United Women"
+    },
+    {
+      "slug": "manchester_united_women_2",
+      "name": "Manchester United Women"
+    },
+    {
+      "slug": "mansfield_town_fc",
+      "name": "Mansfield Town FC"
+    },
+    {
+      "slug": "mansfield_town_fc_2",
+      "name": "Mansfield Town FC"
+    },
+    {
+      "slug": "mantova_1911",
+      "name": "Mantova 1911"
+    },
+    {
+      "slug": "mantova_1911_2",
+      "name": "Mantova 1911"
+    },
+    {
+      "slug": "marathon",
+      "name": "Marathon"
+    },
+    {
+      "slug": "marathon_2",
+      "name": "Marathon"
+    },
+    {
+      "slug": "martigues",
+      "name": "Martigues"
+    },
+    {
+      "slug": "martigues_2",
+      "name": "Martigues"
+    },
+    {
+      "slug": "mas_fes",
+      "name": "MAS Fes"
+    },
+    {
+      "slug": "mas_fes_2",
+      "name": "MAS Fes"
+    },
+    {
+      "slug": "mazatlan",
+      "name": "Mazatlán"
+    },
+    {
+      "slug": "mc_alger",
+      "name": "MC Alger"
+    },
+    {
+      "slug": "mc_alger_2",
+      "name": "MC Alger"
+    },
+    {
+      "slug": "mc_oran",
+      "name": "MC Oran"
+    },
+    {
+      "slug": "mc_oran_2",
+      "name": "MC Oran"
+    },
+    {
+      "slug": "medeama_sc",
+      "name": "Medeama SC"
+    },
+    {
+      "slug": "medeama_sc_2",
+      "name": "Medeama SC"
+    },
+    {
+      "slug": "melbourne_city",
+      "name": "Melbourne City"
+    },
+    {
+      "slug": "melbourne_city_fc",
+      "name": "Melbourne City FC"
+    },
+    {
+      "slug": "melbourne_city_fc_2",
+      "name": "Melbourne City FC"
+    },
+    {
+      "slug": "melbourne_victory",
+      "name": "Melbourne Victory"
+    },
+    {
+      "slug": "melbourne_victory_fc",
+      "name": "Melbourne Victory FC"
+    },
+    {
+      "slug": "melbourne_victory_fc_2",
+      "name": "Melbourne Victory FC"
+    },
+    {
+      "slug": "melgar",
+      "name": "Melgar"
+    },
+    {
+      "slug": "melgar_2",
+      "name": "Melgar"
+    },
+    {
+      "slug": "metropolitanos_fc",
+      "name": "Metropolitanos FC"
+    },
+    {
+      "slug": "metropolitanos_fc_2",
+      "name": "Metropolitanos FC"
+    },
+    {
+      "slug": "middle_east_asia_oceania_extra",
+      "name": "# Middle East / Asia / Oceania extra"
+    },
+    {
+      "slug": "middle_east_asia_oceania_extra_2",
+      "name": "# Middle East / Asia / Oceania extra"
+    },
+    {
+      "slug": "middlesbrough_fc",
+      "name": "Middlesbrough FC"
+    },
+    {
+      "slug": "middlesbrough_fc_2",
+      "name": "Middlesbrough FC"
+    },
+    {
+      "slug": "millonarios_fc",
+      "name": "Millonarios FC"
+    },
+    {
+      "slug": "millonarios_fc_2",
+      "name": "Millonarios FC"
+    },
+    {
+      "slug": "millwall_fc",
+      "name": "Millwall FC"
+    },
+    {
+      "slug": "millwall_fc_2",
+      "name": "Millwall FC"
+    },
+    {
+      "slug": "milton_keynes_dons_fc",
+      "name": "Milton Keynes Dons FC"
+    },
+    {
+      "slug": "milton_keynes_dons_fc_2",
+      "name": "Milton Keynes Dons FC"
+    },
+    {
+      "slug": "mineros_de_guayana",
+      "name": "Mineros de Guayana"
+    },
+    {
+      "slug": "mineros_de_guayana_2",
+      "name": "Mineros de Guayana"
+    },
+    {
+      "slug": "minnesota_united",
+      "name": "Minnesota United"
+    },
+    {
+      "slug": "mjallby_aif",
+      "name": "Mjällby AIF"
+    },
+    {
+      "slug": "mjallby_aif_2",
+      "name": "Mjällby AIF"
+    },
+    {
+      "slug": "modena_fc",
+      "name": "Modena FC"
+    },
+    {
+      "slug": "modena_fc_2",
+      "name": "Modena FC"
+    },
+    {
+      "slug": "moghreb_tetouan",
+      "name": "Moghreb Tétouan"
+    },
+    {
+      "slug": "moghreb_tetouan_2",
+      "name": "Moghreb Tétouan"
+    },
+    {
+      "slug": "molde_fk",
+      "name": "Molde FK"
+    },
+    {
+      "slug": "molde_fk_2",
+      "name": "Molde FK"
+    },
+    {
+      "slug": "monagas_sc",
+      "name": "Monagas SC"
+    },
+    {
+      "slug": "monagas_sc_2",
+      "name": "Monagas SC"
+    },
+    {
+      "slug": "monterrey",
+      "name": "Monterrey"
+    },
+    {
+      "slug": "montevideo_wanderers",
+      "name": "Montevideo Wanderers"
+    },
+    {
+      "slug": "montevideo_wanderers_2",
+      "name": "Montevideo Wanderers"
+    },
+    {
+      "slug": "montpellier_hsc",
+      "name": "Montpellier HSC"
+    },
+    {
+      "slug": "montpellier_hsc_feminin",
+      "name": "Montpellier HSC Féminin"
+    },
+    {
+      "slug": "montpellier_hsc_feminin_2",
+      "name": "Montpellier HSC Féminin"
+    },
+    {
+      "slug": "monza",
+      "name": "Monza"
+    },
+    {
+      "slug": "morecambe_fc",
+      "name": "Morecambe FC"
+    },
+    {
+      "slug": "morecambe_fc_2",
+      "name": "Morecambe FC"
+    },
+    {
+      "slug": "moreirense",
+      "name": "Moreirense"
+    },
+    {
+      "slug": "moreirense_fc",
+      "name": "Moreirense FC"
+    },
+    {
+      "slug": "moreirense_fc_2",
+      "name": "Moreirense FC"
+    },
+    {
+      "slug": "moroka_swallows_fc",
+      "name": "Moroka Swallows FC"
+    },
+    {
+      "slug": "moroka_swallows_fc_2",
+      "name": "Moroka Swallows FC"
+    },
+    {
+      "slug": "motagua",
+      "name": "Motagua"
+    },
+    {
+      "slug": "motagua_2",
+      "name": "Motagua"
+    },
+    {
+      "slug": "motherwell",
+      "name": "Motherwell"
+    },
+    {
+      "slug": "motherwell_fc",
+      "name": "Motherwell FC"
+    },
+    {
+      "slug": "motherwell_fc_2",
+      "name": "Motherwell FC"
+    },
+    {
+      "slug": "msk_zilina",
+      "name": "MŠK Žilina"
+    },
+    {
+      "slug": "msk_zilina_2",
+      "name": "MŠK Žilina"
+    },
+    {
+      "slug": "msv_duisburg",
+      "name": "MSV Duisburg"
+    },
+    {
+      "slug": "msv_duisburg_2",
+      "name": "MSV Duisburg"
+    },
+    {
+      "slug": "msv_duisburg_frauen",
+      "name": "MSV Duisburg Frauen"
+    },
+    {
+      "slug": "msv_duisburg_frauen_2",
+      "name": "MSV Duisburg Frauen"
+    },
+    {
+      "slug": "muangthong_united",
+      "name": "Muangthong United"
+    },
+    {
+      "slug": "muangthong_united_2",
+      "name": "Muangthong United"
+    },
+    {
+      "slug": "mumbai_city_fc",
+      "name": "Mumbai City FC"
+    },
+    {
+      "slug": "mumbai_city_fc_2",
+      "name": "Mumbai City FC"
+    },
+    {
+      "slug": "mushuc_runa",
+      "name": "Mushuc Runa"
+    },
+    {
+      "slug": "mushuc_runa_2",
+      "name": "Mushuc Runa"
+    },
+    {
+      "slug": "mvv_maastricht",
+      "name": "MVV Maastricht"
+    },
+    {
+      "slug": "mvv_maastricht_2",
+      "name": "MVV Maastricht"
+    },
+    {
+      "slug": "na_hussein_dey",
+      "name": "NA Hussein Dey"
+    },
+    {
+      "slug": "na_hussein_dey_2",
+      "name": "NA Hussein Dey"
+    },
+    {
+      "slug": "nac_breda",
+      "name": "NAC Breda"
+    },
+    {
+      "slug": "nac_breda_2",
+      "name": "NAC Breda"
+    },
+    {
+      "slug": "nac_breda_3",
+      "name": "NAC Breda"
+    },
+    {
+      "slug": "nacional",
+      "name": "Nacional"
+    },
+    {
+      "slug": "nacional_asuncion",
+      "name": "Nacional Asunción"
+    },
+    {
+      "slug": "nacional_asuncion_2",
+      "name": "Nacional Asunción"
+    },
+    {
+      "slug": "nacional_da_madeira",
+      "name": "Nacional da Madeira"
+    },
+    {
+      "slug": "nacional_da_madeira_2",
+      "name": "Nacional da Madeira"
+    },
+    {
+      "slug": "nacional_potosi",
+      "name": "Nacional Potosí"
+    },
+    {
+      "slug": "nacional_potosi_2",
+      "name": "Nacional Potosí"
+    },
+    {
+      "slug": "nagoya_grampus",
+      "name": "Nagoya Grampus"
+    },
+    {
+      "slug": "nairobi_city_stars_fc",
+      "name": "Nairobi City Stars FC"
+    },
+    {
+      "slug": "nairobi_city_stars_fc_2",
+      "name": "Nairobi City Stars FC"
+    },
+    {
+      "slug": "namungo_fc",
+      "name": "Namungo FC"
+    },
+    {
+      "slug": "namungo_fc_2",
+      "name": "Namungo FC"
+    },
+    {
+      "slug": "napoli",
+      "name": "Napoli"
+    },
+    {
+      "slug": "nashville_sc",
+      "name": "Nashville SC"
+    },
+    {
+      "slug": "national_bank_of_egypt_sc",
+      "name": "National Bank of Egypt SC"
+    },
+    {
+      "slug": "national_bank_of_egypt_sc_2",
+      "name": "National Bank of Egypt SC"
+    },
+    {
+      "slug": "nec_nijmegen",
+      "name": "NEC Nijmegen"
+    },
+    {
+      "slug": "necaxa",
+      "name": "Necaxa"
+    },
+    {
+      "slug": "netherlands_eerste_belgium_challenger",
+      "name": "# Netherlands Eerste / Belgium Challenger"
+    },
+    {
+      "slug": "netherlands_eerste_belgium_challenger_2",
+      "name": "# Netherlands Eerste / Belgium Challenger"
+    },
+    {
+      "slug": "new_england_revolution",
+      "name": "New England Revolution"
+    },
+    {
+      "slug": "new_york_city_fc",
+      "name": "New York City FC"
+    },
+    {
+      "slug": "new_york_red_bulls",
+      "name": "New York Red Bulls"
+    },
+    {
+      "slug": "newcastle_jets_fc",
+      "name": "Newcastle Jets FC"
+    },
+    {
+      "slug": "newcastle_jets_fc_2",
+      "name": "Newcastle Jets FC"
+    },
+    {
+      "slug": "newcastle_united",
+      "name": "Newcastle United"
+    },
+    {
+      "slug": "newell_s_old_boys",
+      "name": "Newell's Old Boys"
+    },
+    {
+      "slug": "newport_county_afc",
+      "name": "Newport County AFC"
+    },
+    {
+      "slug": "newport_county_afc_2",
+      "name": "Newport County AFC"
+    },
+    {
+      "slug": "nk_lokomotiva_zagreb",
+      "name": "NK Lokomotiva Zagreb"
+    },
+    {
+      "slug": "nk_lokomotiva_zagreb_2",
+      "name": "NK Lokomotiva Zagreb"
+    },
+    {
+      "slug": "nk_osijek",
+      "name": "NK Osijek"
+    },
+    {
+      "slug": "nk_osijek_2",
+      "name": "NK Osijek"
+    },
+    {
+      "slug": "nordic",
+      "name": "# Nordic"
+    },
+    {
+      "slug": "nordic_2",
+      "name": "# Nordic"
+    },
+    {
+      "slug": "northampton_town_fc",
+      "name": "Northampton Town FC"
+    },
+    {
+      "slug": "northampton_town_fc_2",
+      "name": "Northampton Town FC"
+    },
+    {
+      "slug": "northeast_united_fc",
+      "name": "NorthEast United FC"
+    },
+    {
+      "slug": "northeast_united_fc_2",
+      "name": "NorthEast United FC"
+    },
+    {
+      "slug": "norwich_city_fc",
+      "name": "Norwich City FC"
+    },
+    {
+      "slug": "norwich_city_fc_2",
+      "name": "Norwich City FC"
+    },
+    {
+      "slug": "nottingham_forest",
+      "name": "Nottingham Forest"
+    },
+    {
+      "slug": "notts_county_fc",
+      "name": "Notts County FC"
+    },
+    {
+      "slug": "notts_county_fc_2",
+      "name": "Notts County FC"
+    },
+    {
+      "slug": "o_higgins_fc",
+      "name": "O'Higgins FC"
+    },
+    {
+      "slug": "o_higgins_fc_2",
+      "name": "O'Higgins FC"
+    },
+    {
+      "slug": "odds_bk",
+      "name": "Odds BK"
+    },
+    {
+      "slug": "odds_bk_2",
+      "name": "Odds BK"
+    },
+    {
+      "slug": "odense_boldklub",
+      "name": "Odense Boldklub"
+    },
+    {
+      "slug": "odense_boldklub_2",
+      "name": "Odense Boldklub"
+    },
+    {
+      "slug": "odisha_fc",
+      "name": "Odisha FC"
+    },
+    {
+      "slug": "odisha_fc_2",
+      "name": "Odisha FC"
+    },
+    {
+      "slug": "ofi_crete",
+      "name": "OFI Crete"
+    },
+    {
+      "slug": "ofi_crete_2",
+      "name": "OFI Crete"
+    },
+    {
+      "slug": "ogc_nice",
+      "name": "OGC Nice"
+    },
+    {
+      "slug": "oh_leuven",
+      "name": "OH Leuven"
+    },
+    {
+      "slug": "oliveirense",
+      "name": "Oliveirense"
+    },
+    {
+      "slug": "oliveirense_2",
+      "name": "Oliveirense"
+    },
+    {
+      "slug": "olympiacos_fc",
+      "name": "Olympiacos FC"
+    },
+    {
+      "slug": "olympiacos_fc_2",
+      "name": "Olympiacos FC"
+    },
+    {
+      "slug": "olympique_lyon",
+      "name": "Olympique Lyon"
+    },
+    {
+      "slug": "olympique_lyonnais_feminin",
+      "name": "Olympique Lyonnais Féminin"
+    },
+    {
+      "slug": "olympique_lyonnais_feminin_2",
+      "name": "Olympique Lyonnais Féminin"
+    },
+    {
+      "slug": "olympique_marseille",
+      "name": "Olympique Marseille"
+    },
+    {
+      "slug": "olympique_safi",
+      "name": "Olympique Safi"
+    },
+    {
+      "slug": "olympique_safi_2",
+      "name": "Olympique Safi"
+    },
+    {
+      "slug": "omonia_nicosia",
+      "name": "Omonia Nicosia"
+    },
+    {
+      "slug": "omonia_nicosia_2",
+      "name": "Omonia Nicosia"
+    },
+    {
+      "slug": "once_caldas",
+      "name": "Once Caldas"
+    },
+    {
+      "slug": "once_caldas_2",
+      "name": "Once Caldas"
+    },
+    {
+      "slug": "one_name_per_line",
+      "name": "# One name per line"
+    },
+    {
+      "slug": "one_name_per_line_2",
+      "name": "# One name per line"
+    },
+    {
+      "slug": "or_semicolon_separated_on_one_line",
+      "name": "or semicolon-separated on one line."
+    },
+    {
+      "slug": "or_semicolon_separated_on_one_line_2",
+      "name": "or semicolon-separated on one line."
+    },
+    {
+      "slug": "orense_sc",
+      "name": "Orense SC"
+    },
+    {
+      "slug": "orense_sc_2",
+      "name": "Orense SC"
+    },
+    {
+      "slug": "oriente_petrolero",
+      "name": "Oriente Petrolero"
+    },
+    {
+      "slug": "oriente_petrolero_2",
+      "name": "Oriente Petrolero"
+    },
+    {
+      "slug": "orlando_city",
+      "name": "Orlando City"
+    },
+    {
+      "slug": "orlando_pirates",
+      "name": "Orlando Pirates"
+    },
+    {
+      "slug": "orlando_pirates_fc",
+      "name": "Orlando Pirates FC"
+    },
+    {
+      "slug": "orlando_pirates_fc_2",
+      "name": "Orlando Pirates FC"
+    },
+    {
+      "slug": "osters_if",
+      "name": "Östers IF"
+    },
+    {
+      "slug": "osters_if_2",
+      "name": "Östers IF"
+    },
+    {
+      "slug": "oxford_united_fc",
+      "name": "Oxford United FC"
+    },
+    {
+      "slug": "oxford_united_fc_2",
+      "name": "Oxford United FC"
+    },
+    {
+      "slug": "pachuca",
+      "name": "Pachuca"
+    },
+    {
+      "slug": "pacific_fc",
+      "name": "Pacific FC"
+    },
+    {
+      "slug": "pacific_fc_2",
+      "name": "Pacific FC"
+    },
+    {
+      "slug": "padova",
+      "name": "Padova"
+    },
+    {
+      "slug": "padova_2",
+      "name": "Padova"
+    },
+    {
+      "slug": "pafos_fc",
+      "name": "Pafos FC"
+    },
+    {
+      "slug": "pafos_fc_2",
+      "name": "Pafos FC"
+    },
+    {
+      "slug": "palermo_fc",
+      "name": "Palermo FC"
+    },
+    {
+      "slug": "palermo_fc_2",
+      "name": "Palermo FC"
+    },
+    {
+      "slug": "palestino",
+      "name": "Palestino"
+    },
+    {
+      "slug": "palestino_2",
+      "name": "Palestino"
+    },
+    {
+      "slug": "palmeiras",
+      "name": "Palmeiras"
+    },
+    {
+      "slug": "panathinaikos_fc",
+      "name": "Panathinaikos FC"
+    },
+    {
+      "slug": "panathinaikos_fc_2",
+      "name": "Panathinaikos FC"
+    },
+    {
+      "slug": "panetolikos_fc",
+      "name": "Panetolikos FC"
+    },
+    {
+      "slug": "panetolikos_fc_2",
+      "name": "Panetolikos FC"
+    },
+    {
+      "slug": "paok_fc",
+      "name": "PAOK FC"
+    },
+    {
+      "slug": "paok_fc_2",
+      "name": "PAOK FC"
+    },
+    {
+      "slug": "paradou_ac",
+      "name": "Paradou AC"
+    },
+    {
+      "slug": "paradou_ac_2",
+      "name": "Paradou AC"
+    },
+    {
+      "slug": "paris_13_atletico",
+      "name": "Paris 13 Atletico"
+    },
+    {
+      "slug": "paris_13_atletico_2",
+      "name": "Paris 13 Atletico"
+    },
+    {
+      "slug": "paris_fc",
+      "name": "Paris FC"
+    },
+    {
+      "slug": "paris_fc_2",
+      "name": "Paris FC"
+    },
+    {
+      "slug": "paris_fc_feminin",
+      "name": "Paris FC Féminin"
+    },
+    {
+      "slug": "paris_fc_feminin_2",
+      "name": "Paris FC Féminin"
+    },
+    {
+      "slug": "paris_saint_germain",
+      "name": "Paris Saint-Germain"
+    },
+    {
+      "slug": "paris_saint_germain_feminin",
+      "name": "Paris Saint-Germain Féminin"
+    },
+    {
+      "slug": "paris_saint_germain_feminin_2",
+      "name": "Paris Saint-Germain Féminin"
+    },
+    {
+      "slug": "parma",
+      "name": "Parma"
+    },
+    {
+      "slug": "parma_calcio_1913",
+      "name": "Parma Calcio 1913"
+    },
+    {
+      "slug": "parma_calcio_1913_2",
+      "name": "Parma Calcio 1913"
+    },
+    {
+      "slug": "partizani_tirana",
+      "name": "Partizani Tirana"
+    },
+    {
+      "slug": "partizani_tirana_2",
+      "name": "Partizani Tirana"
+    },
+    {
+      "slug": "pas_giannina",
+      "name": "PAS Giannina"
+    },
+    {
+      "slug": "pas_giannina_2",
+      "name": "PAS Giannina"
+    },
+    {
+      "slug": "patriotas_boyaca",
+      "name": "Patriotas Boyacá"
+    },
+    {
+      "slug": "patriotas_boyaca_2",
+      "name": "Patriotas Boyacá"
+    },
+    {
+      "slug": "patro_eisden_maasmechelen",
+      "name": "Patro Eisden Maasmechelen"
+    },
+    {
+      "slug": "patro_eisden_maasmechelen_2",
+      "name": "Patro Eisden Maasmechelen"
+    },
+    {
+      "slug": "pau_fc",
+      "name": "Pau FC"
+    },
+    {
+      "slug": "pau_fc_2",
+      "name": "Pau FC"
+    },
+    {
+      "slug": "pec_zwolle",
+      "name": "PEC Zwolle"
+    },
+    {
+      "slug": "penafiel",
+      "name": "Penafiel"
+    },
+    {
+      "slug": "penafiel_2",
+      "name": "Penafiel"
+    },
+    {
+      "slug": "penarol",
+      "name": "Peñarol"
+    },
+    {
+      "slug": "penarol_2",
+      "name": "Peñarol"
+    },
+    {
+      "slug": "pendikspor",
+      "name": "Pendikspor"
+    },
+    {
+      "slug": "pendikspor_2",
+      "name": "Pendikspor"
+    },
+    {
+      "slug": "penybont_fc",
+      "name": "Penybont FC"
+    },
+    {
+      "slug": "penybont_fc_2",
+      "name": "Penybont FC"
+    },
+    {
+      "slug": "perez_zeledon",
+      "name": "Pérez Zeledón"
+    },
+    {
+      "slug": "perez_zeledon_2",
+      "name": "Pérez Zeledón"
+    },
+    {
+      "slug": "persebaya_surabaya",
+      "name": "Persebaya Surabaya"
+    },
+    {
+      "slug": "persebaya_surabaya_2",
+      "name": "Persebaya Surabaya"
+    },
+    {
+      "slug": "persepolis_fc",
+      "name": "Persepolis FC"
+    },
+    {
+      "slug": "persepolis_fc_2",
+      "name": "Persepolis FC"
+    },
+    {
+      "slug": "persib_bandung",
+      "name": "Persib Bandung"
+    },
+    {
+      "slug": "persib_bandung_2",
+      "name": "Persib Bandung"
+    },
+    {
+      "slug": "persija_jakarta",
+      "name": "Persija Jakarta"
+    },
+    {
+      "slug": "persija_jakarta_2",
+      "name": "Persija Jakarta"
+    },
+    {
+      "slug": "perth_glory",
+      "name": "Perth Glory"
+    },
+    {
+      "slug": "perth_glory_fc",
+      "name": "Perth Glory FC"
+    },
+    {
+      "slug": "perth_glory_fc_2",
+      "name": "Perth Glory FC"
+    },
+    {
+      "slug": "pfc_botev_plovdiv",
+      "name": "PFC Botev Plovdiv"
+    },
+    {
+      "slug": "pfc_botev_plovdiv_2",
+      "name": "PFC Botev Plovdiv"
+    },
+    {
+      "slug": "pfc_cska_moscow",
+      "name": "PFC CSKA Moscow"
+    },
+    {
+      "slug": "pfc_cska_moscow_2",
+      "name": "PFC CSKA Moscow"
+    },
+    {
+      "slug": "pfc_cska_sofia",
+      "name": "PFC CSKA Sofia"
+    },
+    {
+      "slug": "pfc_cska_sofia_2",
+      "name": "PFC CSKA Sofia"
+    },
+    {
+      "slug": "pfc_levski_sofia",
+      "name": "PFC Levski Sofia"
+    },
+    {
+      "slug": "pfc_levski_sofia_2",
+      "name": "PFC Levski Sofia"
+    },
+    {
+      "slug": "pfc_ludogorets_razgrad",
+      "name": "PFC Ludogorets Razgrad"
+    },
+    {
+      "slug": "pfc_ludogorets_razgrad_2",
+      "name": "PFC Ludogorets Razgrad"
+    },
+    {
+      "slug": "pfc_slavia_sofia",
+      "name": "PFC Slavia Sofia"
+    },
+    {
+      "slug": "pfc_slavia_sofia_2",
+      "name": "PFC Slavia Sofia"
+    },
+    {
+      "slug": "philadelphia_union",
+      "name": "Philadelphia Union"
+    },
+    {
+      "slug": "piast_gliwice",
+      "name": "Piast Gliwice"
+    },
+    {
+      "slug": "piast_gliwice_2",
+      "name": "Piast Gliwice"
+    },
+    {
+      "slug": "pisa_sc",
+      "name": "Pisa SC"
+    },
+    {
+      "slug": "pisa_sc_2",
+      "name": "Pisa SC"
+    },
+    {
+      "slug": "plateau_united_fc",
+      "name": "Plateau United FC"
+    },
+    {
+      "slug": "plateau_united_fc_2",
+      "name": "Plateau United FC"
+    },
+    {
+      "slug": "platense_fc",
+      "name": "Platense FC"
+    },
+    {
+      "slug": "platense_fc_2",
+      "name": "Platense FC"
+    },
+    {
+      "slug": "plaza_amador",
+      "name": "Plaza Amador"
+    },
+    {
+      "slug": "plaza_amador_2",
+      "name": "Plaza Amador"
+    },
+    {
+      "slug": "plymouth_argyle_fc",
+      "name": "Plymouth Argyle FC"
+    },
+    {
+      "slug": "plymouth_argyle_fc_2",
+      "name": "Plymouth Argyle FC"
+    },
+    {
+      "slug": "pogon_szczecin",
+      "name": "Pogoń Szczecin"
+    },
+    {
+      "slug": "pogon_szczecin_2",
+      "name": "Pogoń Szczecin"
+    },
+    {
+      "slug": "pohang",
+      "name": "Pohang"
+    },
+    {
+      "slug": "point_fortin_civic",
+      "name": "Point Fortin Civic"
+    },
+    {
+      "slug": "point_fortin_civic_2",
+      "name": "Point Fortin Civic"
+    },
+    {
+      "slug": "port_fc",
+      "name": "Port FC"
+    },
+    {
+      "slug": "port_fc_2",
+      "name": "Port FC"
+    },
+    {
+      "slug": "portimonense_sc",
+      "name": "Portimonense SC"
+    },
+    {
+      "slug": "portimonense_sc_2",
+      "name": "Portimonense SC"
+    },
+    {
+      "slug": "portland_timbers",
+      "name": "Portland Timbers"
+    },
+    {
+      "slug": "porto",
+      "name": "Porto"
+    },
+    {
+      "slug": "portsmouth_fc",
+      "name": "Portsmouth FC"
+    },
+    {
+      "slug": "portsmouth_fc_2",
+      "name": "Portsmouth FC"
+    },
+    {
+      "slug": "preston_north_end_fc",
+      "name": "Preston North End FC"
+    },
+    {
+      "slug": "preston_north_end_fc_2",
+      "name": "Preston North End FC"
+    },
+    {
+      "slug": "preussen_munster",
+      "name": "Preußen Münster"
+    },
+    {
+      "slug": "preussen_munster_2",
+      "name": "Preußen Münster"
+    },
+    {
+      "slug": "psg_feminines",
+      "name": "PSG Féminines"
+    },
+    {
+      "slug": "psm_makassar",
+      "name": "PSM Makassar"
+    },
+    {
+      "slug": "psm_makassar_2",
+      "name": "PSM Makassar"
+    },
+    {
+      "slug": "psv_eindhoven",
+      "name": "PSV Eindhoven"
+    },
+    {
+      "slug": "puebla",
+      "name": "Puebla"
+    },
+    {
+      "slug": "pyramids",
+      "name": "Pyramids"
+    },
+    {
+      "slug": "pyramids_fc",
+      "name": "Pyramids FC"
+    },
+    {
+      "slug": "pyramids_fc_2",
+      "name": "Pyramids FC"
+    },
+    {
+      "slug": "qatar_sc",
+      "name": "Qatar SC"
+    },
+    {
+      "slug": "qatar_sc_2",
+      "name": "Qatar SC"
+    },
+    {
+      "slug": "queens_park_rangers_fc",
+      "name": "Queens Park Rangers FC"
+    },
+    {
+      "slug": "queens_park_rangers_fc_2",
+      "name": "Queens Park Rangers FC"
+    },
+    {
+      "slug": "queretaro",
+      "name": "Querétaro"
+    },
+    {
+      "slug": "quevilly_rouen_metropole",
+      "name": "Quevilly-Rouen Métropole"
+    },
+    {
+      "slug": "quevilly_rouen_metropole_2",
+      "name": "Quevilly-Rouen Métropole"
+    },
+    {
+      "slug": "raal_la_louviere",
+      "name": "RAAL La Louvière"
+    },
+    {
+      "slug": "raal_la_louviere_2",
+      "name": "RAAL La Louvière"
+    },
+    {
+      "slug": "racing_club",
+      "name": "Racing Club"
+    },
+    {
+      "slug": "raja_casablanca",
+      "name": "Raja Casablanca"
+    },
+    {
+      "slug": "raja_casablanca_2",
+      "name": "Raja Casablanca"
+    },
+    {
+      "slug": "raja_casablanca_3",
+      "name": "Raja Casablanca"
+    },
+    {
+      "slug": "rakow_czestochowa",
+      "name": "Raków Częstochowa"
+    },
+    {
+      "slug": "rakow_czestochowa_2",
+      "name": "Raków Częstochowa"
+    },
+    {
+      "slug": "randers_fc",
+      "name": "Randers FC"
+    },
+    {
+      "slug": "randers_fc_2",
+      "name": "Randers FC"
+    },
+    {
+      "slug": "rangers",
+      "name": "Rangers"
+    },
+    {
+      "slug": "rangers_fc",
+      "name": "Rangers FC"
+    },
+    {
+      "slug": "rangers_fc_2",
+      "name": "Rangers FC"
+    },
+    {
+      "slug": "rangers_international_fc",
+      "name": "Rangers International FC"
+    },
+    {
+      "slug": "rangers_international_fc_2",
+      "name": "Rangers International FC"
+    },
+    {
+      "slug": "rayo_vallecano",
+      "name": "Rayo Vallecano"
+    },
+    {
+      "slug": "rb_leipzig",
+      "name": "RB Leipzig"
+    },
+    {
+      "slug": "rc_celta_de_vigo",
+      "name": "RC Celta de Vigo"
+    },
+    {
+      "slug": "rc_lens",
+      "name": "RC Lens"
+    },
+    {
+      "slug": "rc_strasbourg",
+      "name": "RC Strasbourg"
+    },
+    {
+      "slug": "rcd_espanyol",
+      "name": "RCD Espanyol"
+    },
+    {
+      "slug": "rcd_espanyol_de_barcelona",
+      "name": "RCD Espanyol de Barcelona"
+    },
+    {
+      "slug": "rcd_espanyol_de_barcelona_2",
+      "name": "RCD Espanyol de Barcelona"
+    },
+    {
+      "slug": "rcd_mallorca",
+      "name": "RCD Mallorca"
+    },
+    {
+      "slug": "reading_fc",
+      "name": "Reading FC"
+    },
+    {
+      "slug": "reading_fc_2",
+      "name": "Reading FC"
+    },
+    {
+      "slug": "real_betis",
+      "name": "Real Betis"
+    },
+    {
+      "slug": "real_espana",
+      "name": "Real España"
+    },
+    {
+      "slug": "real_espana_2",
+      "name": "Real España"
+    },
+    {
+      "slug": "real_madrid",
+      "name": "Real Madrid"
+    },
+    {
+      "slug": "real_madrid_femenino",
+      "name": "Real Madrid Femenino"
+    },
+    {
+      "slug": "real_madrid_femenino_2",
+      "name": "Real Madrid Femenino"
+    },
+    {
+      "slug": "real_oviedo",
+      "name": "Real Oviedo"
+    },
+    {
+      "slug": "real_oviedo_2",
+      "name": "Real Oviedo"
+    },
+    {
+      "slug": "real_racing_club",
+      "name": "Real Racing Club"
+    },
+    {
+      "slug": "real_racing_club_2",
+      "name": "Real Racing Club"
+    },
+    {
+      "slug": "real_salt_lake",
+      "name": "Real Salt Lake"
+    },
+    {
+      "slug": "real_sociedad",
+      "name": "Real Sociedad"
+    },
+    {
+      "slug": "real_sociedad_b",
+      "name": "Real Sociedad B"
+    },
+    {
+      "slug": "real_sociedad_b_2",
+      "name": "Real Sociedad B"
+    },
+    {
+      "slug": "real_sociedad_femenino",
+      "name": "Real Sociedad Femenino"
+    },
+    {
+      "slug": "real_sociedad_femenino_2",
+      "name": "Real Sociedad Femenino"
+    },
+    {
+      "slug": "real_tomayapo",
+      "name": "Real Tomayapo"
+    },
+    {
+      "slug": "real_tomayapo_2",
+      "name": "Real Tomayapo"
+    },
+    {
+      "slug": "real_valladolid",
+      "name": "Real Valladolid"
+    },
+    {
+      "slug": "real_valladolid_cf",
+      "name": "Real Valladolid CF"
+    },
+    {
+      "slug": "real_valladolid_cf_2",
+      "name": "Real Valladolid CF"
+    },
+    {
+      "slug": "real_zaragoza",
+      "name": "Real Zaragoza"
+    },
+    {
+      "slug": "real_zaragoza_2",
+      "name": "Real Zaragoza"
+    },
+    {
+      "slug": "red_bull_salzburg",
+      "name": "Red Bull Salzburg"
+    },
+    {
+      "slug": "red_bull_salzburg_2",
+      "name": "Red Bull Salzburg"
+    },
+    {
+      "slug": "red_star_fc",
+      "name": "Red Star FC"
+    },
+    {
+      "slug": "red_star_fc_2",
+      "name": "Red Star FC"
+    },
+    {
+      "slug": "remo_stars_fc",
+      "name": "Remo Stars FC"
+    },
+    {
+      "slug": "remo_stars_fc_2",
+      "name": "Remo Stars FC"
+    },
+    {
+      "slug": "rfc_seraing",
+      "name": "RFC Seraing"
+    },
+    {
+      "slug": "rfc_seraing_2",
+      "name": "RFC Seraing"
+    },
+    {
+      "slug": "richards_bay_fc",
+      "name": "Richards Bay FC"
+    },
+    {
+      "slug": "richards_bay_fc_2",
+      "name": "Richards Bay FC"
+    },
+    {
+      "slug": "rio_ave",
+      "name": "Rio Ave"
+    },
+    {
+      "slug": "rio_ave_fc",
+      "name": "Rio Ave FC"
+    },
+    {
+      "slug": "rio_ave_fc_2",
+      "name": "Rio Ave FC"
+    },
+    {
+      "slug": "river_plate",
+      "name": "River Plate"
+    },
+    {
+      "slug": "rivers_united_fc",
+      "name": "Rivers United FC"
+    },
+    {
+      "slug": "rivers_united_fc_2",
+      "name": "Rivers United FC"
+    },
+    {
+      "slug": "rizespor",
+      "name": "Rizespor"
+    },
+    {
+      "slug": "rkc_waalwijk",
+      "name": "RKC Waalwijk"
+    },
+    {
+      "slug": "roda_jc_kerkrade",
+      "name": "Roda JC Kerkrade"
+    },
+    {
+      "slug": "roda_jc_kerkrade_2",
+      "name": "Roda JC Kerkrade"
+    },
+    {
+      "slug": "rodez_af",
+      "name": "Rodez AF"
+    },
+    {
+      "slug": "rodez_af_2",
+      "name": "Rodez AF"
+    },
+    {
+      "slug": "roma",
+      "name": "Roma"
+    },
+    {
+      "slug": "rosario_central",
+      "name": "Rosario Central"
+    },
+    {
+      "slug": "rosenborg_bk",
+      "name": "Rosenborg BK"
+    },
+    {
+      "slug": "rosenborg_bk_2",
+      "name": "Rosenborg BK"
+    },
+    {
+      "slug": "ross_county",
+      "name": "Ross County"
+    },
+    {
+      "slug": "ross_county_fc",
+      "name": "Ross County FC"
+    },
+    {
+      "slug": "ross_county_fc_2",
+      "name": "Ross County FC"
+    },
+    {
+      "slug": "rot_weiss_essen",
+      "name": "Rot-Weiss Essen"
+    },
+    {
+      "slug": "rot_weiss_essen_2",
+      "name": "Rot-Weiss Essen"
+    },
+    {
+      "slug": "rot_weiss_oberhausen",
+      "name": "Rot-Weiß Oberhausen"
+    },
+    {
+      "slug": "rot_weiss_oberhausen_2",
+      "name": "Rot-Weiß Oberhausen"
+    },
+    {
+      "slug": "rotherham_united_fc",
+      "name": "Rotherham United FC"
+    },
+    {
+      "slug": "rotherham_united_fc_2",
+      "name": "Rotherham United FC"
+    },
+    {
+      "slug": "royal_am_fc",
+      "name": "Royal AM FC"
+    },
+    {
+      "slug": "royal_am_fc_2",
+      "name": "Royal AM FC"
+    },
+    {
+      "slug": "royal_antwerp",
+      "name": "Royal Antwerp"
+    },
+    {
+      "slug": "royal_francs_borains",
+      "name": "Royal Francs Borains"
+    },
+    {
+      "slug": "royal_francs_borains_2",
+      "name": "Royal Francs Borains"
+    },
+    {
+      "slug": "saint_eloi_lupopo",
+      "name": "Saint-Éloi Lupopo"
+    },
+    {
+      "slug": "saint_eloi_lupopo_2",
+      "name": "Saint-Éloi Lupopo"
+    },
+    {
+      "slug": "salford_city_fc",
+      "name": "Salford City FC"
+    },
+    {
+      "slug": "salford_city_fc_2",
+      "name": "Salford City FC"
+    },
+    {
+      "slug": "samsunspor",
+      "name": "Samsunspor"
+    },
+    {
+      "slug": "samsunspor_2",
+      "name": "Samsunspor"
+    },
+    {
+      "slug": "samsunspor_3",
+      "name": "Samsunspor"
+    },
+    {
+      "slug": "san_diego_fc",
+      "name": "San Diego FC"
+    },
+    {
+      "slug": "san_jose_earthquakes",
+      "name": "San Jose Earthquakes"
+    },
+    {
+      "slug": "san_lorenzo",
+      "name": "San Lorenzo"
+    },
+    {
+      "slug": "san_luis",
+      "name": "San Luis"
+    },
+    {
+      "slug": "sandefjord_fotball",
+      "name": "Sandefjord Fotball"
+    },
+    {
+      "slug": "sandefjord_fotball_2",
+      "name": "Sandefjord Fotball"
+    },
+    {
+      "slug": "sanfrecce_hiroshima",
+      "name": "Sanfrecce Hiroshima"
+    },
+    {
+      "slug": "santa_clara",
+      "name": "Santa Clara"
+    },
+    {
+      "slug": "santa_clara_2",
+      "name": "Santa Clara"
+    },
+    {
+      "slug": "santa_clara_3",
+      "name": "Santa Clara"
+    },
+    {
+      "slug": "santos",
+      "name": "Santos"
+    },
+    {
+      "slug": "santos_laguna",
+      "name": "Santos Laguna"
+    },
+    {
+      "slug": "sao_paulo",
+      "name": "São Paulo"
+    },
+    {
+      "slug": "saprissa",
+      "name": "Saprissa"
+    },
+    {
+      "slug": "saprissa_2",
+      "name": "Saprissa"
+    },
+    {
+      "slug": "sarpsborg_08_ff",
+      "name": "Sarpsborg 08 FF"
+    },
+    {
+      "slug": "sarpsborg_08_ff_2",
+      "name": "Sarpsborg 08 FF"
+    },
+    {
+      "slug": "sassuolo_women",
+      "name": "Sassuolo Women"
+    },
+    {
+      "slug": "sassuolo_women_2",
+      "name": "Sassuolo Women"
+    },
+    {
+      "slug": "sc_bastia",
+      "name": "SC Bastia"
+    },
+    {
+      "slug": "sc_bastia_2",
+      "name": "SC Bastia"
+    },
+    {
+      "slug": "sc_cambuur",
+      "name": "SC Cambuur"
+    },
+    {
+      "slug": "sc_cambuur_2",
+      "name": "SC Cambuur"
+    },
+    {
+      "slug": "sc_freiburg",
+      "name": "SC Freiburg"
+    },
+    {
+      "slug": "sc_heerenveen",
+      "name": "sc Heerenveen"
+    },
+    {
+      "slug": "sc_paderborn_07",
+      "name": "SC Paderborn 07"
+    },
+    {
+      "slug": "sc_paderborn_07_2",
+      "name": "SC Paderborn 07"
+    },
+    {
+      "slug": "sc_tavriya_simferopol",
+      "name": "SC Tavriya Simferopol"
+    },
+    {
+      "slug": "sc_tavriya_simferopol_2",
+      "name": "SC Tavriya Simferopol"
+    },
+    {
+      "slug": "sc_verl",
+      "name": "SC Verl"
+    },
+    {
+      "slug": "sc_verl_2",
+      "name": "SC Verl"
+    },
+    {
+      "slug": "scr_altach",
+      "name": "SCR Altach"
+    },
+    {
+      "slug": "scr_altach_2",
+      "name": "SCR Altach"
+    },
+    {
+      "slug": "sd_amorebieta",
+      "name": "SD Amorebieta"
+    },
+    {
+      "slug": "sd_amorebieta_2",
+      "name": "SD Amorebieta"
+    },
+    {
+      "slug": "sd_eibar",
+      "name": "SD Eibar"
+    },
+    {
+      "slug": "sd_eibar_2",
+      "name": "SD Eibar"
+    },
+    {
+      "slug": "sd_huesca",
+      "name": "SD Huesca"
+    },
+    {
+      "slug": "sd_huesca_2",
+      "name": "SD Huesca"
+    },
+    {
+      "slug": "seattle_sounders",
+      "name": "Seattle Sounders"
+    },
+    {
+      "slug": "sekhukhune",
+      "name": "Sekhukhune"
+    },
+    {
+      "slug": "sekhukhune_united_fc",
+      "name": "Sekhukhune United FC"
+    },
+    {
+      "slug": "sekhukhune_united_fc_2",
+      "name": "Sekhukhune United FC"
+    },
+    {
+      "slug": "selangor_fc",
+      "name": "Selangor FC"
+    },
+    {
+      "slug": "selangor_fc_2",
+      "name": "Selangor FC"
+    },
+    {
+      "slug": "seoul",
+      "name": "Seoul"
+    },
+    {
+      "slug": "sepahan_sc",
+      "name": "Sepahan SC"
+    },
+    {
+      "slug": "sepahan_sc_2",
+      "name": "Sepahan SC"
+    },
+    {
+      "slug": "servette_fc",
+      "name": "Servette FC"
+    },
+    {
+      "slug": "servette_fc_2",
+      "name": "Servette FC"
+    },
+    {
+      "slug": "sevilla",
+      "name": "Sevilla"
+    },
+    {
+      "slug": "sevilla_fc_femenino",
+      "name": "Sevilla FC Femenino"
+    },
+    {
+      "slug": "sevilla_fc_femenino_2",
+      "name": "Sevilla FC Femenino"
+    },
+    {
+      "slug": "sgs_essen_frauen",
+      "name": "SGS Essen Frauen"
+    },
+    {
+      "slug": "sgs_essen_frauen_2",
+      "name": "SGS Essen Frauen"
+    },
+    {
+      "slug": "shabab_al_ahli_dubai",
+      "name": "Shabab Al-Ahli Dubai"
+    },
+    {
+      "slug": "shabab_al_ahli_dubai_2",
+      "name": "Shabab Al-Ahli Dubai"
+    },
+    {
+      "slug": "shamrock_rovers_fc",
+      "name": "Shamrock Rovers FC"
+    },
+    {
+      "slug": "shamrock_rovers_fc_2",
+      "name": "Shamrock Rovers FC"
+    },
+    {
+      "slug": "shandong_taishan",
+      "name": "Shandong Taishan"
+    },
+    {
+      "slug": "shanghai_port",
+      "name": "Shanghai Port"
+    },
+    {
+      "slug": "sharjah_fc",
+      "name": "Sharjah FC"
+    },
+    {
+      "slug": "sharjah_fc_2",
+      "name": "Sharjah FC"
+    },
+    {
+      "slug": "sheffield_wednesday_fc",
+      "name": "Sheffield Wednesday FC"
+    },
+    {
+      "slug": "sheffield_wednesday_fc_2",
+      "name": "Sheffield Wednesday FC"
+    },
+    {
+      "slug": "shelbourne_fc",
+      "name": "Shelbourne FC"
+    },
+    {
+      "slug": "shelbourne_fc_2",
+      "name": "Shelbourne FC"
+    },
+    {
+      "slug": "shenzhen",
+      "name": "Shenzhen"
+    },
+    {
+      "slug": "shooting_stars_sc",
+      "name": "Shooting Stars SC"
+    },
+    {
+      "slug": "shooting_stars_sc_2",
+      "name": "Shooting Stars SC"
+    },
+    {
+      "slug": "shrewsbury_town_afc",
+      "name": "Shrewsbury Town AFC"
+    },
+    {
+      "slug": "shrewsbury_town_afc_2",
+      "name": "Shrewsbury Town AFC"
+    },
+    {
+      "slug": "silkeborg_if",
+      "name": "Silkeborg IF"
+    },
+    {
+      "slug": "silkeborg_if_2",
+      "name": "Silkeborg IF"
+    },
+    {
+      "slug": "simba_sc",
+      "name": "Simba SC"
+    },
+    {
+      "slug": "simba_sc_2",
+      "name": "Simba SC"
+    },
+    {
+      "slug": "sint_truiden",
+      "name": "Sint-Truiden"
+    },
+    {
+      "slug": "sirius_fk",
+      "name": "Sirius FK"
+    },
+    {
+      "slug": "sirius_fk_2",
+      "name": "Sirius FK"
+    },
+    {
+      "slug": "sivasspor",
+      "name": "Sivasspor"
+    },
+    {
+      "slug": "sivasspor_2",
+      "name": "Sivasspor"
+    },
+    {
+      "slug": "sivasspor_3",
+      "name": "Sivasspor"
+    },
+    {
+      "slug": "sjk_seinajoki",
+      "name": "SJK Seinäjoki"
+    },
+    {
+      "slug": "sjk_seinajoki_2",
+      "name": "SJK Seinäjoki"
+    },
+    {
+      "slug": "sk_brann",
+      "name": "SK Brann"
+    },
+    {
+      "slug": "sk_brann_2",
+      "name": "SK Brann"
+    },
+    {
+      "slug": "sk_rapid_wien",
+      "name": "SK Rapid Wien"
+    },
+    {
+      "slug": "sk_rapid_wien_2",
+      "name": "SK Rapid Wien"
+    },
+    {
+      "slug": "sk_slovan_bratislava",
+      "name": "ŠK Slovan Bratislava"
+    },
+    {
+      "slug": "sk_slovan_bratislava_2",
+      "name": "ŠK Slovan Bratislava"
+    },
+    {
+      "slug": "sk_sturm_graz",
+      "name": "SK Sturm Graz"
+    },
+    {
+      "slug": "sk_sturm_graz_2",
+      "name": "SK Sturm Graz"
+    },
+    {
+      "slug": "slask_wroc_aw",
+      "name": "Śląsk Wrocław"
+    },
+    {
+      "slug": "slask_wroc_aw_2",
+      "name": "Śląsk Wrocław"
+    },
+    {
+      "slug": "sligo_rovers_fc",
+      "name": "Sligo Rovers FC"
+    },
+    {
+      "slug": "sligo_rovers_fc_2",
+      "name": "Sligo Rovers FC"
+    },
+    {
+      "slug": "smouha",
+      "name": "Smouha"
+    },
+    {
+      "slug": "smouha_sc",
+      "name": "Smouha SC"
+    },
+    {
+      "slug": "smouha_sc_2",
+      "name": "Smouha SC"
+    },
+    {
+      "slug": "sofapaka_fc",
+      "name": "Sofapaka FC"
+    },
+    {
+      "slug": "sofapaka_fc_2",
+      "name": "Sofapaka FC"
+    },
+    {
+      "slug": "southampton",
+      "name": "Southampton"
+    },
+    {
+      "slug": "southampton_fc",
+      "name": "Southampton FC"
+    },
+    {
+      "slug": "southampton_fc_2",
+      "name": "Southampton FC"
+    },
+    {
+      "slug": "spain_segunda_portugal_extra",
+      "name": "# Spain Segunda / Portugal extra"
+    },
+    {
+      "slug": "spain_segunda_portugal_extra_2",
+      "name": "# Spain Segunda / Portugal extra"
+    },
+    {
+      "slug": "sparta_rotterdam",
+      "name": "Sparta Rotterdam"
+    },
+    {
+      "slug": "spartak_trnava",
+      "name": "Spartak Trnava"
+    },
+    {
+      "slug": "spartak_trnava_2",
+      "name": "Spartak Trnava"
+    },
+    {
+      "slug": "spezia_calcio",
+      "name": "Spezia Calcio"
+    },
+    {
+      "slug": "spezia_calcio_2",
+      "name": "Spezia Calcio"
+    },
+    {
+      "slug": "sporting_cp",
+      "name": "Sporting CP"
+    },
+    {
+      "slug": "sporting_cristal",
+      "name": "Sporting Cristal"
+    },
+    {
+      "slug": "sporting_cristal_2",
+      "name": "Sporting Cristal"
+    },
+    {
+      "slug": "sporting_de_gijon",
+      "name": "Sporting de Gijón"
+    },
+    {
+      "slug": "sporting_de_gijon_2",
+      "name": "Sporting de Gijón"
+    },
+    {
+      "slug": "sporting_kansas_city",
+      "name": "Sporting Kansas City"
+    },
+    {
+      "slug": "sporting_san_miguelito",
+      "name": "Sporting San Miguelito"
+    },
+    {
+      "slug": "sporting_san_miguelito_2",
+      "name": "Sporting San Miguelito"
+    },
+    {
+      "slug": "sportivo_luqueno",
+      "name": "Sportivo Luqueño"
+    },
+    {
+      "slug": "sportivo_luqueno_2",
+      "name": "Sportivo Luqueño"
+    },
+    {
+      "slug": "spvgg_greuther_furth",
+      "name": "SpVgg Greuther Fürth"
+    },
+    {
+      "slug": "spvgg_greuther_furth_2",
+      "name": "SpVgg Greuther Fürth"
+    },
+    {
+      "slug": "ssc_bari",
+      "name": "SSC Bari"
+    },
+    {
+      "slug": "ssc_bari_2",
+      "name": "SSC Bari"
+    },
+    {
+      "slug": "ssv_jahn_regensburg",
+      "name": "SSV Jahn Regensburg"
+    },
+    {
+      "slug": "ssv_jahn_regensburg_2",
+      "name": "SSV Jahn Regensburg"
+    },
+    {
+      "slug": "st_johnstone",
+      "name": "St Johnstone"
+    },
+    {
+      "slug": "st_johnstone_fc",
+      "name": "St Johnstone FC"
+    },
+    {
+      "slug": "st_johnstone_fc_2",
+      "name": "St Johnstone FC"
+    },
+    {
+      "slug": "st_louis_city",
+      "name": "St. Louis City"
+    },
+    {
+      "slug": "st_mirren",
+      "name": "St Mirren"
+    },
+    {
+      "slug": "st_mirren_fc",
+      "name": "St Mirren FC"
+    },
+    {
+      "slug": "st_mirren_fc_2",
+      "name": "St Mirren FC"
+    },
+    {
+      "slug": "st_patrick_s_athletic_fc",
+      "name": "St Patrick's Athletic FC"
+    },
+    {
+      "slug": "st_patrick_s_athletic_fc_2",
+      "name": "St Patrick's Athletic FC"
+    },
+    {
+      "slug": "stade_brestois_29",
+      "name": "Stade Brestois 29"
+    },
+    {
+      "slug": "stade_de_reims",
+      "name": "Stade de Reims"
+    },
+    {
+      "slug": "stade_de_reims_2",
+      "name": "Stade de Reims"
+    },
+    {
+      "slug": "stade_de_reims_3",
+      "name": "Stade de Reims"
+    },
+    {
+      "slug": "stade_lavallois",
+      "name": "Stade Lavallois"
+    },
+    {
+      "slug": "stade_lavallois_2",
+      "name": "Stade Lavallois"
+    },
+    {
+      "slug": "stade_rennais",
+      "name": "Stade Rennais"
+    },
+    {
+      "slug": "stade_tunisien",
+      "name": "Stade Tunisien"
+    },
+    {
+      "slug": "stade_tunisien_2",
+      "name": "Stade Tunisien"
+    },
+    {
+      "slug": "standard_liege",
+      "name": "Standard Liège"
+    },
+    {
+      "slug": "stellenbosch",
+      "name": "Stellenbosch"
+    },
+    {
+      "slug": "stellenbosch_fc",
+      "name": "Stellenbosch FC"
+    },
+    {
+      "slug": "stellenbosch_fc_2",
+      "name": "Stellenbosch FC"
+    },
+    {
+      "slug": "stevenage_fc",
+      "name": "Stevenage FC"
+    },
+    {
+      "slug": "stevenage_fc_2",
+      "name": "Stevenage FC"
+    },
+    {
+      "slug": "stockport_county_fc",
+      "name": "Stockport County FC"
+    },
+    {
+      "slug": "stockport_county_fc_2",
+      "name": "Stockport County FC"
+    },
+    {
+      "slug": "stoke_city_afc",
+      "name": "Stoke City AFC"
+    },
+    {
+      "slug": "stoke_city_afc_2",
+      "name": "Stoke City AFC"
+    },
+    {
+      "slug": "str_msgodset_toppfotball",
+      "name": "Strømsgodset Toppfotball"
+    },
+    {
+      "slug": "str_msgodset_toppfotball_2",
+      "name": "Strømsgodset Toppfotball"
+    },
+    {
+      "slug": "sudtirol",
+      "name": "Südtirol"
+    },
+    {
+      "slug": "sudtirol_2",
+      "name": "Südtirol"
+    },
+    {
+      "slug": "supersport_united",
+      "name": "SuperSport United"
+    },
+    {
+      "slug": "supersport_united_fc",
+      "name": "SuperSport United FC"
+    },
+    {
+      "slug": "supersport_united_fc_2",
+      "name": "SuperSport United FC"
+    },
+    {
+      "slug": "sutton_united_fc",
+      "name": "Sutton United FC"
+    },
+    {
+      "slug": "sutton_united_fc_2",
+      "name": "Sutton United FC"
+    },
+    {
+      "slug": "suwon",
+      "name": "Suwon"
+    },
+    {
+      "slug": "sv_darmstadt_98",
+      "name": "SV Darmstadt 98"
+    },
+    {
+      "slug": "sv_darmstadt_98_2",
+      "name": "SV Darmstadt 98"
+    },
+    {
+      "slug": "sv_elversberg",
+      "name": "SV Elversberg"
+    },
+    {
+      "slug": "sv_elversberg_2",
+      "name": "SV Elversberg"
+    },
+    {
+      "slug": "sv_ried",
+      "name": "SV Ried"
+    },
+    {
+      "slug": "sv_ried_2",
+      "name": "SV Ried"
+    },
+    {
+      "slug": "sv_waldhof_mannheim",
+      "name": "SV Waldhof Mannheim"
+    },
+    {
+      "slug": "sv_waldhof_mannheim_2",
+      "name": "SV Waldhof Mannheim"
+    },
+    {
+      "slug": "sv_wehen_wiesbaden",
+      "name": "SV Wehen Wiesbaden"
+    },
+    {
+      "slug": "sv_wehen_wiesbaden_2",
+      "name": "SV Wehen Wiesbaden"
+    },
+    {
+      "slug": "sv_werder_bremen",
+      "name": "SV Werder Bremen"
+    },
+    {
+      "slug": "swansea_city_afc",
+      "name": "Swansea City AFC"
+    },
+    {
+      "slug": "swansea_city_afc_2",
+      "name": "Swansea City AFC"
+    },
+    {
+      "slug": "swindon_town_fc",
+      "name": "Swindon Town FC"
+    },
+    {
+      "slug": "swindon_town_fc_2",
+      "name": "Swindon Town FC"
+    },
+    {
+      "slug": "sydney_fc",
+      "name": "Sydney FC"
+    },
+    {
+      "slug": "sydney_fc_2",
+      "name": "Sydney FC"
+    },
+    {
+      "slug": "sydney_fc_3",
+      "name": "Sydney FC"
+    },
+    {
+      "slug": "talleres",
+      "name": "Talleres"
+    },
+    {
+      "slug": "tauro_fc",
+      "name": "Tauro FC"
+    },
+    {
+      "slug": "tauro_fc_2",
+      "name": "Tauro FC"
+    },
+    {
+      "slug": "telstar",
+      "name": "Telstar"
+    },
+    {
+      "slug": "telstar_2",
+      "name": "Telstar"
+    },
+    {
+      "slug": "terengganu_fc",
+      "name": "Terengganu FC"
+    },
+    {
+      "slug": "terengganu_fc_2",
+      "name": "Terengganu FC"
+    },
+    {
+      "slug": "ternana_calcio",
+      "name": "Ternana Calcio"
+    },
+    {
+      "slug": "ternana_calcio_2",
+      "name": "Ternana Calcio"
+    },
+    {
+      "slug": "the_new_saints_fc",
+      "name": "The New Saints FC"
+    },
+    {
+      "slug": "the_new_saints_fc_2",
+      "name": "The New Saints FC"
+    },
+    {
+      "slug": "the_strongest",
+      "name": "The Strongest"
+    },
+    {
+      "slug": "the_strongest_2",
+      "name": "The Strongest"
+    },
+    {
+      "slug": "thep_xanh_nam_dinh",
+      "name": "Thep Xanh Nam Dinh"
+    },
+    {
+      "slug": "thep_xanh_nam_dinh_2",
+      "name": "Thep Xanh Nam Dinh"
+    },
+    {
+      "slug": "tigres",
+      "name": "Tigres"
+    },
+    {
+      "slug": "tijuana",
+      "name": "Tijuana"
+    },
+    {
+      "slug": "toluca",
+      "name": "Toluca"
+    },
+    {
+      "slug": "top_oss",
+      "name": "TOP Oss"
+    },
+    {
+      "slug": "top_oss_2",
+      "name": "TOP Oss"
+    },
+    {
+      "slug": "torino",
+      "name": "Torino"
+    },
+    {
+      "slug": "toronto_fc",
+      "name": "Toronto FC"
+    },
+    {
+      "slug": "toronto_fc_2",
+      "name": "Toronto FC"
+    },
+    {
+      "slug": "toronto_fc_3",
+      "name": "Toronto FC"
+    },
+    {
+      "slug": "torreense",
+      "name": "Torreense"
+    },
+    {
+      "slug": "torreense_2",
+      "name": "Torreense"
+    },
+    {
+      "slug": "tottenham_hotspur",
+      "name": "Tottenham Hotspur"
+    },
+    {
+      "slug": "tottenham_hotspur_women",
+      "name": "Tottenham Hotspur Women"
+    },
+    {
+      "slug": "tottenham_hotspur_women_2",
+      "name": "Tottenham Hotspur Women"
+    },
+    {
+      "slug": "tottenham_hotspur_women_3",
+      "name": "Tottenham Hotspur Women"
+    },
+    {
+      "slug": "toulouse_fc",
+      "name": "Toulouse FC"
+    },
+    {
+      "slug": "tp_mazembe",
+      "name": "TP Mazembe"
+    },
+    {
+      "slug": "tp_mazembe_2",
+      "name": "TP Mazembe"
+    },
+    {
+      "slug": "trabzonspor",
+      "name": "Trabzonspor"
+    },
+    {
+      "slug": "trabzonspor_2",
+      "name": "Trabzonspor"
+    },
+    {
+      "slug": "trabzonspor_3",
+      "name": "Trabzonspor"
+    },
+    {
+      "slug": "tractor_sc",
+      "name": "Tractor SC"
+    },
+    {
+      "slug": "tractor_sc_2",
+      "name": "Tractor SC"
+    },
+    {
+      "slug": "tranmere_rovers_fc",
+      "name": "Tranmere Rovers FC"
+    },
+    {
+      "slug": "tranmere_rovers_fc_2",
+      "name": "Tranmere Rovers FC"
+    },
+    {
+      "slug": "troms_il",
+      "name": "Tromsø IL"
+    },
+    {
+      "slug": "troms_il_2",
+      "name": "Tromsø IL"
+    },
+    {
+      "slug": "ts_galaxy_fc",
+      "name": "TS Galaxy FC"
+    },
+    {
+      "slug": "ts_galaxy_fc_2",
+      "name": "TS Galaxy FC"
+    },
+    {
+      "slug": "tsg_hoffenheim",
+      "name": "TSG Hoffenheim"
+    },
+    {
+      "slug": "tsv_1860_munchen",
+      "name": "TSV 1860 München"
+    },
+    {
+      "slug": "tsv_1860_munchen_2",
+      "name": "TSV 1860 München"
+    },
+    {
+      "slug": "tsv_hartberg",
+      "name": "TSV Hartberg"
+    },
+    {
+      "slug": "tsv_hartberg_2",
+      "name": "TSV Hartberg"
+    },
+    {
+      "slug": "tusker_fc",
+      "name": "Tusker FC"
+    },
+    {
+      "slug": "tusker_fc_2",
+      "name": "Tusker FC"
+    },
+    {
+      "slug": "uc_sampdoria",
+      "name": "UC Sampdoria"
+    },
+    {
+      "slug": "uc_sampdoria_2",
+      "name": "UC Sampdoria"
+    },
+    {
+      "slug": "ud_las_palmas",
+      "name": "UD Las Palmas"
+    },
+    {
+      "slug": "ud_las_palmas_2",
+      "name": "UD Las Palmas"
+    },
+    {
+      "slug": "ud_las_palmas_3",
+      "name": "UD Las Palmas"
+    },
+    {
+      "slug": "udinese",
+      "name": "Udinese"
+    },
+    {
+      "slug": "ulsan",
+      "name": "Ulsan"
+    },
+    {
+      "slug": "unam",
+      "name": "UNAM"
+    },
+    {
+      "slug": "uniao_de_leiria",
+      "name": "União de Leiria"
+    },
+    {
+      "slug": "uniao_de_leiria_2",
+      "name": "União de Leiria"
+    },
+    {
+      "slug": "union_espanola",
+      "name": "Unión Española"
+    },
+    {
+      "slug": "union_espanola_2",
+      "name": "Unión Española"
+    },
+    {
+      "slug": "union_saint_gilloise",
+      "name": "Union Saint-Gilloise"
+    },
+    {
+      "slug": "universidad_catolica",
+      "name": "Universidad Católica"
+    },
+    {
+      "slug": "universidad_catolica_2",
+      "name": "Universidad Católica"
+    },
+    {
+      "slug": "universidad_catolica_del_ecuador",
+      "name": "Universidad Católica del Ecuador"
+    },
+    {
+      "slug": "universidad_catolica_del_ecuador_2",
+      "name": "Universidad Católica del Ecuador"
+    },
+    {
+      "slug": "urawa_reds",
+      "name": "Urawa Reds"
+    },
+    {
+      "slug": "us_biskra",
+      "name": "US Biskra"
+    },
+    {
+      "slug": "us_biskra_2",
+      "name": "US Biskra"
+    },
+    {
+      "slug": "us_boulogne",
+      "name": "US Boulogne"
+    },
+    {
+      "slug": "us_boulogne_2",
+      "name": "US Boulogne"
+    },
+    {
+      "slug": "us_catanzaro_1929",
+      "name": "US Catanzaro 1929"
+    },
+    {
+      "slug": "us_catanzaro_1929_2",
+      "name": "US Catanzaro 1929"
+    },
+    {
+      "slug": "us_concarneau",
+      "name": "US Concarneau"
+    },
+    {
+      "slug": "us_concarneau_2",
+      "name": "US Concarneau"
+    },
+    {
+      "slug": "us_cremonese",
+      "name": "US Cremonese"
+    },
+    {
+      "slug": "us_cremonese_2",
+      "name": "US Cremonese"
+    },
+    {
+      "slug": "us_monastir",
+      "name": "US Monastir"
+    },
+    {
+      "slug": "us_monastir_2",
+      "name": "US Monastir"
+    },
+    {
+      "slug": "us_orleans",
+      "name": "US Orléans"
+    },
+    {
+      "slug": "us_orleans_2",
+      "name": "US Orléans"
+    },
+    {
+      "slug": "us_salernitana_1919",
+      "name": "US Salernitana 1919"
+    },
+    {
+      "slug": "us_salernitana_1919_2",
+      "name": "US Salernitana 1919"
+    },
+    {
+      "slug": "us_sassuolo_calcio",
+      "name": "US Sassuolo Calcio"
+    },
+    {
+      "slug": "us_sassuolo_calcio_2",
+      "name": "US Sassuolo Calcio"
+    },
+    {
+      "slug": "usl_dunkerque",
+      "name": "USL Dunkerque"
+    },
+    {
+      "slug": "usl_dunkerque_2",
+      "name": "USL Dunkerque"
+    },
+    {
+      "slug": "usm_alger",
+      "name": "USM Alger"
+    },
+    {
+      "slug": "usm_alger_2",
+      "name": "USM Alger"
+    },
+    {
+      "slug": "valencia",
+      "name": "Valencia"
+    },
+    {
+      "slug": "valenciennes_fc",
+      "name": "Valenciennes FC"
+    },
+    {
+      "slug": "valenciennes_fc_2",
+      "name": "Valenciennes FC"
+    },
+    {
+      "slug": "valour_fc",
+      "name": "Valour FC"
+    },
+    {
+      "slug": "valour_fc_2",
+      "name": "Valour FC"
+    },
+    {
+      "slug": "vancouver_whitecaps",
+      "name": "Vancouver Whitecaps"
+    },
+    {
+      "slug": "vancouver_whitecaps_fc",
+      "name": "Vancouver Whitecaps FC"
+    },
+    {
+      "slug": "vancouver_whitecaps_fc_2",
+      "name": "Vancouver Whitecaps FC"
+    },
+    {
+      "slug": "vasco_da_gama",
+      "name": "Vasco da Gama"
+    },
+    {
+      "slug": "vejle_boldklub",
+      "name": "Vejle Boldklub"
+    },
+    {
+      "slug": "vejle_boldklub_2",
+      "name": "Vejle Boldklub"
+    },
+    {
+      "slug": "velez_sarsfield",
+      "name": "Vélez Sarsfield"
+    },
+    {
+      "slug": "venezia",
+      "name": "Venezia"
+    },
+    {
+      "slug": "venezia_fc",
+      "name": "Venezia FC"
+    },
+    {
+      "slug": "venezia_fc_2",
+      "name": "Venezia FC"
+    },
+    {
+      "slug": "verona",
+      "name": "Verona"
+    },
+    {
+      "slug": "vfb_lubeck",
+      "name": "VfB Lübeck"
+    },
+    {
+      "slug": "vfb_lubeck_2",
+      "name": "VfB Lübeck"
+    },
+    {
+      "slug": "vfb_stuttgart",
+      "name": "VfB Stuttgart"
+    },
+    {
+      "slug": "vfl_bochum",
+      "name": "VfL Bochum"
+    },
+    {
+      "slug": "vfl_osnabruck",
+      "name": "VfL Osnabrück"
+    },
+    {
+      "slug": "vfl_osnabruck_2",
+      "name": "VfL Osnabrück"
+    },
+    {
+      "slug": "vfl_wolfsburg",
+      "name": "VfL Wolfsburg"
+    },
+    {
+      "slug": "vfl_wolfsburg_frauen",
+      "name": "VfL Wolfsburg Frauen"
+    },
+    {
+      "slug": "vfl_wolfsburg_frauen_2",
+      "name": "VfL Wolfsburg Frauen"
+    },
+    {
+      "slug": "vfr_aalen",
+      "name": "VfR Aalen"
+    },
+    {
+      "slug": "vfr_aalen_2",
+      "name": "VfR Aalen"
+    },
+    {
+      "slug": "viborg_ff",
+      "name": "Viborg FF"
+    },
+    {
+      "slug": "viborg_ff_2",
+      "name": "Viborg FF"
+    },
+    {
+      "slug": "victoria",
+      "name": "Victoria"
+    },
+    {
+      "slug": "victoria_2",
+      "name": "Victoria"
+    },
+    {
+      "slug": "viking_fk",
+      "name": "Viking FK"
+    },
+    {
+      "slug": "viking_fk_2",
+      "name": "Viking FK"
+    },
+    {
+      "slug": "villarreal",
+      "name": "Villarreal"
+    },
+    {
+      "slug": "vissel_kobe",
+      "name": "Vissel Kobe"
+    },
+    {
+      "slug": "vitesse",
+      "name": "Vitesse"
+    },
+    {
+      "slug": "vitesse_arnhem",
+      "name": "Vitesse Arnhem"
+    },
+    {
+      "slug": "vitesse_arnhem_2",
+      "name": "Vitesse Arnhem"
+    },
+    {
+      "slug": "vitoria",
+      "name": "Vitória"
+    },
+    {
+      "slug": "vitoria_guimaraes",
+      "name": "Vitória Guimarães"
+    },
+    {
+      "slug": "vitoria_sc",
+      "name": "Vitória SC"
+    },
+    {
+      "slug": "vitoria_sc_2",
+      "name": "Vitória SC"
+    },
+    {
+      "slug": "volos_nfc",
+      "name": "Volos NFC"
+    },
+    {
+      "slug": "volos_nfc_2",
+      "name": "Volos NFC"
+    },
+    {
+      "slug": "vps_vaasa",
+      "name": "VPS Vaasa"
+    },
+    {
+      "slug": "vps_vaasa_2",
+      "name": "VPS Vaasa"
+    },
+    {
+      "slug": "vvv_venlo",
+      "name": "VVV-Venlo"
+    },
+    {
+      "slug": "vvv_venlo_2",
+      "name": "VVV-Venlo"
+    },
+    {
+      "slug": "w_connection",
+      "name": "W Connection"
+    },
+    {
+      "slug": "w_connection_2",
+      "name": "W Connection"
+    },
+    {
+      "slug": "walsall_fc",
+      "name": "Walsall FC"
+    },
+    {
+      "slug": "walsall_fc_2",
+      "name": "Walsall FC"
+    },
+    {
+      "slug": "waterford_fc",
+      "name": "Waterford FC"
+    },
+    {
+      "slug": "waterford_fc_2",
+      "name": "Waterford FC"
+    },
+    {
+      "slug": "watford_fc",
+      "name": "Watford FC"
+    },
+    {
+      "slug": "watford_fc_2",
+      "name": "Watford FC"
+    },
+    {
+      "slug": "wellington_phoenix",
+      "name": "Wellington Phoenix"
+    },
+    {
+      "slug": "wellington_phoenix_fc",
+      "name": "Wellington Phoenix FC"
+    },
+    {
+      "slug": "wellington_phoenix_fc_2",
+      "name": "Wellington Phoenix FC"
+    },
+    {
+      "slug": "wellington_phoenix_fc_3",
+      "name": "Wellington Phoenix FC"
+    },
+    {
+      "slug": "wellington_phoenix_fc_4",
+      "name": "Wellington Phoenix FC"
+    },
+    {
+      "slug": "west_bromwich_albion_fc",
+      "name": "West Bromwich Albion FC"
+    },
+    {
+      "slug": "west_bromwich_albion_fc_2",
+      "name": "West Bromwich Albion FC"
+    },
+    {
+      "slug": "west_ham_united",
+      "name": "West Ham United"
+    },
+    {
+      "slug": "west_ham_united_women",
+      "name": "West Ham United Women"
+    },
+    {
+      "slug": "west_ham_united_women_2",
+      "name": "West Ham United Women"
+    },
+    {
+      "slug": "westerlo",
+      "name": "Westerlo"
+    },
+    {
+      "slug": "western_sydney",
+      "name": "Western Sydney"
+    },
+    {
+      "slug": "western_sydney_wanderers_fc",
+      "name": "Western Sydney Wanderers FC"
+    },
+    {
+      "slug": "western_sydney_wanderers_fc_2",
+      "name": "Western Sydney Wanderers FC"
+    },
+    {
+      "slug": "western_united_fc",
+      "name": "Western United FC"
+    },
+    {
+      "slug": "western_united_fc_2",
+      "name": "Western United FC"
+    },
+    {
+      "slug": "widzew_odz",
+      "name": "Widzew Łódź"
+    },
+    {
+      "slug": "widzew_odz_2",
+      "name": "Widzew Łódź"
+    },
+    {
+      "slug": "wigan_athletic_fc",
+      "name": "Wigan Athletic FC"
+    },
+    {
+      "slug": "wigan_athletic_fc_2",
+      "name": "Wigan Athletic FC"
+    },
+    {
+      "slug": "wolfsberger_ac",
+      "name": "Wolfsberger AC"
+    },
+    {
+      "slug": "wolfsberger_ac_2",
+      "name": "Wolfsberger AC"
+    },
+    {
+      "slug": "wolverhampton_wanderers",
+      "name": "Wolverhampton Wanderers"
+    },
+    {
+      "slug": "women_s_national_style_club_brands_optional_keys",
+      "name": "# Women’s / national-style club brands (optional keys)"
+    },
+    {
+      "slug": "women_s_national_style_club_brands_optional_keys_2",
+      "name": "# Women’s / national-style club brands (optional keys)"
+    },
+    {
+      "slug": "wrexham_afc",
+      "name": "Wrexham AFC"
+    },
+    {
+      "slug": "wrexham_afc_2",
+      "name": "Wrexham AFC"
+    },
+    {
+      "slug": "wuhan_three_towns",
+      "name": "Wuhan Three Towns"
+    },
+    {
+      "slug": "wycombe_wanderers_fc",
+      "name": "Wycombe Wanderers FC"
+    },
+    {
+      "slug": "wycombe_wanderers_fc_2",
+      "name": "Wycombe Wanderers FC"
+    },
+    {
+      "slug": "wydad_ac",
+      "name": "Wydad AC"
+    },
+    {
+      "slug": "wydad_ac_2",
+      "name": "Wydad AC"
+    },
+    {
+      "slug": "wydad_ac_3",
+      "name": "Wydad AC"
+    },
+    {
+      "slug": "xelaju_mc",
+      "name": "Xelajú MC"
+    },
+    {
+      "slug": "xelaju_mc_2",
+      "name": "Xelajú MC"
+    },
+    {
+      "slug": "yokohama_f_marinos",
+      "name": "Yokohama F. Marinos"
+    },
+    {
+      "slug": "york_united_fc",
+      "name": "York United FC"
+    },
+    {
+      "slug": "york_united_fc_2",
+      "name": "York United FC"
+    },
+    {
+      "slug": "young_africans_sc",
+      "name": "Young Africans SC"
+    },
+    {
+      "slug": "young_africans_sc_2",
+      "name": "Young Africans SC"
+    },
+    {
+      "slug": "zag_ebie_lubin",
+      "name": "Zagłębie Lubin"
+    },
+    {
+      "slug": "zag_ebie_lubin_2",
+      "name": "Zagłębie Lubin"
+    },
+    {
+      "slug": "zamalek",
+      "name": "Zamalek"
+    },
+    {
+      "slug": "zamalek_sc",
+      "name": "Zamalek SC"
+    },
+    {
+      "slug": "zamalek_sc_2",
+      "name": "Zamalek SC"
+    },
+    {
+      "slug": "zamora_fc",
+      "name": "Zamora FC"
+    },
+    {
+      "slug": "zamora_fc_2",
+      "name": "Zamora FC"
+    },
+    {
+      "slug": "zhejiang",
+      "name": "Zhejiang"
+    }
+  ]
+}

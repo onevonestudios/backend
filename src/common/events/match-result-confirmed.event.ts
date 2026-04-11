@@ -15,6 +15,8 @@ export class MatchResultConfirmedEvent {
     public readonly confirmedBy: string,
     public readonly autoConfirmedByOcr = false,
     public readonly forfeitOutcome?: ForfeitOutcome,
+    /** Risk pipeline / delayed soft-flag auto-approve (not OCR or opponent confirm). */
+    public readonly confirmedBySystem = false,
   ) {}
 }
 

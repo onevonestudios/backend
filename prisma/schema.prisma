@@ -118,6 +118,26 @@ enum ProofValidationStatus {
   INVALID
 }
 
+enum ContentAnalysisStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+enum VodAnalysisJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum MatchRoomSide {
+  HOME
+  AWAY
+}
+
 enum StreamPlatform {
   TWITCH
   YOUTUBE
@@ -317,6 +337,8 @@ model User {
   playerReputation        PlayerReputation?
   matchReviewsPerformed   MatchReview[]            @relation("ReviewPerformedBy")
   matchRoomForfeitsWon    MatchRoom[]              @relation("MatchRoomForfeitWinner")
+  teamDetectionResults    TeamDetectionResult[]
+  confirmedTeamSelections ConfirmedTeamSelection[]
 
   @@index([email])
   @@index([emailVerified])
@@ -574,6 +596,7 @@ model LeagueSeason {
   playerStatistics PlayerStatistics[]
   promotionHistory PromotionHistory[]
   promotionalCardsEarned PromotionalCardInstance[] @relation("EarnedFromLeagueSeason")
+  confirmedTeamSelections ConfirmedTeamSelection[]
 
   @@index([leagueId])
   @@index([status])
@@ -817,6 +840,8 @@ model MatchResult {
   ocrFailureReason     String?      // Reason OCR or parse failed when screenshot was present
   submittedAt          DateTime     @default(now())
   confirmedAt          DateTime?
+  /** True when CONFIRMED by risk pipeline / soft-flag auto-approve (not OCR self-confirm or opponent confirm). */
+  confirmedBySystem    Boolean      @default(false)
   statisticsProcessedAt DateTime?  // Track when statistics were last updated for this result
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
@@ -1504,6 +1529,12 @@ model MatchRoom {
   streamFeaturedTwitchLogin   String?
   streamFeaturedYoutubeVideoId String?
   streamLastProbeAt           DateTime?
+  /// At kickoff: live stream title(s) contained roomCode or verificationCode (for optional-title risk nudge).
+  kickoffStreamTitleHadToken  Boolean?
+  player1Side                 MatchRoomSide?
+  player2Side                 MatchRoomSide?
+  player1KitColor             String?
+  player2KitColor             String?
   forfeitType              RoomForfeitType @default(NONE)
   forfeitResolvedAt        DateTime?
   forfeitWinnerId          String?
@@ -1517,6 +1548,8 @@ model MatchRoom {
   riskAssessment  MatchRiskAssessment?
   challenges      ProofChallenge[]
   review          MatchReview?
+  vodAnalysisJobs VodAnalysisJob[]
+  teamDetectionResults TeamDetectionResult[]
 
   @@index([roomCode])
   @@index([status])
@@ -1566,6 +1599,12 @@ model MatchStream {
   validationStatus  ProofValidationStatus @default(PENDING)
   validationError   String?
   validatedAt       DateTime?
+  streamVerified    Boolean               @default(false)
+  streamVerifiedAt  DateTime?
+  contentAnalysisStatus ContentAnalysisStatus @default(PENDING)
+  contentAnalysisError String?
+  contentAnalysisAt DateTime?
+  contentAnalysisSummary Json?
   createdAt         DateTime              @default(now())
 
   matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
@@ -1573,7 +1612,57 @@ model MatchStream {
 
   @@index([matchRoomId])
   @@index([playerId])
+  @@index([contentAnalysisStatus])
   @@map("match_streams")
+}
+
+model VodAnalysisJob {
+  id           String               @id @default(cuid())
+  matchRoomId  String
+  status       VodAnalysisJobStatus @default(PENDING)
+  attempts     Int                  @default(0)
+  lastError    String?              @db.Text
+  lockedAt     DateTime?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+
+  @@unique([matchRoomId])
+  @@index([status])
+  @@map("vod_analysis_jobs")
+}
+
+model TeamDetectionResult {
+  id             String   @id @default(cuid())
+  matchRoomId    String
+  userId         String
+  detectedClubKey String
+  confidence     Float
+  frameOffsetMs  Int
+  createdAt      DateTime @default(now())
+
+  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([matchRoomId])
+  @@index([userId])
+  @@map("team_detection_results")
+}
+
+model ConfirmedTeamSelection {
+  id             String   @id @default(cuid())
+  userId         String
+  leagueSeasonId String
+  clubKey        String
+  confirmedAt    DateTime @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  leagueSeason LeagueSeason @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, leagueSeasonId])
+  @@index([leagueSeasonId])
+  @@map("confirmed_team_selections")
 }
 
 model MatchRiskAssessment {
@@ -1600,6 +1689,8 @@ model MatchReview {
   additionalProofDeadline DateTime?
   autoApproveAt   DateTime?
   reviewedAt      DateTime?
+  /** Set when review is closed without admin action, e.g. SUPERSEDED_BY_AUTO_APPROVE after later risk pass. */
+  closedReason    String?        @db.VarChar(64)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 

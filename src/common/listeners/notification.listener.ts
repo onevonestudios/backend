@@ -64,6 +64,33 @@ export class NotificationListener {
         return;
       }
 
+      const systemPipelineConfirm =
+        event.confirmedBySystem ||
+        (!event.autoConfirmedByOcr && confirmedBy === 'SYSTEM');
+
+      if (systemPipelineConfirm) {
+        const title = 'Match result confirmed';
+        const body =
+          'Your match was confirmed automatically after stream checks and risk review. Standings have been updated.';
+        for (const userId of [player1Id, player2Id]) {
+          await this.notificationsService.create({
+            userId,
+            type: NotificationType.MATCH_RESULT_CONFIRMED,
+            title,
+            body,
+            linkUrl,
+            metadata: { matchId, confirmedBySystem: true },
+          });
+        }
+        this.matchGateway.broadcastToScoresFeed('scores:result-confirmed', {
+          matchId,
+          player1Score: event.player1Score,
+          player2Score: event.player2Score,
+          status: 'CONFIRMED',
+        });
+        return;
+      }
+
       const recipientId = confirmedBy === player1Id ? player2Id : player1Id;
       const title = event.autoConfirmedByOcr
         ? 'Match result auto-confirmed'

@@ -52,6 +52,19 @@ export class MatchProofController {
     return response(result, 'Proof submitted');
   }
 
+  @Post(':matchRoomId/submit-replay-proof')
+  @ApiOperation({ summary: 'Submit Twitch VOD / YouTube archive URL as stream proof' })
+  async submitReplayProof(
+    @CurrentUser() user: { id: string },
+    @Param('matchRoomId') matchRoomId: string,
+  ) {
+    const result = await this.matchProofService.submitReplayAsProof(
+      matchRoomId,
+      user.id,
+    );
+    return response(result, 'Replay proof submitted');
+  }
+
   @Get(':matchRoomId')
   @ApiOperation({ summary: 'Get all proofs for a match room' })
   async getProofs(@Param('matchRoomId') matchRoomId: string) {

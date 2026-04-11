@@ -12,6 +12,7 @@ import {
   MatchStatus,
   MatchRoomStatus,
   ResultStatus,
+  RiskAction,
 } from '@prisma/client';
 import {
   MatchReviewDecisionEvent,
@@ -20,6 +21,75 @@ import {
 import { MatchGateway } from '../gateway/match.gateway';
 import { CronSchedule } from '../common/constants/cron-schedule';
 import { MatchRoomService } from '../match-room/match-room.service';
+import { RiskScoringService } from '../risk-scoring/risk-scoring.service';
+import { RiskAssessmentOutcomeService } from './risk-assessment-outcome.service';
+import { VodAnalysisQueueService } from '../match-proof/vod-analysis-queue.service';
+import { VodAuthoritativeScoresService } from '../match-proof/vod-authoritative-scores.service';
+import { VodPipelineGateService } from '../match-proof/vod-pipeline-gate.service';
+
+/** Same `matchRoom` graph as legacy `getReviewDetail` (proofs, streams, risk, VOD, etc.). */
+const ADMIN_PIPELINE_MATCH_ROOM_INCLUDE = {
+  match: {
+    include: {
+      league: {
+        select: {
+          id: true,
+          name: true,
+          tierType: true,
+          tiers: true,
+          gameVersion: true,
+        },
+      },
+      season: {
+        select: { id: true, name: true },
+      },
+      player1: {
+        select: {
+          id: true,
+          skillTier: true,
+          createdAt: true,
+          profile: { select: { displayName: true } },
+        },
+      },
+      player2: {
+        select: {
+          id: true,
+          skillTier: true,
+          createdAt: true,
+          profile: { select: { displayName: true } },
+        },
+      },
+      result: true,
+    },
+  },
+  proofs: {
+    include: {
+      player: {
+        select: { id: true, profile: { select: { displayName: true } } },
+      },
+    },
+  },
+  riskAssessment: true,
+  streams: true,
+  challenges: true,
+  vodAnalysisJobs: {
+    orderBy: { updatedAt: 'desc' },
+    take: 1,
+  },
+  teamDetectionResults: {
+    select: {
+      userId: true,
+      detectedClubKey: true,
+      confidence: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+  },
+} as const;
+
+/** Wait after match end before recovery so the proof listener can run first. */
+const STUCK_RISK_PIPELINE_GRACE_MS = 90_000;
 
 @Injectable()
 export class MatchReviewService {
@@ -30,6 +100,11 @@ export class MatchReviewService {
     private readonly eventEmitter: EventEmitter2,
     private readonly matchGateway: MatchGateway,
     private readonly matchRoomService: MatchRoomService,
+    private readonly riskScoringService: RiskScoringService,
+    private readonly riskAssessmentOutcome: RiskAssessmentOutcomeService,
+    private readonly vodAnalysisQueue: VodAnalysisQueueService,
+    private readonly vodAuthoritativeScores: VodAuthoritativeScoresService,
+    private readonly vodPipelineGate: VodPipelineGateService,
   ) {}
 
   async getReviewQueue(params: {
@@ -108,6 +183,10 @@ export class MatchReviewService {
               },
               riskAssessment: true,
               streams: true,
+              vodAnalysisJobs: {
+                orderBy: { updatedAt: 'desc' },
+                take: 1,
+              },
             },
           },
           reviewer: {
@@ -201,8 +280,18 @@ export class MatchReviewService {
     const matchId = matchRoom.matchId;
 
     if (decision === ReviewDecision.APPROVED) {
-      const p1 = player1Score ?? matchRoom.livePlayer1Score;
-      const p2 = player2Score ?? matchRoom.livePlayer2Score;
+      const vodBaseline =
+        player1Score == null && player2Score == null
+          ? await this.vodAuthoritativeScores.resolveForRoom(matchRoomId)
+          : null;
+      const p1 =
+        player1Score ??
+        vodBaseline?.player1Score ??
+        matchRoom.livePlayer1Score;
+      const p2 =
+        player2Score ??
+        vodBaseline?.player2Score ??
+        matchRoom.livePlayer2Score;
 
       await this.prisma.matchResult.upsert({
         where: { matchId },
@@ -212,6 +301,7 @@ export class MatchReviewService {
           player2Score: p2,
           submittedBy: matchRoom.match.player1Id,
           confirmedBy: reviewerId,
+          confirmedBySystem: false,
           status: ResultStatus.CONFIRMED,
           confirmedAt: new Date(),
         },
@@ -219,6 +309,7 @@ export class MatchReviewService {
           player1Score: p1,
           player2Score: p2,
           confirmedBy: reviewerId,
+          confirmedBySystem: false,
           status: ResultStatus.CONFIRMED,
           confirmedAt: new Date(),
         },
@@ -302,87 +393,172 @@ export class MatchReviewService {
     return updated;
   }
 
-  async getReviewDetail(matchRoomId: string) {
+  /**
+   * Full admin pipeline payload for a match room. When no `MatchReview` row exists, returns a
+   * synthetic review wrapper (`id: null`, `decision: null`) so the UI can still render pipeline data.
+   */
+  async getAdminMatchRoomPipeline(matchRoomId: string) {
+    const matchRoom = await this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
+      include: ADMIN_PIPELINE_MATCH_ROOM_INCLUDE,
+    });
+    if (!matchRoom) {
+      throw new NotFoundException('Match room not found');
+    }
+
     const review = await this.prisma.matchReview.findUnique({
       where: { matchRoomId },
       include: {
-        matchRoom: {
-          include: {
-            match: {
-              include: {
-                league: {
-                  select: {
-                    id: true,
-                    name: true,
-                    tierType: true,
-                    tiers: true,
-                    gameVersion: true,
-                  },
-                },
-                season: {
-                  select: { id: true, name: true },
-                },
-                player1: {
-                  select: {
-                    id: true,
-                    skillTier: true,
-                    createdAt: true,
-                    profile: { select: { displayName: true } },
-                  },
-                },
-                player2: {
-                  select: {
-                    id: true,
-                    skillTier: true,
-                    createdAt: true,
-                    profile: { select: { displayName: true } },
-                  },
-                },
-                result: true,
-              },
-            },
-            proofs: {
-              include: {
-                player: {
-                  select: { id: true, profile: { select: { displayName: true } } },
-                },
-              },
-            },
-            riskAssessment: true,
-            streams: true,
-            challenges: true,
-          },
-        },
         reviewer: {
           select: { id: true, profile: { select: { displayName: true } } },
         },
       },
     });
 
-    if (!review) throw new NotFoundException('Review not found');
-
     const replayLinks = await this.matchRoomService.getReplayLinksForAdminMatchReview(
       matchRoomId,
       { bypassCache: false, syncTwitchVods: false },
     );
 
+    const enrichedMatchRoom = {
+      ...matchRoom,
+      player1ReplayUrl: replayLinks?.player1ReplayUrl ?? null,
+      player2ReplayUrl: replayLinks?.player2ReplayUrl ?? null,
+      broadcastReplayUrl: replayLinks?.broadcastReplayUrl ?? null,
+    };
+
+    if (review) {
+      return {
+        ...review,
+        matchRoom: enrichedMatchRoom,
+      };
+    }
+
     return {
-      ...review,
-      matchRoom: {
-        ...review.matchRoom,
-        player1ReplayUrl: replayLinks?.player1ReplayUrl ?? null,
-        player2ReplayUrl: replayLinks?.player2ReplayUrl ?? null,
-        broadcastReplayUrl: replayLinks?.broadcastReplayUrl ?? null,
-      },
+      id: null,
+      matchRoomId,
+      decision: null,
+      reviewerId: null,
+      notes: null,
+      reviewedAt: null,
+      createdAt: matchRoom.createdAt,
+      updatedAt: matchRoom.updatedAt,
+      autoApproveAt: null,
+      additionalProofDeadline: null,
+      reviewer: null,
+      matchRoom: enrichedMatchRoom,
     };
   }
 
-  async refreshReplayLinksForAdmin(matchRoomId: string) {
-    const review = await this.prisma.matchReview.findUnique({
-      where: { matchRoomId },
+  async getReviewDetail(matchRoomId: string) {
+    const payload = await this.getAdminMatchRoomPipeline(matchRoomId);
+    if (!payload.id) {
+      throw new NotFoundException('Review not found');
+    }
+    return payload;
+  }
+
+  /**
+   * Picks up match rooms where risk scoring / outcome never applied (missed events, transient
+   * failures). Runs every 5 minutes so results do not sit indefinitely without a line.
+   */
+  @Cron(CronSchedule.EVERY_5_MINUTES)
+  async processStuckRiskPipeline(): Promise<void> {
+    const cutoff = new Date(Date.now() - STUCK_RISK_PIPELINE_GRACE_MS);
+
+    const candidates = await this.prisma.matchRoom.findMany({
+      where: {
+        matchEndedAt: { not: null, lte: cutoff },
+        status: { not: MatchRoomStatus.COMPLETED },
+        OR: [
+          { riskAssessment: null },
+          { riskAssessment: { action: RiskAction.AUTO_APPROVE } },
+        ],
+        match: {
+          OR: [
+            { result: null },
+            { result: { status: ResultStatus.PENDING } },
+          ],
+        },
+      },
+      select: {
+        id: true,
+        matchId: true,
+        proofs: { select: { playerId: true } },
+        match: {
+          select: {
+            player1Id: true,
+            player2Id: true,
+          },
+        },
+      },
+      take: 50,
+      orderBy: { matchEndedAt: 'asc' },
+    });
+
+    let processed = 0;
+    for (const room of candidates) {
+      const { player1Id: p1, player2Id: p2 } = room.match;
+      const proofPlayers = new Set(room.proofs.map((p) => p.playerId));
+      if (!proofPlayers.has(p1) || !proofPlayers.has(p2)) continue;
+
+      try {
+        await this.reassessRisk(room.id);
+        processed++;
+      } catch (err) {
+        this.logger.warn(
+          `Stuck risk pipeline: failed room ${room.id} (match ${room.matchId}): ${(err as Error).message}`,
+        );
+      }
+    }
+
+    if (processed > 0) {
+      this.logger.log(`Stuck risk pipeline: reassessed ${processed} match room(s)`);
+    }
+  }
+
+  async reassessRisk(matchRoomId: string): Promise<{
+    totalScore: number;
+    normalizedScore: number;
+    action: string;
+    factors: unknown[];
+  }> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
+      select: { id: true, matchId: true },
+    });
+    if (!room) throw new NotFoundException('Match room not found');
+
+    const result = await this.riskScoringService.assessMatch(matchRoomId, {
+      emitAssessmentEvent: false,
+    });
+
+    await this.riskAssessmentOutcome.handleOutcome(
+      matchRoomId,
+      room.matchId,
+      result.normalizedScore,
+      result.action,
+    );
+
+    return {
+      totalScore: result.totalScore,
+      normalizedScore: result.normalizedScore,
+      action: String(result.action),
+      factors: result.factors as unknown[],
+    };
+  }
+
+  async refreshReplayLinksForAdmin(matchRoomId: string): Promise<{
+    player1ReplayUrl: string | null;
+    player2ReplayUrl: string | null;
+    broadcastReplayUrl: string | null;
+    steps: string[];
+  }> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
       select: { id: true },
     });
-    if (!review) throw new NotFoundException('Review not found');
+    if (!room) throw new NotFoundException('Match room not found');
 
     const replayLinks = await this.matchRoomService.getReplayLinksForAdminMatchReview(
       matchRoomId,
@@ -391,6 +567,36 @@ export class MatchReviewService {
     if (!replayLinks) throw new NotFoundException('Match room not found');
 
     return replayLinks;
+  }
+
+  /**
+   * Re-queue VOD content analysis (admin). Worker picks up within ~30s.
+   */
+  async enqueueVodReanalysisForAdmin(matchRoomId: string): Promise<{
+    enqueued: boolean;
+    message: string;
+  }> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
+      select: { id: true },
+    });
+    if (!room) throw new NotFoundException('Match room not found');
+
+    const result = await this.vodAnalysisQueue.enqueueForRoom(matchRoomId, {
+      force: true,
+    });
+    if (!result.ok) {
+      return {
+        enqueued: false,
+        message: result.reason ?? 'Could not enqueue VOD analysis job.',
+      };
+    }
+    this.logger.log(`Admin re-queued VOD analysis for room ${matchRoomId}`);
+    return {
+      enqueued: true,
+      message:
+        'VOD analysis job set to PENDING. The worker runs about every 30 seconds; refresh this dialog to see updated stream summaries.',
+    };
   }
 
   @Cron(CronSchedule.EVERY_15_MINUTES)
@@ -428,8 +634,17 @@ export class MatchReviewService {
       try {
         const { matchRoom } = review;
         const matchId = matchRoom.matchId;
-        const p1 = matchRoom.livePlayer1Score;
-        const p2 = matchRoom.livePlayer2Score;
+        if (await this.vodPipelineGate.shouldDeferMatchFinalization(matchRoom.id)) {
+          this.logger.debug(
+            `Soft-flag auto-approve skipped: VOD/stream pipeline not settled for room ${matchRoom.id}`,
+          );
+          continue;
+        }
+        const vodScores = await this.vodAuthoritativeScores.resolveForRoom(
+          matchRoom.id,
+        );
+        const p1 = vodScores?.player1Score ?? matchRoom.livePlayer1Score;
+        const p2 = vodScores?.player2Score ?? matchRoom.livePlayer2Score;
 
         await this.prisma.matchReview.update({
           where: { id: review.id },
@@ -448,14 +663,16 @@ export class MatchReviewService {
             player1Score: p1,
             player2Score: p2,
             submittedBy: matchRoom.match.player1Id,
-            confirmedBy: 'SYSTEM',
+            confirmedBy: null,
+            confirmedBySystem: true,
             status: ResultStatus.CONFIRMED,
             confirmedAt: now,
           },
           update: {
             player1Score: p1,
             player2Score: p2,
-            confirmedBy: 'SYSTEM',
+            confirmedBy: null,
+            confirmedBySystem: true,
             status: ResultStatus.CONFIRMED,
             confirmedAt: now,
           },
@@ -489,6 +706,8 @@ export class MatchReviewService {
             p2,
             'SYSTEM',
             false,
+            undefined,
+            true,
           ),
         );
 

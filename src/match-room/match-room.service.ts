@@ -10,6 +10,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import { MatchGateway } from '../gateway/match.gateway';
 import { StreamValidationService } from '../match-proof/stream-validation.service';
+import { VodAnalysisQueueService } from '../match-proof/vod-analysis-queue.service';
 import { MatchRoomStreamGateService } from './match-room-stream-gate.service';
 import {
   MatchRoomStatus,
@@ -20,6 +21,7 @@ import {
   Prisma,
   StreamPlatform,
 } from '@prisma/client';
+import type { MatchRoomSideDto } from './dto/set-stream-presentation.dto';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES, FORFEIT_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 import {
   MatchRoomCreatedEvent,
@@ -31,9 +33,30 @@ import {
 } from '../common/events';
 
 const ROOM_EXPIRY_MINUTES = 30;
+
+function matchRoomPresentationComplete(room: {
+  player1Side: unknown;
+  player2Side: unknown;
+  player1KitColor: string | null;
+  player2KitColor: string | null;
+}): boolean {
+  return (
+    room.player1Side != null &&
+    room.player2Side != null &&
+    Boolean(room.player1KitColor?.trim()) &&
+    Boolean(room.player2KitColor?.trim())
+  );
+}
 const PROOF_DEADLINE_MINUTES = 10;
 const ROOM_GRACE_MINUTES = 15;
 const STREAM_SETUP_MINUTES = 20;
+/** After stream setup deadline, still allow starting the match before bare room expiry (late go-live / delays). */
+const POST_STREAM_SETUP_GRACE_MINUTES = 30;
+/**
+ * From match kickoff (`matchStartedAt`): room must stay usable for long matches + pauses.
+ * Old logic used `createdAt + 45m`, which expired mid-game when the room was created early + 20m setup + ~20m play.
+ */
+const MATCH_IN_PROGRESS_ROOM_MINUTES = 120;
 
 const MATCH_ROOM_STREAMS_SELECT = {
   id: true,
@@ -44,6 +67,8 @@ const MATCH_ROOM_STREAMS_SELECT = {
   vodAvailable: true,
   validationStatus: true,
   validationError: true,
+  streamVerified: true,
+  contentAnalysisStatus: true,
   createdAt: true,
 } as const;
 
@@ -66,6 +91,7 @@ export class MatchRoomService {
     private readonly eventEmitter: EventEmitter2,
     private readonly streamValidation: StreamValidationService,
     private readonly streamGate: MatchRoomStreamGateService,
+    private readonly vodAnalysisQueue: VodAnalysisQueueService,
   ) {}
 
   private replayUrlFromStream(stream: MatchRoomStreamRow): string | null {
@@ -286,17 +312,22 @@ export class MatchRoomService {
     player1ReplayUrl: string | null;
     player2ReplayUrl: string | null;
     broadcastReplayUrl: string | null;
+    steps: string[];
   } | null> {
+    const steps: string[] = [];
     const row = await this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
       select: { roomCode: true, id: true },
     });
     if (!row) return null;
 
+    steps.push(`Room ${row.roomCode}: loading replay context`);
+
     let room = await this.loadRoomForReplayEnrichment(row.roomCode);
     if (!room) return null;
 
     await this.ensureImplicitTwitchStreamsFromActivation(room);
+    steps.push('Ensured implicit Twitch stream rows from gate activation (if any)');
 
     let current = await this.loadRoomForReplayEnrichment(row.roomCode);
     if (!current) return null;
@@ -305,13 +336,30 @@ export class MatchRoomService {
       const twitchStreams = await this.prisma.matchStream.findMany({
         where: { matchRoomId: current.id, platform: StreamPlatform.TWITCH },
       });
+      steps.push(
+        `Twitch VOD refresh: syncing ${twitchStreams.length} stream record(s) + revalidation`,
+      );
       for (const s of twitchStreams) {
         await this.streamValidation.syncTwitchStreamRecording(s.id);
         await this.streamValidation.validateStream(s.id);
+        const updated = await this.prisma.matchStream.findUnique({
+          where: { id: s.id },
+          select: {
+            validationStatus: true,
+            vodAvailable: true,
+            streamStartedAt: true,
+            streamEndedAt: true,
+          },
+        });
+        steps.push(
+          `  • ${s.id.slice(0, 8)}… validation=${updated?.validationStatus ?? '?'}, vodAvailable=${updated?.vodAvailable ? 'yes' : 'no'}`,
+        );
       }
       const reloaded = await this.loadRoomForReplayEnrichment(row.roomCode);
       if (!reloaded) return null;
       current = reloaded;
+    } else {
+      steps.push('Twitch VOD sync skipped (pipeline load uses cache-friendly path)');
     }
 
     const enriched = await this.enrichRoomWithReplayUrls(current, {
@@ -322,10 +370,15 @@ export class MatchRoomService {
       ? `https://www.youtube.com/watch?v=${enriched.streamFeaturedYoutubeVideoId}`
       : null;
 
+    steps.push(
+      `Resolved URLs — P1: ${enriched.player1ReplayUrl ?? '—'}, P2: ${enriched.player2ReplayUrl ?? '—'}, broadcast: ${broadcastReplayUrl ?? '—'}`,
+    );
+
     return {
       player1ReplayUrl: enriched.player1ReplayUrl,
       player2ReplayUrl: enriched.player2ReplayUrl,
       broadcastReplayUrl,
+      steps,
     };
   }
 
@@ -463,8 +516,7 @@ export class MatchRoomService {
     const inGracePeriod =
       room.matchStartedAt &&
       !room.matchEndedAt &&
-      room.createdAt.getTime() +
-        (ROOM_EXPIRY_MINUTES + ROOM_GRACE_MINUTES) * 60 * 1000 >
+      room.matchStartedAt.getTime() + MATCH_IN_PROGRESS_ROOM_MINUTES * 60 * 1000 >
         Date.now();
 
     if (
@@ -650,12 +702,22 @@ export class MatchRoomService {
       throw new ForbiddenException('You are not a participant in this match');
     }
 
-    await this.streamGate.assertKickoffAllowed(roomCode);
+    if (!matchRoomPresentationComplete(room)) {
+      throw new BadRequestException(
+        'Both players must choose home/away side and jersey colour (broadcast setup) before starting the match.',
+      );
+    }
+
+    const kickoffGate = await this.streamGate.assertKickoffAllowed(roomCode);
 
     const now = new Date();
     await this.prisma.matchRoom.update({
       where: { id: room.id },
-      data: { matchStartedAt: now },
+      data: {
+        matchStartedAt: now,
+        kickoffStreamTitleHadToken:
+          kickoffGate.streamTitleHadRoomOrVerificationToken,
+      } as Prisma.MatchRoomUpdateInput,
     });
 
     await this.prisma.match.update({
@@ -759,6 +821,7 @@ export class MatchRoomService {
     if (roomForStreams) {
       await this.ensureImplicitTwitchStreamsFromActivation(roomForStreams);
       await this.ensureImplicitYouTubeStreamsFromActivation(roomForStreams);
+      await this.vodAnalysisQueue.enqueueForRoom(room.id);
     }
 
     return { endedAt: now, proofDeadline };
@@ -786,6 +849,127 @@ export class MatchRoomService {
     return this.streamValidation.submitStream(room.id, userId, streamUrl.trim());
   }
 
+  async confirmTeamForRoom(
+    roomCode: string,
+    userId: string,
+    clubKey: string,
+  ): Promise<{ confirmed: boolean }> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { roomCode },
+      include: {
+        match: { select: { player1Id: true, player2Id: true, seasonId: true } },
+      },
+    });
+    if (!room) throw new NotFoundException('Room not found');
+    const { match } = room;
+    if (match.player1Id !== userId && match.player2Id !== userId) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+    const key = clubKey.trim().toLowerCase();
+    const leagueSeasonId = match.seasonId;
+    const cts = this.prisma as unknown as {
+      confirmedTeamSelection: {
+        upsert: (args: {
+          where: {
+            userId_leagueSeasonId: {
+              userId: string;
+              leagueSeasonId: string;
+            };
+          };
+          create: {
+            userId: string;
+            leagueSeasonId: string;
+            clubKey: string;
+          };
+          update: { clubKey: string; confirmedAt: Date };
+        }) => Promise<unknown>;
+      };
+    };
+    await cts.confirmedTeamSelection.upsert({
+      where: {
+        userId_leagueSeasonId: {
+          userId,
+          leagueSeasonId,
+        },
+      },
+      create: {
+        userId,
+        leagueSeasonId,
+        clubKey: key,
+      },
+      update: {
+        clubKey: key,
+        confirmedAt: new Date(),
+      },
+    });
+    return { confirmed: true };
+  }
+
+  async setStreamPresentationForRoom(
+    roomCode: string,
+    userId: string,
+    body: { side?: MatchRoomSideDto; kitColor?: string },
+  ): Promise<{ updated: boolean }> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { roomCode },
+      select: {
+        id: true,
+        matchStartedAt: true,
+        matchEndedAt: true,
+        player1Side: true,
+        player2Side: true,
+        match: { select: { player1Id: true, player2Id: true } },
+      },
+    });
+    if (!room) throw new NotFoundException('Room not found');
+    if (room.matchEndedAt) {
+      throw new BadRequestException(
+        'Cannot change stream presentation after the match has ended',
+      );
+    }
+    const { match } = room;
+    const isP1 = match.player1Id === userId;
+    const isP2 = match.player2Id === userId;
+    if (!isP1 && !isP2) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+    const data: Record<string, string> = {};
+    if (isP1) {
+      if (body.side !== undefined) data.player1Side = body.side;
+      if (body.kitColor !== undefined) data.player1KitColor = body.kitColor;
+    } else {
+      if (body.side !== undefined) data.player2Side = body.side;
+      if (body.kitColor !== undefined) data.player2KitColor = body.kitColor;
+    }
+    if (body.side !== undefined) {
+      const nextP1 =
+        data.player1Side !== undefined
+          ? data.player1Side
+          : room.player1Side;
+      const nextP2 =
+        data.player2Side !== undefined
+          ? data.player2Side
+          : room.player2Side;
+      if (
+        nextP1 != null &&
+        nextP2 != null &&
+        nextP1 === nextP2
+      ) {
+        throw new BadRequestException(
+          'That side is already taken by your opponent. Choose the other side (home or away).',
+        );
+      }
+    }
+    if (Object.keys(data).length === 0) {
+      return { updated: false };
+    }
+    await this.prisma.matchRoom.update({
+      where: { id: room.id },
+      data: data as Prisma.MatchRoomUpdateInput,
+    });
+    return { updated: true };
+  }
+
   private async loadRoomForReplayEnrichment(roomCode: string) {
     return this.prisma.matchRoom.findUnique({
       where: { roomCode },
@@ -794,6 +978,7 @@ export class MatchRoomService {
           select: {
             id: true,
             leagueId: true,
+            seasonId: true,
             player1Id: true,
             player2Id: true,
             status: true,
@@ -878,7 +1063,7 @@ export class MatchRoomService {
     return { ...room, player1ReplayUrl, player2ReplayUrl };
   }
 
-  async getRoomByCode(roomCode: string) {
+  async getRoomByCode(roomCode: string, viewerUserId?: string) {
     let room = await this.loadRoomForReplayEnrichment(roomCode);
     if (!room) throw new NotFoundException('Room not found');
     if (room.matchEndedAt) {
@@ -887,9 +1072,87 @@ export class MatchRoomService {
       if (!reloaded) throw new NotFoundException('Room not found');
       room = reloaded;
     }
-    return this.enrichRoomWithReplayUrls(room, {
+    const enriched = await this.enrichRoomWithReplayUrls(room, {
       bypassCache: !!room.matchEndedAt,
     });
+    if (viewerUserId) {
+      return this.attachTeamDetectionConfirmSuggestion(enriched, viewerUserId);
+    }
+    return enriched;
+  }
+
+  private async attachTeamDetectionConfirmSuggestion<
+    T extends {
+      id: string;
+      match: { seasonId: string; player1Id: string; player2Id: string };
+    },
+  >(
+    room: T,
+    viewerUserId: string,
+  ): Promise<
+    T & {
+      teamDetectionConfirmSuggestion: {
+        detectedClubKey: string;
+        confidence: number;
+      } | null;
+    }
+  > {
+    if (
+      viewerUserId !== room.match.player1Id &&
+      viewerUserId !== room.match.player2Id
+    ) {
+      return { ...room, teamDetectionConfirmSuggestion: null };
+    }
+
+    const prismaX = this.prisma as unknown as {
+      teamDetectionResult: {
+        findFirst: (args: {
+          where: { matchRoomId: string; userId: string };
+          orderBy: { createdAt: 'desc' };
+        }) => Promise<{
+          detectedClubKey: string;
+          confidence: number;
+        } | null>;
+      };
+      confirmedTeamSelection: {
+        findUnique: (args: {
+          where: {
+            userId_leagueSeasonId: {
+              userId: string;
+              leagueSeasonId: string;
+            };
+          };
+        }) => Promise<{ clubKey: string } | null>;
+      };
+    };
+
+    const latest = await prismaX.teamDetectionResult.findFirst({
+      where: { matchRoomId: room.id, userId: viewerUserId },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!latest || latest.confidence < 0.45) {
+      return { ...room, teamDetectionConfirmSuggestion: null };
+    }
+
+    const existing = await prismaX.confirmedTeamSelection.findUnique({
+      where: {
+        userId_leagueSeasonId: {
+          userId: viewerUserId,
+          leagueSeasonId: room.match.seasonId,
+        },
+      },
+    });
+    if (existing && existing.clubKey === latest.detectedClubKey) {
+      return { ...room, teamDetectionConfirmSuggestion: null };
+    }
+
+    return {
+      ...room,
+      teamDetectionConfirmSuggestion: {
+        detectedClubKey: latest.detectedClubKey,
+        confidence: latest.confidence,
+      },
+    };
   }
 
   private findRoomByMatch(matchId: string) {
@@ -900,6 +1163,7 @@ export class MatchRoomService {
           select: {
             id: true,
             leagueId: true,
+            seasonId: true,
             player1Id: true,
             player2Id: true,
             status: true,
@@ -1161,6 +1425,7 @@ export class MatchRoomService {
               kind: isMutual ? 'mutual' : 'opponent_no_show',
               winnerId: forfeitWinnerId ?? undefined,
             },
+            false,
           ),
         );
 
@@ -1190,6 +1455,7 @@ export class MatchRoomService {
         status: true,
         expiresAt: true,
         createdAt: true,
+        streamSetupDeadlineAt: true,
         matchStartedAt: true,
         matchEndedAt: true,
         match: { select: { id: true, status: true, result: { select: { id: true } } } },
@@ -1206,20 +1472,47 @@ export class MatchRoomService {
         continue;
       }
 
-      if (room.matchStartedAt && !room.matchEndedAt) {
-        const originalExpiry =
-          room.createdAt.getTime() + ROOM_EXPIRY_MINUTES * 60 * 1000;
-        const graceEnd = originalExpiry + ROOM_GRACE_MINUTES * 60 * 1000;
+      // Both joined but kickoff not started: initial expiresAt can be as short as kickoff+FORFEIT
+      // window — extend through stream setup + post-deadline buffer so the room is not bare-expired
+      // while players finish OBS / stream gate.
+      if (
+        room.status === MatchRoomStatus.ACTIVE &&
+        !room.matchStartedAt
+      ) {
+        const setupDeadlineMs =
+          room.streamSetupDeadlineAt?.getTime() ??
+          room.createdAt.getTime() + STREAM_SETUP_MINUTES * 60 * 1000;
+        const setupGraceEnd =
+          setupDeadlineMs + POST_STREAM_SETUP_GRACE_MINUTES * 60 * 1000;
 
-        if (now.getTime() < graceEnd) {
-          if (room.expiresAt.getTime() < graceEnd) {
+        if (now.getTime() < setupGraceEnd) {
+          if (room.expiresAt.getTime() < setupGraceEnd) {
             await this.prisma.matchRoom.update({
               where: { id: room.id },
-              data: { expiresAt: new Date(graceEnd) },
+              data: { expiresAt: new Date(setupGraceEnd) },
             });
           }
           this.logger.debug(
-            `Room ${room.roomCode} in grace period (match started, not ended). Grace ends at ${new Date(graceEnd).toISOString()}`,
+            `Room ${room.roomCode} in stream-setup grace until ${new Date(setupGraceEnd).toISOString()}`,
+          );
+          continue;
+        }
+      }
+
+      if (room.matchStartedAt && !room.matchEndedAt) {
+        const playGraceEnd =
+          room.matchStartedAt.getTime() +
+          MATCH_IN_PROGRESS_ROOM_MINUTES * 60 * 1000;
+
+        if (now.getTime() < playGraceEnd) {
+          if (room.expiresAt.getTime() < playGraceEnd) {
+            await this.prisma.matchRoom.update({
+              where: { id: room.id },
+              data: { expiresAt: new Date(playGraceEnd) },
+            });
+          }
+          this.logger.debug(
+            `Room ${room.roomCode} in-play grace until ${new Date(playGraceEnd).toISOString()}`,
           );
           continue;
         }
@@ -1245,5 +1538,215 @@ export class MatchRoomService {
 
       this.logger.warn(`Room ${room.roomCode} expired for match ${room.match.id}`);
     }
+  }
+
+  /**
+   * Admin lookup: room id, match id, 6-char room/verification code, or player display name (partial).
+   * Name search is paginated and ordered by match `scheduledDate` descending (latest first).
+   */
+  async adminSearchMatchRooms(
+    rawQ: string,
+    pagination?: { page?: number; limit?: number },
+  ): Promise<{
+    items: Array<{
+      matchRoomId: string;
+      roomCode: string;
+      verificationCode: string;
+      matchId: string;
+      scheduledDate: Date;
+      matchStatus: MatchStatus;
+      roomStatus: MatchRoomStatus;
+      player1DisplayName: string | null;
+      player2DisplayName: string | null;
+      reviewDecision: string | null;
+      leagueName: string | null;
+    }>;
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
+    const page = Math.max(1, pagination?.page ?? 1);
+    const limit = Math.min(50, Math.max(1, pagination?.limit ?? 20));
+    const skip = (page - 1) * limit;
+
+    const empty = (p: number, l: number) => ({
+      items: [] as Array<{
+        matchRoomId: string;
+        roomCode: string;
+        verificationCode: string;
+        matchId: string;
+        scheduledDate: Date;
+        matchStatus: MatchStatus;
+        roomStatus: MatchRoomStatus;
+        player1DisplayName: string | null;
+        player2DisplayName: string | null;
+        reviewDecision: string | null;
+        leagueName: string | null;
+      }>,
+      total: 0,
+      page: p,
+      limit: l,
+      totalPages: 0,
+    });
+
+    const q = rawQ.trim();
+    if (q.length < 2) {
+      return empty(page, limit);
+    }
+
+    const mapRows = (
+      rows: Array<{
+        id: string;
+        roomCode: string;
+        verificationCode: string;
+        status: MatchRoomStatus;
+        match: {
+          id: string;
+          status: MatchStatus;
+          scheduledDate: Date;
+          league: { name: string } | null;
+          player1: { profile: { displayName: string | null } | null };
+          player2: { profile: { displayName: string | null } | null };
+        };
+        review: { decision: string } | null;
+      }>,
+    ) =>
+      rows.map((r) => ({
+        matchRoomId: r.id,
+        roomCode: r.roomCode,
+        verificationCode: r.verificationCode,
+        matchId: r.match.id,
+        scheduledDate: r.match.scheduledDate,
+        matchStatus: r.match.status,
+        roomStatus: r.status,
+        player1DisplayName: r.match.player1.profile?.displayName ?? null,
+        player2DisplayName: r.match.player2.profile?.displayName ?? null,
+        reviewDecision: r.review?.decision ?? null,
+        leagueName: r.match.league?.name ?? null,
+      }));
+
+    const roomSelect = {
+      id: true,
+      roomCode: true,
+      verificationCode: true,
+      status: true,
+      match: {
+        select: {
+          id: true,
+          status: true,
+          scheduledDate: true,
+          league: { select: { name: true } },
+          player1: { select: { profile: { select: { displayName: true } } } },
+          player2: { select: { profile: { select: { displayName: true } } } },
+        },
+      },
+      review: { select: { decision: true } },
+    } as const;
+
+    const fetchByIds = async (ids: string[]) => {
+      const dedup = [...new Set(ids)];
+      if (dedup.length === 0) return [];
+      return this.prisma.matchRoom.findMany({
+        where: { id: { in: dedup } },
+        select: roomSelect,
+        orderBy: [{ match: { scheduledDate: 'desc' } }, { createdAt: 'desc' }],
+      });
+    };
+
+    /** Exact-hit lookups (CUID / code) return at most one row; pagination metadata is normalized. */
+    const exactHitMeta = (itemCount: number) => ({
+      total: itemCount,
+      page: 1,
+      limit,
+      totalPages: itemCount > 0 ? 1 : 0,
+    });
+
+    const isProbableCuid =
+      /^c[a-z0-9]{20,}$/i.test(q) ||
+      (q.length >= 20 && /^[a-z0-9]+$/i.test(q));
+
+    if (isProbableCuid) {
+      const byRoom = await this.prisma.matchRoom.findUnique({
+        where: { id: q },
+        select: { id: true },
+      });
+      if (byRoom) {
+        const rows = await fetchByIds([byRoom.id]);
+        const items = mapRows(rows);
+        return { items, ...exactHitMeta(items.length) };
+      }
+      const m = await this.prisma.match.findUnique({
+        where: { id: q },
+        select: { matchRoom: { select: { id: true } } },
+      });
+      if (m?.matchRoom?.id) {
+        const rows = await fetchByIds([m.matchRoom.id]);
+        const items = mapRows(rows);
+        return { items, ...exactHitMeta(items.length) };
+      }
+      return empty(page, limit);
+    }
+
+    const sixCharCode = /^[A-HJKMNP-Z2-9]{6}$/i;
+    if (sixCharCode.test(q)) {
+      const upper = q.toUpperCase();
+      const room = await this.prisma.matchRoom.findFirst({
+        where: {
+          OR: [{ roomCode: upper }, { verificationCode: upper }],
+        },
+        select: { id: true },
+      });
+      if (room) {
+        const rows = await fetchByIds([room.id]);
+        const items = mapRows(rows);
+        return { items, ...exactHitMeta(items.length) };
+      }
+      return empty(page, limit);
+    }
+
+    const since = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
+    const users = await this.prisma.user.findMany({
+      where: {
+        profile: {
+          displayName: { contains: q, mode: 'insensitive' },
+        },
+      },
+      select: { id: true },
+      take: 80,
+    });
+    if (users.length === 0) {
+      return empty(page, limit);
+    }
+    const userIds = users.map((u) => u.id);
+    const nameWhere = {
+      match: {
+        AND: [
+          { scheduledDate: { gte: since } },
+          {
+            OR: [{ player1Id: { in: userIds } }, { player2Id: { in: userIds } }],
+          },
+        ],
+      },
+    };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.matchRoom.count({ where: nameWhere }),
+      this.prisma.matchRoom.findMany({
+        where: nameWhere,
+        select: roomSelect,
+        orderBy: [{ match: { scheduledDate: 'desc' } }, { createdAt: 'desc' }],
+        skip,
+        take: limit,
+      }),
+    ]);
+    const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
+    return {
+      items: mapRows(rows),
+      total,
+      page,
+      limit,
+      totalPages,
+    };
   }
 }

@@ -6,13 +6,30 @@ import { ProofTierService } from './proof-tier.service';
 import { DuplicateDetectionService } from './duplicate-detection.service';
 import { ProofChallengeService } from './proof-challenge.service';
 import { CrossValidationService } from './cross-validation.service';
+import { StreamContentAnalysisService } from './stream-content-analysis.service';
+import { DualStreamFusionService } from './dual-stream-fusion.service';
+import { VodAnalysisQueueService } from './vod-analysis-queue.service';
+import { VodAnalysisProcessor } from './vod-analysis.processor';
+import { VodAuthoritativeScoresService } from './vod-authoritative-scores.service';
+import { VodPipelineGateService } from './vod-pipeline-gate.service';
+import { VodScoreAgentService } from './vod-score-agent.service';
+import { TeamCrestDetectionService } from './team-crest-detection.service';
 import { DatabaseModule } from '../database/database.module';
 import { FileUploadModule } from '../common/file-upload/file-upload.module';
 import { ConfigModule } from '../config/config.module';
 import { GatewayModule } from '../gateway/gateway.module';
+import { ScoreScannerModule } from '../score-scanner/score-scanner.module';
+import { RiskScoringModule } from '../risk-scoring/risk-scoring.module';
 
 @Module({
-  imports: [DatabaseModule, FileUploadModule, ConfigModule, GatewayModule],
+  imports: [
+    DatabaseModule,
+    FileUploadModule,
+    ConfigModule,
+    GatewayModule,
+    ScoreScannerModule,
+    RiskScoringModule,
+  ],
   controllers: [MatchProofController],
   providers: [
     MatchProofService,
@@ -21,6 +38,14 @@ import { GatewayModule } from '../gateway/gateway.module';
     DuplicateDetectionService,
     ProofChallengeService,
     CrossValidationService,
+    StreamContentAnalysisService,
+    DualStreamFusionService,
+    TeamCrestDetectionService,
+    VodAnalysisQueueService,
+    VodAnalysisProcessor,
+    VodAuthoritativeScoresService,
+    VodPipelineGateService,
+    VodScoreAgentService,
   ],
   exports: [
     MatchProofService,
@@ -29,6 +54,9 @@ import { GatewayModule } from '../gateway/gateway.module';
     DuplicateDetectionService,
     ProofChallengeService,
     CrossValidationService,
+    VodAnalysisQueueService,
+    VodAuthoritativeScoresService,
+    VodPipelineGateService,
   ],
 })
 export class MatchProofModule {}

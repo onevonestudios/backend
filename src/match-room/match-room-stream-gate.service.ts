@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { ConfigService } from '../config/config.service';
 import { StreamValidationService } from '../match-proof/stream-validation.service';
 import { MatchRoomStatus, MatchStatus, StreamPlatform } from '@prisma/client';
 
@@ -51,6 +52,10 @@ export interface StreamGateSnapshot {
     /** Channel id (UC…) for `/embed/live_stream?channel=` when API lags behind Studio. */
     youtubeChannelId: string | null;
   };
+  /** When title token is required, false means live title missing roomCode/verificationCode. */
+  streamTitleTokenValid: boolean;
+  /** True if any live player stream title contained roomCode or verificationCode (even when not required). */
+  streamTitleContainsRoomOrVerificationToken: boolean;
 }
 
 const STABILITY_MS = 25_000;
@@ -83,6 +88,7 @@ export class MatchRoomStreamGateService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly streamValidation: StreamValidationService,
+    private readonly configService: ConfigService,
   ) {}
 
   async activateStream(roomCode: string, userId: string, platform: 'TWITCH' | 'YOUTUBE') {
@@ -208,7 +214,13 @@ export class MatchRoomStreamGateService {
     return { ...snapshot, verificationCode: '' };
   }
 
-  async assertKickoffAllowed(roomCode: string): Promise<void> {
+  /**
+   * Ensures stream gate rules pass for kickoff. Returns whether live titles contained room/verification
+   * tokens (persisted on the room for post-match risk scoring when title rule is optional).
+   */
+  async assertKickoffAllowed(roomCode: string): Promise<{
+    streamTitleHadRoomOrVerificationToken: boolean;
+  }> {
     const snapshot = await this.probeByRoomCode(roomCode);
 
     if (snapshot.streamSetupExpired) {
@@ -241,6 +253,47 @@ export class MatchRoomStreamGateService {
           'Stream must be live for at least 25 seconds with consecutive confirmations before kick off.',
       });
     }
+
+    if (
+      this.configService.get('STREAM_GATE_REQUIRE_TITLE_TOKEN') === true &&
+      !snapshot.streamTitleTokenValid
+    ) {
+      throw new BadRequestException({
+        code: 'STREAM_TITLE_MISMATCH',
+        message:
+          'Live stream title must include your room code or verification code (set in OBS / stream settings).',
+      });
+    }
+
+    return {
+      streamTitleHadRoomOrVerificationToken:
+        snapshot.streamTitleContainsRoomOrVerificationToken,
+    };
+  }
+
+  private computeTitleTokenSignals(
+    roomCode: string,
+    verificationCode: string,
+    requireTitleToken: boolean,
+    liveTitles: (string | null)[],
+  ): { gateAllowsKickoff: boolean; containsTokenInLiveTitle: boolean } {
+    const titleTokens = [roomCode, verificationCode].filter(
+      (t): t is string => !!t && t.length >= 4,
+    );
+    if (titleTokens.length === 0) {
+      return { gateAllowsKickoff: true, containsTokenInLiveTitle: true };
+    }
+    let containsTokenInLiveTitle = false;
+    for (const lt of liveTitles) {
+      if (!lt) continue;
+      const upper = lt.toUpperCase();
+      if (titleTokens.some((tok) => upper.includes(tok.toUpperCase()))) {
+        containsTokenInLiveTitle = true;
+        break;
+      }
+    }
+    const gateAllowsKickoff = !requireTitleToken || containsTokenInLiveTitle;
+    return { gateAllowsKickoff, containsTokenInLiveTitle };
   }
 
   private async probeAndPersist(room: RoomWithMatch): Promise<StreamGateSnapshot> {
@@ -263,23 +316,37 @@ export class MatchRoomStreamGateService {
     const probePlayer = async (
       platform: StreamPlatform | null,
       subject: string | null,
-    ): Promise<{ live: boolean; youtubeVideoId: string | null }> => {
+    ): Promise<{
+      live: boolean;
+      youtubeVideoId: string | null;
+      title: string | null;
+    }> => {
       if (!platform || !subject) {
-        return { live: false, youtubeVideoId: null };
+        return { live: false, youtubeVideoId: null, title: null };
       }
       if (platform === StreamPlatform.TWITCH) {
         const r = await this.streamValidation.isTwitchUserLive(subject);
-        return { live: r.isLive, youtubeVideoId: null };
+        return {
+          live: r.isLive,
+          youtubeVideoId: null,
+          title: r.title,
+        };
       }
       if (platform === StreamPlatform.YOUTUBE) {
         const r = await this.streamValidation.isYouTubeChannelLive(subject);
-        return { live: r.isLive, youtubeVideoId: r.videoId };
+        return {
+          live: r.isLive,
+          youtubeVideoId: r.videoId,
+          title: r.title,
+        };
       }
-      return { live: false, youtubeVideoId: null };
+      return { live: false, youtubeVideoId: null, title: null };
     };
 
     let p1YoutubeId: string | null = null;
     let p2YoutubeId: string | null = null;
+    let p1Title: string | null = null;
+    let p2Title: string | null = null;
 
     if (p1Act && room.player1StreamPlatform && room.player1StreamSubject) {
       const r1 = await probePlayer(
@@ -288,6 +355,7 @@ export class MatchRoomStreamGateService {
       );
       p1Live = r1.live;
       p1YoutubeId = r1.youtubeVideoId;
+      p1Title = r1.title;
     }
 
     if (p2Act && room.player2StreamPlatform && room.player2StreamSubject) {
@@ -297,7 +365,24 @@ export class MatchRoomStreamGateService {
       );
       p2Live = r2.live;
       p2YoutubeId = r2.youtubeVideoId;
+      p2Title = r2.title;
     }
+
+    const requireTitleToken =
+      this.configService.get('STREAM_GATE_REQUIRE_TITLE_TOKEN') === true;
+    const liveTitlesForToken: (string | null)[] = [];
+    if (p1Live) liveTitlesForToken.push(p1Title);
+    if (p2Live) liveTitlesForToken.push(p2Title);
+    const { gateAllowsKickoff, containsTokenInLiveTitle } =
+      this.computeTitleTokenSignals(
+        room.roomCode,
+        room.verificationCode,
+        requireTitleToken,
+        liveTitlesForToken,
+      );
+    const streamTitleTokenValid = gateAllowsKickoff;
+    const streamTitleContainsRoomOrVerificationToken =
+      containsTokenInLiveTitle;
 
     if (p1Live) {
       if (room.player1StreamPlatform === StreamPlatform.TWITCH) {
@@ -435,6 +520,8 @@ export class MatchRoomStreamGateService {
         youtubeVideoId: featuredYoutube,
         youtubeChannelId: youtubeChannelIdForEmbed,
       },
+      streamTitleTokenValid,
+      streamTitleContainsRoomOrVerificationToken,
     };
   }
 

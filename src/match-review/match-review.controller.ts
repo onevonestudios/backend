@@ -15,6 +15,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole, ReviewDecision } from '@prisma/client';
 import { MatchReviewService } from './match-review.service';
+import { ConfigService } from '../config/config.service';
 import { response } from '../common/utils/response.util';
 
 @ApiTags('Match Reviews (Admin)')
@@ -23,7 +24,10 @@ import { response } from '../common/utils/response.util';
 @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
 @ApiBearerAuth('JWT-auth')
 export class MatchReviewController {
-  constructor(private readonly matchReviewService: MatchReviewService) {}
+  constructor(
+    private readonly matchReviewService: MatchReviewService,
+    private readonly configService: ConfigService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Get the admin match review queue' })
@@ -49,6 +53,17 @@ export class MatchReviewController {
     return response({ count }, 'Pending count');
   }
 
+  @Get('pipeline-config')
+  @ApiOperation({
+    summary: 'Risk/VOD pipeline flags for admin UI (no secrets)',
+  })
+  async getPipelineConfig() {
+    return response(
+      { vodAnalysisEnabled: this.configService.get('VOD_ANALYSIS_ENABLED') },
+      'Pipeline config',
+    );
+  }
+
   @Get(':matchRoomId')
   @ApiOperation({ summary: 'Get detailed review for a match room' })
   async getReviewDetail(@Param('matchRoomId') matchRoomId: string) {
@@ -63,6 +78,25 @@ export class MatchReviewController {
   async refreshReplayLinks(@Param('matchRoomId') matchRoomId: string) {
     const links = await this.matchReviewService.refreshReplayLinksForAdmin(matchRoomId);
     return response(links, 'Replay links refreshed');
+  }
+
+  @Post(':matchRoomId/reanalyze-vod')
+  @ApiOperation({
+    summary:
+      'Re-enqueue VOD content analysis (verification OCR, score timeline) for this match room',
+  })
+  async reanalyzeVod(@Param('matchRoomId') matchRoomId: string) {
+    const result = await this.matchReviewService.enqueueVodReanalysisForAdmin(matchRoomId);
+    return response(result, 'VOD reanalysis');
+  }
+
+  @Post(':matchRoomId/reassess-risk')
+  @ApiOperation({
+    summary: 'Re-run risk scoring for this room (e.g. after VOD analysis completes)',
+  })
+  async reassessRisk(@Param('matchRoomId') matchRoomId: string) {
+    const result = await this.matchReviewService.reassessRisk(matchRoomId);
+    return response(result, 'Risk reassessed');
   }
 
   @Patch(':matchRoomId/decide')

@@ -5,7 +5,7 @@ import { ChampionsLeagueMatchStatus } from '@prisma/client';
 import { CronSchedule } from '../common/constants/cron-schedule';
 
 /** Maximum fixture duration in minutes; after this, match is marked COMPLETED by cron. */
-const FIXTURE_DURATION_MINUTES = 8;
+const FIXTURE_DURATION_MINUTES = 15;
 
 @Injectable()
 export class ChampionsLeagueLifecycleService {

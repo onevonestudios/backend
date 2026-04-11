@@ -2,7 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import axios, { type AxiosResponse } from 'axios';
 import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
-import { StreamPlatform, ProofValidationStatus } from '@prisma/client';
+import {
+  StreamPlatform,
+  ProofValidationStatus,
+  OAuthProvider,
+} from '@prisma/client';
+import { textContainsVerificationCode } from './verification-code-text.util';
 
 interface StreamMetadata {
   isLive: boolean;
@@ -14,6 +19,16 @@ interface StreamMetadata {
 }
 
 const STREAM_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/** Same anonymous client id Twitch’s web player uses (see Streamlink `TwitchAPI.CLIENT_ID`). */
+const TWITCH_WEB_CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
+
+/**
+ * Persisted GQL hash for `PlaybackAccessToken` (VOD). Update if Twitch changes persisted queries.
+ * @see https://github.com/streamlink/streamlink/blob/master/src/streamlink/plugins/twitch.py
+ */
+const TWITCH_PLAYBACK_ACCESS_TOKEN_HASH =
+  'ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9';
 
 @Injectable()
 export class StreamValidationService {
@@ -211,12 +226,37 @@ export class StreamValidationService {
       where: { id: matchStreamId },
       include: {
         matchRoom: {
-          select: { matchStartedAt: true, matchEndedAt: true },
+          select: {
+            matchStartedAt: true,
+            matchEndedAt: true,
+            roomCode: true,
+            verificationCode: true,
+            player1StreamSubject: true,
+            player2StreamSubject: true,
+            player1StreamPlatform: true,
+            player2StreamPlatform: true,
+            match: {
+              select: { player1Id: true, player2Id: true },
+            },
+          },
         },
       },
     });
 
     if (!stream) return { isValid: false, error: 'Stream record not found' };
+
+    const identityError = await this.validateBroadcasterIdentity(stream);
+    if (identityError) {
+      await this.prisma.matchStream.update({
+        where: { id: matchStreamId },
+        data: {
+          validationStatus: ProofValidationStatus.INVALID,
+          validationError: identityError,
+          validatedAt: new Date(),
+        },
+      });
+      return { isValid: false, error: identityError };
+    }
 
     let metadata: StreamMetadata | null = null;
     try {
@@ -1324,6 +1364,39 @@ export class StreamValidationService {
   }
 
   /**
+   * Whether the platform reports a title/metadata string containing the verification code
+   * (Twitch Helix / YouTube Data API or keyless watch page). Complements VOD frame OCR.
+   */
+  async streamMetadataContainsVerificationCode(
+    platform: StreamPlatform,
+    streamUrl: string,
+    verificationCode: string,
+  ): Promise<boolean> {
+    const code = verificationCode.trim();
+    if (code.length < 4) return false;
+    if (
+      platform !== StreamPlatform.TWITCH &&
+      platform !== StreamPlatform.YOUTUBE
+    ) {
+      return false;
+    }
+    try {
+      const meta =
+        platform === StreamPlatform.TWITCH
+          ? await this.fetchTwitchMetadata(streamUrl)
+          : await this.fetchYouTubeMetadata(streamUrl);
+      const title = meta?.title?.trim();
+      if (!title) return false;
+      return textContainsVerificationCode(title, code);
+    } catch (err) {
+      this.logger.warn(
+        `streamMetadataContainsVerificationCode: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
+    }
+  }
+
+  /**
    * Public watch URL for the stream as VOD (Twitch archive) or YouTube video.
    * Twitch: only when a VOD exists (not while live — live stream id is not a video id).
    * YouTube: same watch URL as the submitted broadcast (live or archive).
@@ -1365,6 +1438,98 @@ export class StreamValidationService {
     } catch (err) {
       this.logger.warn(
         `resolveReplayWatchUrl failed (${platform}): ${(err as Error).message}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Resolves a Twitch **watch page** (`twitch.tv/videos/{id}`) to an **HLS master playlist** URL
+   * (`usher.ttvnw.net/vod/v2/...`) so ffmpeg can decode video. The returned URL includes short-lived
+   * signed query params; use immediately for one analysis pass. Returns null if GQL fails or the VOD
+   * is unavailable (e.g. subscriber-only without auth).
+   */
+  async resolveTwitchVodPlaylistUrlForFfmpeg(
+    twitchWatchPageUrl: string,
+  ): Promise<string | null> {
+    const trimmed = twitchWatchPageUrl.trim();
+    const idMatch = trimmed.match(/twitch\.tv\/videos\/(\d+)/i);
+    if (!idMatch) {
+      return null;
+    }
+    const vodId = idMatch[1];
+
+    try {
+      const res = await axios.post<{
+        data?: {
+          videoPlaybackAccessToken?: {
+            value?: string;
+            signature?: string;
+          };
+        };
+        errors?: Array<{ message?: string }>;
+      }>(
+        'https://gql.twitch.tv/gql',
+        {
+          operationName: 'PlaybackAccessToken',
+          extensions: {
+            persistedQuery: {
+              version: 1,
+              sha256Hash: TWITCH_PLAYBACK_ACCESS_TOKEN_HASH,
+            },
+          },
+          variables: {
+            isLive: false,
+            login: '',
+            isVod: true,
+            vodID: vodId,
+            playerType: 'embed',
+            platform: 'site',
+          },
+        },
+        {
+          headers: {
+            'Client-ID': TWITCH_WEB_CLIENT_ID,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'User-Agent':
+              'Mozilla/5.0 (compatible; onevone-vod/1.0; +https://onevone.gg)',
+          },
+          timeout: 15_000,
+        },
+      );
+
+      const gqlErr = res.data?.errors?.[0]?.message;
+      if (gqlErr) {
+        this.logger.warn(`Twitch VOD ${vodId} GQL error: ${gqlErr}`);
+        return null;
+      }
+
+      const tokenBlock = res.data?.data?.videoPlaybackAccessToken;
+      const value = tokenBlock?.value;
+      const signature = tokenBlock?.signature;
+      if (!value || !signature) {
+        this.logger.warn(
+          `Twitch VOD ${vodId}: playback token missing (vod may be deleted or restricted)`,
+        );
+        return null;
+      }
+
+      const params = new URLSearchParams({
+        platform: 'web',
+        p: String(Math.floor(Math.random() * 1_000_000)),
+        allow_source: 'true',
+        allow_audio_only: 'true',
+        playlist_include_framerate: 'true',
+        supported_codecs: 'h264',
+        nauthsig: signature,
+        nauth: value,
+      });
+
+      return `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8?${params.toString()}`;
+    } catch (err) {
+      this.logger.warn(
+        `resolveTwitchVodPlaylistUrlForFfmpeg(${vodId}): ${(err as Error).message}`,
       );
       return null;
     }
@@ -1546,6 +1711,187 @@ export class StreamValidationService {
     }
 
     return this.isYouTubeChannelLiveKeyless(cid);
+  }
+
+  private async fetchTwitchVodBroadcaster(
+    vodId: string,
+  ): Promise<{ userId: string; userLogin: string } | null> {
+    const auth = await this.getTwitchHelixAuth();
+    if (!auth) return null;
+    try {
+      const vodRes = await axios.get<{
+        data: Array<{ user_id?: string; user_login?: string }>;
+      }>('https://api.twitch.tv/helix/videos', {
+        params: { id: vodId },
+        headers: {
+          'Client-ID': auth.clientId,
+          Authorization: `Bearer ${auth.accessToken}`,
+        },
+        timeout: 5000,
+      });
+      const vod = vodRes.data?.data?.[0];
+      if (!vod?.user_id) return null;
+      return {
+        userId: String(vod.user_id),
+        userLogin: (vod.user_login ?? '').toLowerCase(),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private extractYoutubeChannelIdFromWatchHtml(html: string): string | null {
+    const m = html.match(/"channelId":"(UC[a-zA-Z0-9_-]{20,})"/);
+    return m ? m[1] : null;
+  }
+
+  async fetchYoutubeVideoOwnerChannelId(
+    videoId: string,
+  ): Promise<string | null> {
+    const apiKey = (
+      this.configService.get('YOUTUBE_API_KEY') as string | undefined
+    )?.trim();
+    if (apiKey) {
+      try {
+        const res = await axios.get<{
+          items?: Array<{ snippet?: { channelId?: string } }>;
+        }>('https://www.googleapis.com/youtube/v3/videos', {
+          params: { part: 'snippet', id: videoId, key: apiKey },
+          timeout: 8000,
+        });
+        const cid = res.data?.items?.[0]?.snippet?.channelId;
+        return cid ?? null;
+      } catch {
+        /* fall through to keyless */
+      }
+    }
+    const html = await this.youtubeFetchPublicText(
+      `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+      10000,
+    );
+    if (!html) return null;
+    return this.extractYoutubeChannelIdFromWatchHtml(html);
+  }
+
+  private async validateBroadcasterIdentity(stream: {
+    playerId: string;
+    platform: StreamPlatform;
+    streamUrl: string;
+    matchRoom: {
+      player1StreamSubject: string | null;
+      player2StreamSubject: string | null;
+      player1StreamPlatform: StreamPlatform | null;
+      player2StreamPlatform: StreamPlatform | null;
+      match: { player1Id: string; player2Id: string };
+    };
+  }): Promise<string | undefined> {
+    const { playerId, platform, streamUrl, matchRoom } = stream;
+    const { player1Id, player2Id } = matchRoom.match;
+
+    if (platform === StreamPlatform.OTHER) {
+      return undefined;
+    }
+
+    const twitchOAuth = await this.prisma.oAuthAccount.findUnique({
+      where: {
+        userId_provider: { userId: playerId, provider: OAuthProvider.TWITCH },
+      },
+    });
+    const youtubeOAuth = await this.prisma.oAuthAccount.findUnique({
+      where: {
+        userId_provider: { userId: playerId, provider: OAuthProvider.YOUTUBE },
+      },
+    });
+
+    if (platform === StreamPlatform.TWITCH) {
+      if (!twitchOAuth) {
+        return 'Link your Twitch account before submitting a Twitch stream URL';
+      }
+      const parsed = this.parseTwitchUrl(streamUrl);
+      if (!parsed) {
+        return 'Could not parse Twitch URL';
+      }
+      if ('vodId' in parsed) {
+        const b = await this.fetchTwitchVodBroadcaster(parsed.vodId);
+        if (!b) {
+          return 'Could not verify Twitch VOD owner';
+        }
+        const idMatch = twitchOAuth.providerId === b.userId;
+        const loginMatch =
+          twitchOAuth.username?.toLowerCase() === b.userLogin ||
+          b.userLogin === twitchOAuth.username?.replace(/^#/, '').toLowerCase();
+        if (!idMatch && !loginMatch) {
+          return 'Twitch VOD is not from your linked Twitch account';
+        }
+      } else {
+        const login = parsed.login.toLowerCase();
+        const expected = twitchOAuth.username?.replace(/^#/, '').toLowerCase();
+        if (login !== expected) {
+          return 'Twitch channel does not match your linked Twitch username';
+        }
+      }
+    }
+
+    if (platform === StreamPlatform.YOUTUBE) {
+      if (!youtubeOAuth?.providerId) {
+        return 'Link your YouTube channel before submitting a YouTube URL';
+      }
+      const vid = this.youtubeVideoIdFromUrl(streamUrl);
+      if (!vid) {
+        return 'Could not parse YouTube video URL';
+      }
+      const ownerCid = await this.fetchYoutubeVideoOwnerChannelId(vid);
+      if (!ownerCid) {
+        return 'Could not verify YouTube video owner';
+      }
+      if (ownerCid !== youtubeOAuth.providerId.trim()) {
+        return 'YouTube video is not from your linked channel';
+      }
+    }
+
+    const requireSubject =
+      this.configService.get('STREAM_MATCH_ROOM_SUBJECT') === true;
+    if (requireSubject) {
+      const isP1 = player1Id === playerId;
+      const subject = isP1
+        ? matchRoom.player1StreamSubject
+        : matchRoom.player2StreamSubject;
+      const subPlat = isP1
+        ? matchRoom.player1StreamPlatform
+        : matchRoom.player2StreamPlatform;
+      if (subject && subPlat === platform) {
+        if (platform === StreamPlatform.TWITCH) {
+          const parsed = this.parseTwitchUrl(streamUrl);
+          const urlLogin =
+            parsed && 'login' in parsed
+              ? parsed.login.toLowerCase()
+              : null;
+          const vodLogin =
+            parsed && 'vodId' in parsed
+              ? (await this.fetchTwitchVodBroadcaster(parsed.vodId))
+                  ?.userLogin ?? null
+              : null;
+          const effective = urlLogin ?? vodLogin;
+          if (
+            effective &&
+            effective !== subject.replace(/^#/, '').toLowerCase()
+          ) {
+            return 'Stream URL does not match the channel you activated for this match';
+          }
+        }
+        if (platform === StreamPlatform.YOUTUBE) {
+          const vid = this.youtubeVideoIdFromUrl(streamUrl);
+          if (vid) {
+            const cid = await this.fetchYoutubeVideoOwnerChannelId(vid);
+            if (cid && cid !== subject.trim()) {
+              return 'Stream URL does not match the YouTube channel you activated for this match';
+            }
+          }
+        }
+      }
+    }
+
+    return undefined;
   }
 
   async submitStream(

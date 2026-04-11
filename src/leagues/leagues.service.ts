@@ -24,10 +24,12 @@ import { CreateLeagueDto } from './dto/create-league.dto';
 import { UpdateLeagueDto } from './dto/update-league.dto';
 import { RegisterLeagueDto } from './dto/register-league.dto';
 import {
+  ContentAnalysisStatus,
   LeagueStatus,
   MatchStatus,
   PaymentStatus,
   Prisma,
+  ProofValidationStatus,
   PromotionalCardInstanceStatus,
   RegistrationStatus,
   RescheduleRequestStatus,
@@ -51,6 +53,8 @@ import { PromotionalCardsService } from '../promotional-cards/promotional-cards.
 import { resolveLeagueTierType } from '../promotional-cards/promotional-cards.utils';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 import { MatchRoomStreamGateService } from '../match-room/match-room-stream-gate.service';
+import { VodAuthoritativeScoresService } from '../match-proof/vod-authoritative-scores.service';
+import { VodPipelineGateService } from '../match-proof/vod-pipeline-gate.service';
 
 /** When DB `tiers` is empty, infer skill tier from league tier type (common for season-tier leagues). */
 const TIER_TYPE_TO_SKILL_TIER: Partial<Record<TierType, SkillTier>> = {
@@ -115,6 +119,8 @@ export class LeaguesService {
     @Inject(forwardRef(() => PromotionalCardsService))
     private promotionalCardsService: PromotionalCardsService,
     private streamValidation: StreamValidationService,
+    private readonly vodAuthoritativeScores: VodAuthoritativeScoresService,
+    private readonly vodPipelineGate: VodPipelineGateService,
   ) {}
 
   private async backfillUserEligibilityForSeason(
@@ -526,6 +532,7 @@ export class LeaguesService {
       status: ResultStatus;
       submittedBy: string;
       confirmedBy: string | null;
+      confirmedBySystem?: boolean | null;
       screenshotUrl: string | null;
       ocrDetectedScore: string | null;
       player1Score: number;
@@ -563,7 +570,170 @@ export class LeaguesService {
     ) {
       return result;
     }
+    /** Match room risk / VOD pipeline: explicit flag or legacy CONFIRMED with no human confirmer. */
+    if (result.confirmedBySystem === true) {
+      return result;
+    }
+    if (result.confirmedBy === null && result.submittedBy) {
+      return result;
+    }
     return null;
+  }
+
+  /**
+   * Snapshot-only fallback when `matchRoom.id` is missing from the query (rare).
+   */
+  private pipelineProcessingFromSnapshot(match: {
+    matchRoom: {
+      matchEndedAt: Date | null;
+      vodAnalysisJobs?: { status: string }[];
+      streams?: {
+        contentAnalysisStatus: ContentAnalysisStatus;
+        validationStatus: ProofValidationStatus;
+        platform: StreamPlatform;
+      }[];
+    } | null;
+  }): boolean {
+    const mr = match.matchRoom;
+    if (!mr?.matchEndedAt) {
+      return false;
+    }
+    const vod = mr.vodAnalysisJobs?.[0]?.status;
+    const vodBusy = vod === 'PENDING' || vod === 'PROCESSING';
+    const pendingTwitchYouTubeUrl =
+      mr.streams?.some(
+        (s) =>
+          (s.platform === StreamPlatform.TWITCH ||
+            s.platform === StreamPlatform.YOUTUBE) &&
+          s.validationStatus === ProofValidationStatus.PENDING,
+      ) ?? false;
+    const unsettledValidStreams =
+      mr.streams?.some(
+        (s) =>
+          s.validationStatus === ProofValidationStatus.VALID &&
+          (s.platform === StreamPlatform.TWITCH ||
+            s.platform === StreamPlatform.YOUTUBE) &&
+          (s.contentAnalysisStatus === ContentAnalysisStatus.PENDING ||
+            s.contentAnalysisStatus === ContentAnalysisStatus.RUNNING),
+      ) ?? false;
+    return vodBusy || pendingTwitchYouTubeUrl || unsettledValidStreams;
+  }
+
+  /**
+   * Room finished play but the official line is not final; automated VOD/stream pipeline still
+   * running — aligned with {@link VodPipelineGateService.shouldDeferMatchFinalization} (including
+   * time / completed-run fallback so UI does not stay on “processing” forever).
+   */
+  private async resolvePipelineProcessingState(match: {
+    status: MatchStatus;
+    result: {
+      /** Prisma/call-site unions may omit some enum members; compare as full ResultStatus at runtime. */
+      status: ResultStatus | string;
+      confirmedBySystem?: boolean | null;
+    } | null;
+    matchRoom: {
+      id?: string;
+      matchEndedAt: Date | null;
+      vodAnalysisJobs?: { status: string }[];
+      streams?: {
+        contentAnalysisStatus: ContentAnalysisStatus;
+        validationStatus: ProofValidationStatus;
+        platform: StreamPlatform;
+      }[];
+    } | null;
+  }): Promise<boolean> {
+    const mr = match.matchRoom;
+    if (!mr?.matchEndedAt) {
+      return false;
+    }
+
+    const r = match.result;
+
+    if (
+      r?.status === ResultStatus.ADMIN_OVERRIDE ||
+      r?.status === ResultStatus.FORFEIT ||
+      (r?.status === ResultStatus.CONFIRMED &&
+        r.confirmedBySystem !== true)
+    ) {
+      return false;
+    }
+
+    const pendingTwitchYouTubeUrl =
+      mr.streams?.some(
+        (s) =>
+          (s.platform === StreamPlatform.TWITCH ||
+            s.platform === StreamPlatform.YOUTUBE) &&
+          s.validationStatus === ProofValidationStatus.PENDING,
+      ) ?? false;
+    const unsettledValidStreams =
+      mr.streams?.some(
+        (s) =>
+          s.validationStatus === ProofValidationStatus.VALID &&
+          (s.platform === StreamPlatform.TWITCH ||
+            s.platform === StreamPlatform.YOUTUBE) &&
+          (s.contentAnalysisStatus === ContentAnalysisStatus.PENDING ||
+            s.contentAnalysisStatus === ContentAnalysisStatus.RUNNING),
+      ) ?? false;
+
+    if (
+      r?.status === ResultStatus.CONFIRMED &&
+      r.confirmedBySystem === true
+    ) {
+      if (!mr.id) {
+        return pendingTwitchYouTubeUrl || unsettledValidStreams;
+      }
+      const defer =
+        await this.vodPipelineGate.shouldDeferMatchFinalization(mr.id);
+      if (!defer) {
+        return false;
+      }
+      return true;
+    }
+
+    if (
+      r?.status === ResultStatus.CONFIRMED ||
+      r?.status === ResultStatus.ADMIN_OVERRIDE ||
+      r?.status === ResultStatus.FORFEIT
+    ) {
+      return false;
+    }
+
+    if (!mr.id) {
+      return this.pipelineProcessingFromSnapshot({ matchRoom: mr });
+    }
+
+    return this.vodPipelineGate.shouldDeferMatchFinalization(mr.id);
+  }
+
+  private async buildPipelineScorePreview(
+    matchRoomId: string | undefined,
+    pipelineProcessing: boolean,
+    liveP1: number,
+    liveP2: number,
+  ): Promise<{
+    player1Score: number;
+    player2Score: number;
+    source: 'vod' | 'room';
+  } | null> {
+    if (!pipelineProcessing || !matchRoomId) {
+      return null;
+    }
+    const vod =
+      await this.vodAuthoritativeScores.previewStreamDerivedScoresForRoom(
+        matchRoomId,
+      );
+    if (vod) {
+      return {
+        player1Score: vod.player1Score,
+        player2Score: vod.player2Score,
+        source: 'vod',
+      };
+    }
+    return {
+      player1Score: liveP1,
+      player2Score: liveP2,
+      source: 'room',
+    };
   }
 
   /**
@@ -586,10 +756,28 @@ export class LeaguesService {
       displayName: string;
       avatarUrl: string | null;
     };
+    player1Side: 'HOME' | 'AWAY' | null;
+    player2Side: 'HOME' | 'AWAY' | null;
+    player1KitColor: string | null;
+    player2KitColor: string | null;
+    league: {
+      id: string;
+      name: string;
+      primarySkillTier: SkillTier | null;
+    };
   } | null> {
     const match = await this.prisma.match.findUnique({
       where: { id: matchId },
       include: {
+        league: {
+          select: {
+            id: true,
+            name: true,
+            tiers: true,
+            tierType: true,
+            seasonTier: { select: { tier: true } },
+          },
+        },
         player1: { include: { profile: true } },
         player2: { include: { profile: true } },
         result: {
@@ -604,6 +792,10 @@ export class LeaguesService {
             livePlayer1Score: true,
             livePlayer2Score: true,
             matchEndedAt: true,
+            player1Side: true,
+            player2Side: true,
+            player1KitColor: true,
+            player2KitColor: true,
             player1StreamPlatform: true,
             player1StreamSubject: true,
             player1StreamActivatedAt: true,
@@ -652,6 +844,28 @@ export class LeaguesService {
       },
     };
 
+    const streamPresentation = {
+      player1Side: match.matchRoom?.player1Side ?? null,
+      player2Side: match.matchRoom?.player2Side ?? null,
+      player1KitColor: match.matchRoom?.player1KitColor ?? null,
+      player2KitColor: match.matchRoom?.player2KitColor ?? null,
+    };
+
+    const effectiveTiers = effectiveSkillTiersForMyLeague(match.league);
+    const primarySkillTier =
+      effectiveTiers.length > 0
+        ? [...effectiveTiers].sort(
+            (a, b) =>
+              MY_LEAGUES_TIER_SORT_ORDER.indexOf(a) -
+              MY_LEAGUES_TIER_SORT_ORDER.indexOf(b),
+          )[0]!
+        : null;
+    const leagueOut = {
+      id: match.league.id,
+      name: match.league.name,
+      primarySkillTier,
+    };
+
     const liveStreamGate = buildPublicLiveStreamForScores(
       match.status,
       match.matchRoom,
@@ -681,6 +895,8 @@ export class LeaguesService {
         },
         liveScores,
         ...playersOut,
+        ...streamPresentation,
+        league: leagueOut,
       };
     }
 
@@ -710,6 +926,8 @@ export class LeaguesService {
       liveStream: replayStream,
       liveScores: liveScoresReplay,
       ...playersOut,
+      ...streamPresentation,
+      league: leagueOut,
     };
   }
 
@@ -1126,6 +1344,7 @@ export class LeaguesService {
         result: true,
         matchRoom: {
           select: {
+            id: true,
             roomCode: true,
             livePlayer1Score: true,
             livePlayer2Score: true,
@@ -1139,6 +1358,19 @@ export class LeaguesService {
             streamFeaturedTwitchLogin: true,
             streamFeaturedYoutubeVideoId: true,
             streamLastProbeAt: true,
+            vodAnalysisJobs: {
+              orderBy: { updatedAt: 'desc' },
+              take: 1,
+              select: { status: true },
+            },
+            streams: {
+              select: {
+                contentAnalysisStatus: true,
+                validationStatus: true,
+                platform: true,
+              },
+              take: 12,
+            },
           },
         },
       },
@@ -1173,6 +1405,12 @@ export class LeaguesService {
           /** YouTube-only activation when Helix/search has not returned a live video id yet */
           publicSpectatorUrl: string | null;
           replayWatchAvailable: boolean;
+          pipelineProcessing: boolean;
+          pipelineScorePreview: {
+            player1Score: number;
+            player2Score: number;
+            source: 'vod' | 'room';
+          } | null;
         }>;
         counts: { scheduled: number; live: number; completed: number };
       }
@@ -1238,6 +1476,19 @@ export class LeaguesService {
       const publicSpectatorUrl =
         gateStream != null ? null : resolved.publicSpectatorUrl;
 
+      const pipelineProcessing = await this.resolvePipelineProcessingState({
+        status: match.status,
+        result: match.result,
+        matchRoom: match.matchRoom,
+      });
+
+      const pipelineScorePreview = await this.buildPipelineScorePreview(
+        mr?.id,
+        pipelineProcessing,
+        mr?.livePlayer1Score ?? 0,
+        mr?.livePlayer2Score ?? 0,
+      );
+
       group.matches.push({
         id: match.id,
         scheduledDate: match.scheduledDate,
@@ -1251,6 +1502,8 @@ export class LeaguesService {
         liveStream,
         publicSpectatorUrl,
         replayWatchAvailable,
+        pipelineProcessing,
+        pipelineScorePreview,
       });
 
       if (match.status === MatchStatus.SCHEDULED) {
@@ -1569,11 +1822,27 @@ export class LeaguesService {
             result: true,
             matchRoom: {
               select: {
+                id: true,
                 roomCode: true, status: true, expiresAt: true, proofDeadline: true,
                 matchStartedAt: true, matchEndedAt: true,
+                livePlayer1Score: true,
+                livePlayer2Score: true,
                 forfeitType: true, forfeitResolvedAt: true, forfeitWinnerId: true,
                 proofs: { select: { playerId: true }, },
                 review: { select: { decision: true } },
+                vodAnalysisJobs: {
+                  orderBy: { updatedAt: 'desc' },
+                  take: 1,
+                  select: { status: true },
+                },
+                streams: {
+                  select: {
+                    contentAnalysisStatus: true,
+                    validationStatus: true,
+                    platform: true,
+                  },
+                  take: 12,
+                },
               },
             },
             rescheduleRequests: {
@@ -1591,8 +1860,31 @@ export class LeaguesService {
       throw new NotFoundException('League not found');
     }
 
+    const matchesWithPipeline = await Promise.all(
+      league.matches.map(async (m) => {
+        const pipelineProcessing = await this.resolvePipelineProcessingState({
+          status: m.status,
+          result: m.result,
+          matchRoom: m.matchRoom,
+        });
+        const mr = m.matchRoom;
+        const pipelineScorePreview = await this.buildPipelineScorePreview(
+          mr?.id,
+          pipelineProcessing,
+          mr?.livePlayer1Score ?? 0,
+          mr?.livePlayer2Score ?? 0,
+        );
+        return {
+          ...m,
+          pipelineProcessing,
+          pipelineScorePreview,
+        };
+      }),
+    );
+
     return {
       ...league,
+      matches: matchesWithPipeline,
       currentPlayerCount: league.registrations.filter(
         (r) => r.status === RegistrationStatus.APPROVED,
       ).length,

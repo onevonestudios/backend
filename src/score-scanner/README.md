@@ -9,17 +9,21 @@ The score scanner extracts the match score from an EA FC screenshot so results c
 ## How the scanner works
 
 1. **Scan and find (first):** The full image is cleaned (greyscale, high contrast, sharpen) and sent to OCR with no character whitelist. A regex looks for a score pattern like `1 - 4` or `1/4` or `1 4` in the raw text. This works well for TV photos and variable layouts without fixed coordinates.
-2. **Fixed regions (fallback):** If no score is found, the scanner tries three known regions (top-center, bottom-center, top-right) with cropped, thresholded OCR.
+2. **Fixed regions (fallback):** If no score is found, the scanner tries several known regions with cropped, thresholded OCR.
+
+3. **Scan-and-find (first):** A **top-left** crop (520×140) and a **full-width** top strip (1920×260) run before the older centered strip, so broadcast-style scores in the **top-left** are not missed (the previous top strip started at x=380 and skipped the left third of the frame).
 
 ## Multiple full-time layouts (fixed regions)
 
-Different EA FC full-time screens place the score in different areas. The **fallback** tries **three candidate regions** in order (in 1080p coordinates after scaling); the first region that yields a valid score is used:
+Different EA FC / broadcast layouts place the score in different areas. The **fallback** tries **candidate regions** in order (1080p coordinates after scaling); the first region that yields a valid score is used:
 
 | Layout        | Position      | Region (left, top, width×height) | Notes                    |
 |---------------|---------------|----------------------------------|--------------------------|
+| Top-left      | Broadcast HUD | 12, 16, 360×96                   | Most common in-stream / TV |
 | Top-center    | Top bar       | 800, 115, 320×90                 | Full-time style; avoids center "90:00" |
-| Bottom-center | Bottom bar    | 700, 880, 520×200                | Full-time style with "FULL-TIME"; uses lower threshold |
-| Top-right     | Corner HUD    | 900, 50, 120×60                  | In-game score widget     |
+| Bottom-middle | Goal / replay | 480, 640, 960×280                | Celebration overlay (above full-time strip) |
+| Bottom-center | Bottom bar    | 700, 880, 520×200                | FULL-TIME bar; lower threshold |
+| Top-right     | Corner HUD    | 900, 50, 120×60                  | Alternate in-game widget |
 
 Your screenshot only needs to show the score in **one** of these areas; the score digits (e.g. `1 - 4` or `1/4`) can use a **hyphen or slash** as separator—both are accepted.
 

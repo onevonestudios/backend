@@ -15,6 +15,7 @@ export class CrossValidationService {
 
   async validateCrossPlayer(
     matchRoomId: string,
+    options?: { ignoreOcrScoreMismatch?: boolean },
   ): Promise<CrossValidationResult> {
     const proofs = await this.prisma.matchProof.findMany({
       where: { matchRoomId },
@@ -67,9 +68,14 @@ export class CrossValidationService {
       issues.push('Both players submitted identical files');
     }
 
+    const filtered =
+      options?.ignoreOcrScoreMismatch === true
+        ? issues.filter((i) => !i.includes("OCR scores don't match"))
+        : issues;
+
     return {
-      isAligned: issues.length === 0,
-      issues,
+      isAligned: filtered.length === 0,
+      issues: filtered,
     };
   }
 
@@ -77,7 +83,12 @@ export class CrossValidationService {
     matchRoomId: string,
     submittedPlayer1Score: number,
     submittedPlayer2Score: number,
+    options?: { skipOcr?: boolean },
   ): Promise<{ isAligned: boolean; issues: string[] }> {
+    if (options?.skipOcr === true) {
+      return { isAligned: true, issues: [] };
+    }
+
     const proofs = await this.prisma.matchProof.findMany({
       where: { matchRoomId, proofType: ProofType.SCREENSHOT },
       select: { metadata: true, playerId: true },
