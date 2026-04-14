@@ -13,6 +13,8 @@ import { VodAnalysisProcessor } from './vod-analysis.processor';
 import { VodAuthoritativeScoresService } from './vod-authoritative-scores.service';
 import { VodPipelineGateService } from './vod-pipeline-gate.service';
 import { VodScoreAgentService } from './vod-score-agent.service';
+import { VodScoreVisionService } from './vod-score-vision.service';
+import { TeamColorAgentService } from './team-color-agent.service';
 import { TeamCrestDetectionService } from './team-crest-detection.service';
 import { DatabaseModule } from '../database/database.module';
 import { FileUploadModule } from '../common/file-upload/file-upload.module';
@@ -41,11 +43,13 @@ import { RiskScoringModule } from '../risk-scoring/risk-scoring.module';
     StreamContentAnalysisService,
     DualStreamFusionService,
     TeamCrestDetectionService,
+    TeamColorAgentService,
     VodAnalysisQueueService,
     VodAnalysisProcessor,
     VodAuthoritativeScoresService,
     VodPipelineGateService,
     VodScoreAgentService,
+    VodScoreVisionService,
   ],
   exports: [
     MatchProofService,

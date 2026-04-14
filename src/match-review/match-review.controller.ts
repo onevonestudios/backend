@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Patch,
@@ -15,6 +16,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole, ReviewDecision } from '@prisma/client';
 import { MatchReviewService } from './match-review.service';
+import { UpdateStreamVodKickoffDto } from './dto/update-stream-vod-kickoff.dto';
 import { ConfigService } from '../config/config.service';
 import { response } from '../common/utils/response.util';
 
@@ -88,6 +90,29 @@ export class MatchReviewController {
   async reanalyzeVod(@Param('matchRoomId') matchRoomId: string) {
     const result = await this.matchReviewService.enqueueVodReanalysisForAdmin(matchRoomId);
     return response(result, 'VOD reanalysis');
+  }
+
+  @Patch(':matchRoomId/streams/:streamId/vod-kickoff-offset')
+  @ApiOperation({
+    summary:
+      'Set or clear per-stream VOD kickoff offset override (seconds from VOD start to match kickoff)',
+  })
+  async updateStreamVodKickoffOffset(
+    @Param('matchRoomId') matchRoomId: string,
+    @Param('streamId') streamId: string,
+    @Body() body: UpdateStreamVodKickoffDto,
+  ) {
+    if (!Object.prototype.hasOwnProperty.call(body, 'vodKickoffOffsetOverrideSec')) {
+      throw new BadRequestException(
+        'vodKickoffOffsetOverrideSec is required (number or null to clear)',
+      );
+    }
+    const result = await this.matchReviewService.updateStreamVodKickoffOffsetForAdmin(
+      matchRoomId,
+      streamId,
+      body.vodKickoffOffsetOverrideSec ?? null,
+    );
+    return response(result, 'VOD kickoff offset updated');
   }
 
   @Post(':matchRoomId/reassess-risk')

@@ -23,8 +23,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: { sub: string; email: string }) {
-    this.logger.debug(`Validating JWT payload for user: ${payload.sub}`);
-    
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
       include: { profile: true },
@@ -44,8 +42,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Account has been deleted');
     }
 
-    this.logger.debug(`User validated successfully: ${user.email}`);
     return user;
   }
 }
-

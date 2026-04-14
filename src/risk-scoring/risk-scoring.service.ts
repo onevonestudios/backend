@@ -39,6 +39,8 @@ const DEFAULT_WEIGHTS: Record<string, number> = {
   STREAM_VERIFICATION_MISSING: 30,
   /** Neither player chose home/away — HUD vs P1/P2 mapping may miss trust from VOD. */
   SIDE_UNSET: 12,
+  /** HUD kit swatch inference disagrees with declared room sides (VOD). */
+  KIT_COLOR_CONFLICTS_DECLARED_SIDES: 18,
 };
 
 const DEFAULT_TRUST_MAGNITUDES: Record<string, number> = {
@@ -46,6 +48,7 @@ const DEFAULT_TRUST_MAGNITUDES: Record<string, number> = {
   VOD_SCORE_MATCHES_LIVE: 30,
   TEAM_MAPPING_RESOLVED: 15,
   DUAL_STREAM_ALIGNED: 35,
+  KIT_COLOR_ALIGNS_DECLARED_SIDES: 12,
 };
 
 const TRUST_COMPOUND_EXTRA = 15;
@@ -385,6 +388,31 @@ export class RiskScoringService {
           details: `VOD final score matched live room score (stream ${stream.id})`,
           triggeredAt: now,
           isTrust: true,
+        });
+      }
+      if (
+        summary.kitColorAgentEnabled === true &&
+        summary.kitColorMeetsRiskThreshold === true &&
+        summary.kitColorDeclaredSidesMatch === true
+      ) {
+        factors.push({
+          type: 'KIT_COLOR_ALIGNS_DECLARED_SIDES',
+          points: DEFAULT_TRUST_MAGNITUDES.KIT_COLOR_ALIGNS_DECLARED_SIDES,
+          details: `HUD kit-colour inference aligned with declared sides (stream ${stream.id})`,
+          triggeredAt: now,
+          isTrust: true,
+        });
+      }
+      if (
+        summary.kitColorAgentEnabled === true &&
+        summary.kitColorMeetsRiskThreshold === true &&
+        summary.kitColorDeclaredSidesMatch === false
+      ) {
+        factors.push({
+          type: 'KIT_COLOR_CONFLICTS_DECLARED_SIDES',
+          points: weights.KIT_COLOR_CONFLICTS_DECLARED_SIDES ?? 18,
+          details: `HUD kit-colour inference conflicted with declared sides (stream ${stream.id})`,
+          triggeredAt: now,
         });
       }
     }

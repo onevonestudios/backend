@@ -64,6 +64,35 @@ const SCORE_CONTEXT_PATTERNS = [
   /90[:.\s]?00/i,
 ];
 
+function createQuietWorker() {
+  return createWorker('eng', undefined, {
+    logger: () => undefined,
+  });
+}
+
+function looksLikeClockGroups(groups: string[]): boolean {
+  if (groups.length < 3) return false;
+  const middle = groups.slice(1, -1);
+  if (middle.length === 0) return false;
+  if (middle.length === 1) {
+    const minute = parseInt(middle[0]!, 10);
+    return Number.isFinite(minute) && minute >= 0 && minute <= 130;
+  }
+  if (middle.length >= 2) {
+    const minute = parseInt(middle[0]!, 10);
+    const second = parseInt(middle[1]!, 10);
+    return (
+      Number.isFinite(minute) &&
+      Number.isFinite(second) &&
+      minute >= 0 &&
+      minute <= 130 &&
+      second >= 0 &&
+      second <= 59
+    );
+  }
+  return false;
+}
+
 type OcrWord = {
   text?: string;
   confidence?: number;
@@ -128,18 +157,10 @@ export class ScoreScannerService {
 
     const accumulatedText: string[] = [];
 
-    const scanFindResult = await this.scanAndFindScore(scaledBuffer, accumulatedText);
-    if (scanFindResult) {
-      if ('failureReason' in scanFindResult) {
-        return scanFindResult;
-      }
-      return this.verifyUsernames(scaledBuffer, scanFindResult, player1Usernames, player2Usernames, accumulatedText);
-    }
-
     let worker;
     let lastFailureReason = 'No valid score in any region';
     try {
-      worker = await createWorker('eng');
+      worker = await createQuietWorker();
       await worker.setParameters({
         tessedit_char_whitelist: '0123456789-/',
       });
@@ -159,7 +180,12 @@ export class ScoreScannerService {
         }
 
         const { data: { text } } = await worker.recognize(cropBuffer);
-        const parsed = this.parseScoreText(text?.trim() ?? '');
+        const raw = text?.trim() ?? '';
+        if (raw) {
+          accumulatedText.push(raw);
+        }
+        const parsed =
+          this.parseScorePatternMatch(raw) ?? this.parseScoreText(raw);
         if (parsed) {
           await worker.terminate();
           return this.verifyUsernames(
@@ -175,6 +201,24 @@ export class ScoreScannerService {
 
       await worker.terminate();
       worker = undefined;
+
+      const scanFindResult = await this.scanAndFindScore(
+        scaledBuffer,
+        accumulatedText,
+      );
+      if (scanFindResult) {
+        if ('failureReason' in scanFindResult) {
+          return scanFindResult;
+        }
+        return this.verifyUsernames(
+          scaledBuffer,
+          scanFindResult,
+          player1Usernames,
+          player2Usernames,
+          accumulatedText,
+        );
+      }
+
       return { failureReason: lastFailureReason };
     } catch (err) {
       if (worker) {
@@ -224,7 +268,7 @@ export class ScoreScannerService {
 
     let worker;
     try {
-      worker = await createWorker('eng');
+      worker = await createQuietWorker();
       const { data } = await worker.recognize(cleanedBuffer);
       await worker.terminate();
       worker = undefined;
@@ -296,7 +340,7 @@ export class ScoreScannerService {
 
       let worker;
       try {
-        worker = await createWorker('eng');
+        worker = await createQuietWorker();
         await worker.setParameters({
           tessedit_char_whitelist: '0123456789-/',
         });
@@ -359,7 +403,7 @@ export class ScoreScannerService {
 
       let worker;
       try {
-        worker = await createWorker('eng');
+        worker = await createQuietWorker();
         const { data } = await worker.recognize(cropBuffer);
         await worker.terminate();
         worker = undefined;
@@ -410,7 +454,7 @@ export class ScoreScannerService {
 
     let worker;
     try {
-      worker = await createWorker('eng');
+      worker = await createQuietWorker();
       const { data } = await worker.recognize(cropBuffer);
       await worker.terminate();
       worker = undefined;
@@ -759,7 +803,7 @@ export class ScoreScannerService {
     // If not found in accumulated text, do a full image OCR pass without whitelists
     let worker;
     try {
-      worker = await createWorker('eng');
+      worker = await createQuietWorker();
       
       let cleanedBuffer: Buffer;
       try {
@@ -852,7 +896,11 @@ export class ScoreScannerService {
     }
 
     const digitGroups = normalized.match(/\d+/g);
-    if (digitGroups && digitGroups.length >= 2) {
+    if (
+      digitGroups &&
+      digitGroups.length >= 3 &&
+      looksLikeClockGroups(digitGroups)
+    ) {
       const a = parseInt(digitGroups[0], 10);
       const b = parseInt(digitGroups[digitGroups.length - 1], 10);
       if (!Number.isNaN(a) && !Number.isNaN(b) && a >= 0 && b >= 0 && a <= 20 && b <= 20) {
@@ -896,7 +944,7 @@ export class ScoreScannerService {
 
         let worker;
         try {
-          worker = await createWorker('eng');
+          worker = await createQuietWorker();
           await worker.setParameters({
             tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
           });
@@ -1078,7 +1126,7 @@ export class ScoreScannerService {
 
     let worker: Awaited<ReturnType<typeof createWorker>> | undefined;
     try {
-      worker = await createWorker('eng');
+      worker = await createQuietWorker();
       const { data } = await worker.recognize(cropBuffer);
       await worker.terminate();
       worker = undefined;
@@ -1122,7 +1170,7 @@ export class ScoreScannerService {
     }
     let worker: Awaited<ReturnType<typeof createWorker>> | undefined;
     try {
-      worker = await createWorker('eng');
+      worker = await createQuietWorker();
       const { data } = await worker.recognize(scaledBuffer);
       await worker.terminate();
       worker = undefined;

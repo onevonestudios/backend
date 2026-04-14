@@ -19,7 +19,9 @@ import {
   RoomForfeitType,
   AuditAction,
   Prisma,
+  ReviewDecision,
   StreamPlatform,
+  ScoreAgreementStatus,
 } from '@prisma/client';
 import type { MatchRoomSideDto } from './dto/set-stream-presentation.dto';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES, FORFEIT_WINDOW_MINUTES } from '../common/constants/match-room.constants';
@@ -33,6 +35,57 @@ import {
 } from '../common/events';
 
 const ROOM_EXPIRY_MINUTES = 30;
+
+/** Optional narrowing for {@link MatchRoomService.adminSearchMatchRooms}. */
+export type AdminMatchRoomSearchFilters = {
+  hasStream?: boolean;
+  matchEnded?: boolean;
+  matchStatus?: MatchStatus;
+  roomStatus?: MatchRoomStatus;
+  /** Use `NONE` to require no `MatchReview` row. */
+  reviewDecision?: ReviewDecision | 'NONE';
+};
+
+export function hasAnyAdminMatchRoomSearchFilter(
+  f?: AdminMatchRoomSearchFilters,
+): boolean {
+  if (!f) return false;
+  return Boolean(
+    f.hasStream ||
+      f.matchEnded ||
+      f.matchStatus ||
+      f.roomStatus ||
+      f.reviewDecision,
+  );
+}
+
+function matchRoomAdminSearchFilterAnd(
+  filters?: AdminMatchRoomSearchFilters,
+): Prisma.MatchRoomWhereInput[] {
+  if (!filters) return [];
+  const and: Prisma.MatchRoomWhereInput[] = [];
+  if (filters.hasStream) {
+    and.push({
+      OR: [
+        { player1StreamActivatedAt: { not: null } },
+        { player2StreamActivatedAt: { not: null } },
+        { streams: { some: {} } },
+      ],
+    });
+  }
+  if (filters.matchEnded) {
+    and.push({ matchEndedAt: { not: null } });
+  }
+  if (filters.roomStatus) {
+    and.push({ status: filters.roomStatus });
+  }
+  if (filters.reviewDecision === 'NONE') {
+    and.push({ review: null });
+  } else if (filters.reviewDecision) {
+    and.push({ review: { decision: filters.reviewDecision } });
+  }
+  return and;
+}
 
 function matchRoomPresentationComplete(room: {
   player1Side: unknown;
@@ -50,6 +103,8 @@ function matchRoomPresentationComplete(room: {
 const PROOF_DEADLINE_MINUTES = 10;
 const ROOM_GRACE_MINUTES = 15;
 const STREAM_SETUP_MINUTES = 20;
+/** Time (minutes) the opponent has to confirm the score before falling back to VOD analysis. */
+const SCORE_CONFIRMATION_WINDOW_MINUTES = 5;
 /** After stream setup deadline, still allow starting the match before bare room expiry (late go-live / delays). */
 const POST_STREAM_SETUP_GRACE_MINUTES = 30;
 /**
@@ -771,6 +826,22 @@ export class MatchRoomService {
 
     const now = new Date();
     const proofDeadline = new Date(now.getTime() + PROOF_DEADLINE_MINUTES * 60 * 1000);
+    const scoreConfirmationDeadline = new Date(
+      now.getTime() + SCORE_CONFIRMATION_WINDOW_MINUTES * 60 * 1000,
+    );
+
+    const isPlayer1 = match.player1Id === userId;
+    const confirmData = isPlayer1
+      ? {
+          player1ConfirmedP1Score: player1Score,
+          player1ConfirmedP2Score: player2Score,
+          player1ScoreConfirmedAt: now,
+        }
+      : {
+          player2ConfirmedP1Score: player1Score,
+          player2ConfirmedP2Score: player2Score,
+          player2ScoreConfirmedAt: now,
+        };
 
     await this.prisma.matchRoom.update({
       where: { id: room.id },
@@ -779,6 +850,9 @@ export class MatchRoomService {
         proofDeadline,
         livePlayer1Score: player1Score,
         livePlayer2Score: player2Score,
+        scoreAgreementStatus: ScoreAgreementStatus.PENDING,
+        scoreConfirmationDeadline,
+        ...confirmData,
       },
     });
 
@@ -792,6 +866,7 @@ export class MatchRoomService {
       matchId: match.id,
       endedAt: now.toISOString(),
       proofDeadline: proofDeadline.toISOString(),
+      scoreConfirmationDeadline: scoreConfirmationDeadline.toISOString(),
       player1Score,
       player2Score,
     });
@@ -824,7 +899,247 @@ export class MatchRoomService {
       await this.vodAnalysisQueue.enqueueForRoom(room.id);
     }
 
-    return { endedAt: now, proofDeadline };
+    return { endedAt: now, proofDeadline, scoreConfirmationDeadline };
+  }
+
+  async confirmScoreForRoom(
+    roomCode: string,
+    userId: string,
+    player1Score: number,
+    player2Score: number,
+  ) {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { roomCode },
+      include: {
+        match: {
+          select: {
+            id: true,
+            player1Id: true,
+            player2Id: true,
+            leagueId: true,
+            seasonId: true,
+            result: true,
+          },
+        },
+      },
+    });
+
+    if (!room) throw new NotFoundException('Room not found');
+    if (!room.matchEndedAt) {
+      throw new BadRequestException('Match has not ended yet');
+    }
+    if (room.scoreAgreementStatus !== ScoreAgreementStatus.PENDING) {
+      throw new BadRequestException(
+        `Score agreement already resolved: ${room.scoreAgreementStatus}`,
+      );
+    }
+
+    const { match } = room;
+    if (match.player1Id !== userId && match.player2Id !== userId) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+
+    const isPlayer1 = match.player1Id === userId;
+    const now = new Date();
+
+    const alreadyConfirmed = isPlayer1
+      ? room.player1ScoreConfirmedAt
+      : room.player2ScoreConfirmedAt;
+    if (alreadyConfirmed) {
+      throw new BadRequestException('You have already confirmed the score');
+    }
+
+    const confirmData = isPlayer1
+      ? {
+          player1ConfirmedP1Score: player1Score,
+          player1ConfirmedP2Score: player2Score,
+          player1ScoreConfirmedAt: now,
+        }
+      : {
+          player2ConfirmedP1Score: player1Score,
+          player2ConfirmedP2Score: player2Score,
+          player2ScoreConfirmedAt: now,
+        };
+
+    await this.prisma.matchRoom.update({
+      where: { id: room.id },
+      data: confirmData,
+    });
+
+    this.gateway.emitToRoom(roomCode, 'room:score-confirmed', {
+      roomCode,
+      userId,
+      player1Score,
+      player2Score,
+      isPlayer1,
+    });
+
+    const otherConfirmedP1 = isPlayer1
+      ? room.player2ConfirmedP1Score
+      : room.player1ConfirmedP1Score;
+    const otherConfirmedP2 = isPlayer1
+      ? room.player2ConfirmedP2Score
+      : room.player1ConfirmedP2Score;
+    const otherHasConfirmed = (isPlayer1
+      ? room.player2ScoreConfirmedAt
+      : room.player1ScoreConfirmedAt) != null;
+
+    if (otherHasConfirmed) {
+      const scoresMatch =
+        otherConfirmedP1 === player1Score && otherConfirmedP2 === player2Score;
+
+      if (scoresMatch) {
+        return this.resolveScoreAgreement(room, match, player1Score, player2Score);
+      }
+      return this.resolveScoreDispute(room);
+    }
+
+    return {
+      status: 'waiting',
+      message: 'Score confirmed. Waiting for opponent.',
+    };
+  }
+
+  private async resolveScoreAgreement(
+    room: { id: string; roomCode: string },
+    match: {
+      id: string;
+      player1Id: string;
+      player2Id: string;
+      leagueId: string;
+      seasonId: string;
+      result: { id: string; status: string } | null;
+    },
+    player1Score: number,
+    player2Score: number,
+  ) {
+    await this.prisma.matchRoom.update({
+      where: { id: room.id },
+      data: { scoreAgreementStatus: ScoreAgreementStatus.AGREED },
+    });
+
+    const resultAlreadyConfirmed =
+      match.result &&
+      (match.result.status === ResultStatus.CONFIRMED ||
+        match.result.status === ResultStatus.ADMIN_OVERRIDE);
+
+    if (!resultAlreadyConfirmed) {
+      if (match.result) {
+        await this.prisma.matchResult.update({
+          where: { id: match.result.id },
+          data: {
+            player1Score,
+            player2Score,
+            status: ResultStatus.CONFIRMED,
+            confirmedBy: match.player2Id,
+            confirmedAt: new Date(),
+          },
+        });
+      } else {
+        const result = await this.prisma.matchResult.create({
+          data: {
+            matchId: match.id,
+            player1Score,
+            player2Score,
+            submittedBy: match.player1Id,
+            status: ResultStatus.CONFIRMED,
+            confirmedBy: match.player2Id,
+            confirmedAt: new Date(),
+          },
+        });
+        await this.prisma.match.update({
+          where: { id: match.id },
+          data: { resultId: result.id, status: MatchStatus.COMPLETED },
+        });
+      }
+
+      this.eventEmitter.emit(
+        'match.result.confirmed',
+        new MatchResultConfirmedEvent(
+          match.id,
+          match.leagueId,
+          match.seasonId,
+          match.player1Id,
+          match.player2Id,
+          player1Score,
+          player2Score,
+          match.player2Id,
+        ),
+      );
+
+      await this.prisma.matchRoom.update({
+        where: { id: room.id },
+        data: { status: MatchRoomStatus.COMPLETED },
+      });
+    }
+
+    this.gateway.emitToRoom(room.roomCode, 'room:scores-agreed', {
+      roomCode: room.roomCode,
+      player1Score,
+      player2Score,
+      agreed: true,
+    });
+
+    this.gateway.broadcastToScoresFeed('scores:result-confirmed', {
+      matchId: match.id,
+      player1Score,
+      player2Score,
+    });
+
+    this.logger.log(
+      `Score agreement reached for room ${room.roomCode}: ${player1Score}-${player2Score}`,
+    );
+
+    return { status: 'agreed', player1Score, player2Score };
+  }
+
+  private async resolveScoreDispute(
+    room: { id: string; roomCode: string },
+  ) {
+    await this.prisma.matchRoom.update({
+      where: { id: room.id },
+      data: { scoreAgreementStatus: ScoreAgreementStatus.DISPUTED },
+    });
+
+    await this.vodAnalysisQueue.enqueueForRoom(room.id);
+
+    this.gateway.emitToRoom(room.roomCode, 'room:scores-disputed', {
+      roomCode: room.roomCode,
+    });
+
+    this.logger.log(
+      `Score dispute for room ${room.roomCode} — VOD analysis enqueued`,
+    );
+
+    return { status: 'disputed', message: 'Scores do not match. VOD analysis will run.' };
+  }
+
+  /**
+   * Called by match-lifecycle cron: when the score confirmation deadline expires
+   * without both players confirming, fall back to VOD analysis.
+   */
+  async expireScoreConfirmationIfNeeded(room: {
+    id: string;
+    roomCode: string;
+    scoreAgreementStatus: ScoreAgreementStatus;
+    scoreConfirmationDeadline: Date | null;
+  }) {
+    if (room.scoreAgreementStatus !== ScoreAgreementStatus.PENDING) return;
+    if (
+      !room.scoreConfirmationDeadline ||
+      new Date() < room.scoreConfirmationDeadline
+    ) {
+      return;
+    }
+
+    this.logger.log(
+      `Score confirmation deadline expired for room ${room.roomCode} — enqueuing VOD`,
+    );
+    await this.prisma.matchRoom.update({
+      where: { id: room.id },
+      data: { scoreAgreementStatus: ScoreAgreementStatus.DISPUTED },
+    });
+    await this.vodAnalysisQueue.enqueueForRoom(room.id);
   }
 
   async submitStreamForRoom(
@@ -1542,11 +1857,13 @@ export class MatchRoomService {
 
   /**
    * Admin lookup: room id, match id, 6-char room/verification code, or player display name (partial).
+   * With {@link AdminMatchRoomSearchFilters}, you can narrow results or browse recent rooms (filters only, no `q`).
    * Name search is paginated and ordered by match `scheduledDate` descending (latest first).
    */
   async adminSearchMatchRooms(
     rawQ: string,
     pagination?: { page?: number; limit?: number },
+    filters?: AdminMatchRoomSearchFilters,
   ): Promise<{
     items: Array<{
       matchRoomId: string;
@@ -1560,6 +1877,7 @@ export class MatchRoomService {
       player2DisplayName: string | null;
       reviewDecision: string | null;
       leagueName: string | null;
+      hasStream: boolean;
     }>;
     total: number;
     page: number;
@@ -1570,28 +1888,36 @@ export class MatchRoomService {
     const limit = Math.min(50, Math.max(1, pagination?.limit ?? 20));
     const skip = (page - 1) * limit;
 
+    type ItemRow = {
+      matchRoomId: string;
+      roomCode: string;
+      verificationCode: string;
+      matchId: string;
+      scheduledDate: Date;
+      matchStatus: MatchStatus;
+      roomStatus: MatchRoomStatus;
+      player1DisplayName: string | null;
+      player2DisplayName: string | null;
+      reviewDecision: string | null;
+      leagueName: string | null;
+      hasStream: boolean;
+    };
+
     const empty = (p: number, l: number) => ({
-      items: [] as Array<{
-        matchRoomId: string;
-        roomCode: string;
-        verificationCode: string;
-        matchId: string;
-        scheduledDate: Date;
-        matchStatus: MatchStatus;
-        roomStatus: MatchRoomStatus;
-        player1DisplayName: string | null;
-        player2DisplayName: string | null;
-        reviewDecision: string | null;
-        leagueName: string | null;
-      }>,
+      items: [] as ItemRow[],
       total: 0,
       page: p,
       limit: l,
       totalPages: 0,
     });
 
+    const filterAnd = matchRoomAdminSearchFilterAnd(filters);
+    const matchStatusClause = filters?.matchStatus
+      ? ([{ status: filters.matchStatus }] satisfies Prisma.MatchWhereInput[])
+      : [];
+
     const q = rawQ.trim();
-    if (q.length < 2) {
+    if (q.length < 2 && !hasAnyAdminMatchRoomSearchFilter(filters)) {
       return empty(page, limit);
     }
 
@@ -1601,6 +1927,9 @@ export class MatchRoomService {
         roomCode: string;
         verificationCode: string;
         status: MatchRoomStatus;
+        player1StreamActivatedAt: Date | null;
+        player2StreamActivatedAt: Date | null;
+        _count: { streams: number };
         match: {
           id: string;
           status: MatchStatus;
@@ -1611,7 +1940,7 @@ export class MatchRoomService {
         };
         review: { decision: string } | null;
       }>,
-    ) =>
+    ): ItemRow[] =>
       rows.map((r) => ({
         matchRoomId: r.id,
         roomCode: r.roomCode,
@@ -1624,6 +1953,11 @@ export class MatchRoomService {
         player2DisplayName: r.match.player2.profile?.displayName ?? null,
         reviewDecision: r.review?.decision ?? null,
         leagueName: r.match.league?.name ?? null,
+        hasStream: Boolean(
+          r.player1StreamActivatedAt ||
+            r.player2StreamActivatedAt ||
+            r._count.streams > 0,
+        ),
       }));
 
     const roomSelect = {
@@ -1631,6 +1965,9 @@ export class MatchRoomService {
       roomCode: true,
       verificationCode: true,
       status: true,
+      player1StreamActivatedAt: true,
+      player2StreamActivatedAt: true,
+      _count: { select: { streams: true } },
       match: {
         select: {
           id: true,
@@ -1647,8 +1984,12 @@ export class MatchRoomService {
     const fetchByIds = async (ids: string[]) => {
       const dedup = [...new Set(ids)];
       if (dedup.length === 0) return [];
+      const where: Prisma.MatchRoomWhereInput =
+        filterAnd.length > 0
+          ? { id: { in: dedup }, AND: filterAnd }
+          : { id: { in: dedup } };
       return this.prisma.matchRoom.findMany({
-        where: { id: { in: dedup } },
+        where,
         select: roomSelect,
         orderBy: [{ match: { scheduledDate: 'desc' } }, { createdAt: 'desc' }],
       });
@@ -1662,78 +2003,133 @@ export class MatchRoomService {
       totalPages: itemCount > 0 ? 1 : 0,
     });
 
-    const isProbableCuid =
-      /^c[a-z0-9]{20,}$/i.test(q) ||
-      (q.length >= 20 && /^[a-z0-9]+$/i.test(q));
+    if (q.length >= 2) {
+      const isProbableCuid =
+        /^c[a-z0-9]{20,}$/i.test(q) ||
+        (q.length >= 20 && /^[a-z0-9]+$/i.test(q));
 
-    if (isProbableCuid) {
-      const byRoom = await this.prisma.matchRoom.findUnique({
-        where: { id: q },
-        select: { id: true },
-      });
-      if (byRoom) {
-        const rows = await fetchByIds([byRoom.id]);
-        const items = mapRows(rows);
-        return { items, ...exactHitMeta(items.length) };
+      if (isProbableCuid) {
+        const byRoomWhere: Prisma.MatchRoomWhereInput =
+          filterAnd.length > 0 ? { id: q, AND: filterAnd } : { id: q };
+        const byRoom = await this.prisma.matchRoom.findFirst({
+          where: byRoomWhere,
+          select: { id: true },
+        });
+        if (byRoom) {
+          const rows = await fetchByIds([byRoom.id]);
+          const items = mapRows(rows);
+          return { items, ...exactHitMeta(items.length) };
+        }
+        const m = await this.prisma.match.findFirst({
+          where: {
+            id: q,
+            ...(filters?.matchStatus ? { status: filters.matchStatus } : {}),
+            ...(filterAnd.length > 0
+              ? { matchRoom: { is: { AND: filterAnd } } }
+              : {}),
+          },
+          select: { matchRoom: { select: { id: true } } },
+        });
+        if (m?.matchRoom?.id) {
+          const rows = await fetchByIds([m.matchRoom.id]);
+          const items = mapRows(rows);
+          return { items, ...exactHitMeta(items.length) };
+        }
+        return empty(page, limit);
       }
-      const m = await this.prisma.match.findUnique({
-        where: { id: q },
-        select: { matchRoom: { select: { id: true } } },
-      });
-      if (m?.matchRoom?.id) {
-        const rows = await fetchByIds([m.matchRoom.id]);
-        const items = mapRows(rows);
-        return { items, ...exactHitMeta(items.length) };
-      }
-      return empty(page, limit);
-    }
 
-    const sixCharCode = /^[A-HJKMNP-Z2-9]{6}$/i;
-    if (sixCharCode.test(q)) {
-      const upper = q.toUpperCase();
-      const room = await this.prisma.matchRoom.findFirst({
-        where: {
-          OR: [{ roomCode: upper }, { verificationCode: upper }],
-        },
-        select: { id: true },
-      });
-      if (room) {
-        const rows = await fetchByIds([room.id]);
-        const items = mapRows(rows);
-        return { items, ...exactHitMeta(items.length) };
+      const sixCharCode = /^[A-HJKMNP-Z2-9]{6}$/i;
+      if (sixCharCode.test(q)) {
+        const upper = q.toUpperCase();
+        const room = await this.prisma.matchRoom.findFirst({
+          where: {
+            AND: [
+              { OR: [{ roomCode: upper }, { verificationCode: upper }] },
+              ...filterAnd,
+            ],
+          },
+          select: { id: true },
+        });
+        if (room) {
+          const rows = await fetchByIds([room.id]);
+          const items = mapRows(rows);
+          return { items, ...exactHitMeta(items.length) };
+        }
+        return empty(page, limit);
       }
-      return empty(page, limit);
     }
 
     const since = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
-    const users = await this.prisma.user.findMany({
-      where: {
-        profile: {
-          displayName: { contains: q, mode: 'insensitive' },
+
+    if (q.length >= 2) {
+      const users = await this.prisma.user.findMany({
+        where: {
+          profile: {
+            displayName: { contains: q, mode: 'insensitive' },
+          },
         },
-      },
-      select: { id: true },
-      take: 80,
-    });
-    if (users.length === 0) {
-      return empty(page, limit);
-    }
-    const userIds = users.map((u) => u.id);
-    const nameWhere = {
-      match: {
+        select: { id: true },
+        take: 80,
+      });
+      if (users.length === 0) {
+        return empty(page, limit);
+      }
+      const userIds = users.map((u) => u.id);
+      const nameWhere: Prisma.MatchRoomWhereInput = {
         AND: [
-          { scheduledDate: { gte: since } },
+          ...filterAnd,
           {
-            OR: [{ player1Id: { in: userIds } }, { player2Id: { in: userIds } }],
+            match: {
+              AND: [
+                { scheduledDate: { gte: since } },
+                {
+                  OR: [
+                    { player1Id: { in: userIds } },
+                    { player2Id: { in: userIds } },
+                  ],
+                },
+                ...matchStatusClause,
+              ],
+            },
           },
         ],
-      },
-    };
+      };
 
+      const [total, rows] = await Promise.all([
+        this.prisma.matchRoom.count({ where: nameWhere }),
+        this.prisma.matchRoom.findMany({
+          where: nameWhere,
+          select: roomSelect,
+          orderBy: [{ match: { scheduledDate: 'desc' } }, { createdAt: 'desc' }],
+          skip,
+          take: limit,
+        }),
+      ]);
+      const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
+      return {
+        items: mapRows(rows),
+        total,
+        page,
+        limit,
+        totalPages,
+      };
+    }
+
+    // Filter-only browse (no text query): recent match rooms matching filters
+    const listWhere: Prisma.MatchRoomWhereInput = {
+      AND: [
+        ...filterAnd,
+        {
+          match: {
+            AND: [{ scheduledDate: { gte: since } }, ...matchStatusClause],
+          },
+        },
+      ],
+    };
     const [total, rows] = await Promise.all([
-      this.prisma.matchRoom.count({ where: nameWhere }),
+      this.prisma.matchRoom.count({ where: listWhere }),
       this.prisma.matchRoom.findMany({
-        where: nameWhere,
+        where: listWhere,
         select: roomSelect,
         orderBy: [{ match: { scheduledDate: 'desc' } }, { createdAt: 'desc' }],
         skip,

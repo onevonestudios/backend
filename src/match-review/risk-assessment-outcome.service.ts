@@ -240,6 +240,7 @@ export class RiskAssessmentOutcomeService {
             player2Id: true,
             leagueId: true,
             seasonId: true,
+            result: { select: { status: true } },
           },
         },
       },
@@ -247,15 +248,21 @@ export class RiskAssessmentOutcomeService {
 
     if (!room) return;
 
+    const isDisputed = room.match.result?.status === 'DISPUTED';
     const vodScores = await this.vodAuthoritativeScores.resolveForRoom(
       matchRoomId,
+      { disputeContext: isDisputed },
     );
     const p1Score = vodScores?.player1Score ?? room.livePlayer1Score;
     const p2Score = vodScores?.player2Score ?? room.livePlayer2Score;
 
     if (vodScores) {
       this.logger.log(
-        `Auto-approve ${matchId}: using VOD-derived score ${p1Score}-${p2Score} (live room had ${room.livePlayer1Score}-${room.livePlayer2Score})`,
+        `Auto-approve ${matchId}: using VOD-derived score ${p1Score}-${p2Score}${isDisputed ? ' [dispute override]' : ''} (live room had ${room.livePlayer1Score}-${room.livePlayer2Score})`,
+      );
+    } else if (isDisputed) {
+      this.logger.warn(
+        `Auto-approve ${matchId}: match was DISPUTED but VOD could not resolve an authoritative score — using live room scores ${p1Score}-${p2Score}`,
       );
     }
 

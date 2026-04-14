@@ -173,6 +173,12 @@ enum RoomForfeitType {
   MUTUAL_NO_SHOW
 }
 
+enum ScoreAgreementStatus {
+  PENDING
+  AGREED
+  DISPUTED
+}
+
 enum ChampionsLeagueStatus {
   DRAFT
   OPEN
@@ -1538,6 +1544,19 @@ model MatchRoom {
   forfeitType              RoomForfeitType @default(NONE)
   forfeitResolvedAt        DateTime?
   forfeitWinnerId          String?
+  /// Player 1's confirmed view of the final score (p1 goals).
+  player1ConfirmedP1Score  Int?
+  /// Player 1's confirmed view of the final score (p2 goals).
+  player1ConfirmedP2Score  Int?
+  player1ScoreConfirmedAt  DateTime?
+  /// Player 2's confirmed view of the final score (p1 goals).
+  player2ConfirmedP1Score  Int?
+  /// Player 2's confirmed view of the final score (p2 goals).
+  player2ConfirmedP2Score  Int?
+  player2ScoreConfirmedAt  DateTime?
+  scoreAgreementStatus     ScoreAgreementStatus @default(PENDING)
+  /// Deadline for the opponent to confirm the score before falling back to VOD analysis.
+  scoreConfirmationDeadline DateTime?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 
@@ -1605,6 +1624,8 @@ model MatchStream {
   contentAnalysisError String?
   contentAnalysisAt DateTime?
   contentAnalysisSummary Json?
+  /// When set, VOD analysis uses this as seconds from VOD t=0 to match kickoff (skips API delta and on-VOD code scan for kickoff).
+  vodKickoffOffsetOverrideSec Int?
   createdAt         DateTime              @default(now())
 
   matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)

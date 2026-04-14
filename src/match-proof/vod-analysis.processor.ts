@@ -14,9 +14,11 @@ import { StreamValidationService } from './stream-validation.service';
 import { DualStreamFusionService } from './dual-stream-fusion.service';
 import { TeamCrestDetectionService } from './team-crest-detection.service';
 import {
-  alignTimelineToMatchKickoff,
+  alignTimelineToVodKickoffOffsetSec,
   evaluateScoreMonotonicity,
-  finalScoresFromTimeline,
+  lastRawSampleScoresFromTimeline,
+  sanitizeTimeline,
+  selectReliableFinalScoresFromTimeline,
   vodKickoffOffsetSecFromStream,
 } from './score-timeline.util';
 import {
@@ -26,6 +28,9 @@ import {
   vodBroadcastToPlayerScores,
 } from './vod-gaming-identity.util';
 import { VodScoreAgentService } from './vod-score-agent.service';
+import { selectEffectiveFinalHud } from './vod-final-hud-selection.util';
+import { TeamColorAgentService } from './team-color-agent.service';
+import { VOD_FORCE_REANALYZE_SENTINEL } from './vod-analysis-queue.service';
 
 @Injectable()
 export class VodAnalysisProcessor {
@@ -42,6 +47,7 @@ export class VodAnalysisProcessor {
     private readonly riskScoring: RiskScoringService,
     private readonly vodAnalysisQueue: VodAnalysisQueueService,
     private readonly vodScoreAgent: VodScoreAgentService,
+    private readonly teamColorAgent: TeamColorAgentService,
   ) {}
 
   @Cron(CronExpression.EVERY_30_SECONDS)
@@ -83,7 +89,9 @@ export class VodAnalysisProcessor {
     if (locked.count === 0) return;
 
     try {
-      await this.runAnalysisForRoom(job.matchRoomId);
+      await this.runAnalysisForRoom(job.matchRoomId, {
+        forceReanalysis: job.lastError === VOD_FORCE_REANALYZE_SENTINEL,
+      });
       await jobs.update({
         where: { id: job.id },
         data: { status: 'COMPLETED', lastError: null },
@@ -129,11 +137,19 @@ export class VodAnalysisProcessor {
         },
         streams: {
           some: {
-            validationStatus: ProofValidationStatus.VALID,
             platform: { in: [StreamPlatform.TWITCH, StreamPlatform.YOUTUBE] },
             OR: [
-              { contentAnalysisStatus: ContentAnalysisStatus.PENDING },
-              { contentAnalysisStatus: ContentAnalysisStatus.FAILED },
+              // Stream is VALID but content analysis never completed (the common retry case)
+              {
+                validationStatus: ProofValidationStatus.VALID,
+                OR: [
+                  { contentAnalysisStatus: ContentAnalysisStatus.PENDING },
+                  { contentAnalysisStatus: ContentAnalysisStatus.FAILED },
+                ],
+              },
+              // Stream is still PENDING validation — VOD archive not ready yet when the
+              // first analysis run executed. Re-enqueue so the processor can try to sync it.
+              { validationStatus: ProofValidationStatus.PENDING },
             ],
           },
         },
@@ -169,8 +185,11 @@ export class VodAnalysisProcessor {
     }
   }
 
-  private async runAnalysisForRoom(matchRoomId: string): Promise<void> {
-    const room = await this.prisma.matchRoom.findUnique({
+  private async runAnalysisForRoom(
+    matchRoomId: string,
+    options?: { forceReanalysis?: boolean },
+  ): Promise<void> {
+    let room = await this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
       include: {
         streams: true,
@@ -188,9 +207,23 @@ export class VodAnalysisProcessor {
       throw new Error('Room missing match window');
     }
 
+    if (room.scoreAgreementStatus === 'AGREED' && !options?.forceReanalysis) {
+      this.logger.log(
+        `Skipping VOD analysis for room ${matchRoomId} — scores already agreed by both players`,
+      );
+      return;
+    }
+    if (room.scoreAgreementStatus === 'AGREED' && options?.forceReanalysis) {
+      this.logger.log(
+        `Running forced VOD reanalysis for agreed room ${matchRoomId}`,
+      );
+    }
+
     const roomRow = room as typeof room & {
       player1Side?: string | null;
       player2Side?: string | null;
+      player1KitColor?: string | null;
+      player2KitColor?: string | null;
     };
 
     const matchDurationSec = Math.max(
@@ -199,6 +232,48 @@ export class VodAnalysisProcessor {
         (room.matchEndedAt.getTime() - room.matchStartedAt.getTime()) / 1000,
       ),
     );
+
+    // Attempt to upgrade any PENDING Twitch/YouTube streams before the VALID filter runs.
+    // The VOD archive URL is often not available immediately after the broadcast ends, so
+    // the first analysis run (30s after match end) can find all streams still PENDING.
+    // Syncing here lets each retry attempt pull a fresh VOD URL and re-validate.
+    const pendingStreams = room.streams.filter(
+      (s) =>
+        s.validationStatus === ProofValidationStatus.PENDING &&
+        (s.platform === StreamPlatform.TWITCH ||
+          s.platform === StreamPlatform.YOUTUBE),
+    );
+    if (pendingStreams.length > 0) {
+      this.logger.log(
+        `Room ${matchRoomId}: attempting to sync ${pendingStreams.length} PENDING stream(s) before VOD analysis`,
+      );
+      for (const s of pendingStreams) {
+        try {
+          if (s.platform === StreamPlatform.TWITCH) {
+            await this.streamValidation.syncTwitchStreamRecording(s.id);
+          } else {
+            await this.streamValidation.syncYouTubeStreamRecording(s.id);
+          }
+          await this.streamValidation.validateStream(s.id);
+        } catch (syncErr) {
+          this.logger.warn(
+            `Stream sync failed for ${s.id} (${s.platform}): ${syncErr instanceof Error ? syncErr.message : String(syncErr)}`,
+          );
+        }
+      }
+
+      // Reload the room so the filter below sees fresh validationStatus values.
+      const reloaded = await this.prisma.matchRoom.findUnique({
+        where: { id: matchRoomId },
+        include: {
+          streams: true,
+          match: { select: { id: true, player1Id: true, player2Id: true, seasonId: true } },
+        },
+      });
+      if (reloaded) {
+        room = reloaded;
+      }
+    }
 
     const validStreams = room.streams.filter(
       (s) =>
@@ -213,6 +288,18 @@ export class VodAnalysisProcessor {
       select: { userId: true, platformId: true },
     });
     const allPlatformIds = gamingLinks.map((l) => l.platformId);
+    const player1Usernames = gamingLinks
+      .filter((l) => l.userId === player1Id)
+      .map((l) => l.platformId.trim())
+      .filter((id) => id.length > 0);
+    const player2Usernames = gamingLinks
+      .filter((l) => l.userId === player2Id)
+      .map((l) => l.platformId.trim())
+      .filter((id) => id.length > 0);
+    const scoreOcrContext = {
+      player1Usernames,
+      player2Usernames,
+    };
 
     const { homeUserId, awayUserId } = resolveHomeAwayUserIds(
       player1Id,
@@ -283,44 +370,81 @@ export class VodAnalysisProcessor {
         }
       }
 
-      const vodKickoffOffsetSec = vodKickoffOffsetSecFromStream(
+      const vodKickoffOffsetApiSec = vodKickoffOffsetSecFromStream(
         stream.streamStartedAt,
         room.matchStartedAt,
       );
+
+      let vodKickoffAnchorSource: 'admin_override' | 'vod_code_scan' | 'api_timestamps';
+      let scanHitSec: number | null = null;
+      let scanMatchedToken: 'verification' | 'room' | null = null;
+      let scanProbesUsed = 0;
+
+      let effectiveVodKickoffOffsetSec: number;
+      const overrideSec = stream.vodKickoffOffsetOverrideSec;
+      if (overrideSec != null && overrideSec >= 0) {
+        effectiveVodKickoffOffsetSec = overrideSec;
+        vodKickoffAnchorSource = 'admin_override';
+      } else {
+        const scan = await this.contentAnalysis.findKickoffAnchorOnVod(
+          watchUrl,
+          room.verificationCode,
+          room.roomCode,
+        );
+        scanProbesUsed = scan.probesUsed;
+        scanHitSec = scan.offsetSec;
+        scanMatchedToken = scan.matchedToken;
+        effectiveVodKickoffOffsetSec =
+          scan.offsetSec != null ? scan.offsetSec : vodKickoffOffsetApiSec;
+        vodKickoffAnchorSource =
+          scan.offsetSec != null ? 'vod_code_scan' : 'api_timestamps';
+      }
+
+      const titleFlags =
+        await this.streamValidation.getStreamTitleRoomVerificationMatch(
+          stream.platform,
+          stream.streamUrl,
+          room.roomCode,
+          room.verificationCode,
+        );
+      const titleMatchVerification = titleFlags.matchedVerification;
+      const titleMatchRoomCode = titleFlags.matchedRoomCode;
+      const verifiedFromTitle = titleMatchVerification || titleMatchRoomCode;
 
       const verifiedFromFrames =
         await this.contentAnalysis.verificationCodeVisibleInEarlyFrames(
           watchUrl,
           room.verificationCode,
-          vodKickoffOffsetSec,
-        );
-      const verifiedFromTitle =
-        await this.streamValidation.streamMetadataContainsVerificationCode(
-          stream.platform,
-          stream.streamUrl,
-          room.verificationCode,
+          effectiveVodKickoffOffsetSec,
         );
       const verified = verifiedFromFrames || verifiedFromTitle;
 
       let timeline = await this.contentAnalysis.buildScoreTimelineFromVod(
         watchUrl,
         matchDurationSec,
-        vodKickoffOffsetSec,
+        effectiveVodKickoffOffsetSec,
+        scoreOcrContext,
       );
-      timeline = alignTimelineToMatchKickoff(
+      timeline = alignTimelineToVodKickoffOffsetSec(
         timeline,
-        stream.streamStartedAt,
-        room.matchStartedAt,
+        effectiveVodKickoffOffsetSec,
       );
 
-      const mono = evaluateScoreMonotonicity(timeline);
-      const finalT = finalScoresFromTimeline(timeline);
+      const sanitized = sanitizeTimeline(timeline);
+      const sanitizedTimeline = sanitized.points;
+
+      const mono = evaluateScoreMonotonicity(sanitizedTimeline);
+      const timelineFinal = selectReliableFinalScoresFromTimeline(
+        sanitizedTimeline,
+      );
+      const finalT = timelineFinal.finalScores;
+      const finalTRawLast = lastRawSampleScoresFromTimeline(sanitizedTimeline);
 
       const sampleMatchRelSec = Math.min(
         Math.max(20, Math.floor(matchDurationSec * 0.35)),
         Math.max(20, matchDurationSec - 1),
       );
-      const sampleSec = vodKickoffOffsetSec + sampleMatchRelSec;
+      const sampleSec = effectiveVodKickoffOffsetSec + sampleMatchRelSec;
       const midFrame = await this.contentAnalysis.grabVodFrame(
         watchUrl,
         sampleSec,
@@ -358,10 +482,30 @@ export class VodAnalysisProcessor {
         allPlatformIds.length > 0 &&
         overheadNameplateLikelyForeign(nameplateOcr, allPlatformIds);
 
+      const lateFrameSec = Math.max(
+        effectiveVodKickoffOffsetSec,
+        effectiveVodKickoffOffsetSec + matchDurationSec - 15,
+      );
+      const lateFrame =
+        this.configService.get('TEAM_COLOR_AGENT_ENABLED') &&
+        lateFrameSec !== sampleSec
+          ? await this.contentAnalysis.grabVodFrame(watchUrl, lateFrameSec)
+          : null;
+
+      const kitColorSummary = await this.teamColorAgent.summarizeForRoomFrames(
+        {
+          player1KitColor: roomRow.player1KitColor ?? null,
+          player2KitColor: roomRow.player2KitColor ?? null,
+          declaredPlayer1Side: roomRow.player1Side ?? null,
+        },
+        [midFrame, lateFrame].filter((b): b is Buffer => Boolean(b)),
+      );
+
       const agentOutcome = await this.vodScoreAgent.extractFinalScore(
         watchUrl,
         matchDurationSec,
-        vodKickoffOffsetSec,
+        effectiveVodKickoffOffsetSec,
+        scoreOcrContext,
       );
       const agentResult = agentOutcome.scores;
 
@@ -369,13 +513,33 @@ export class VodAnalysisProcessor {
         'VOD_SCORE_AGENT_MIN_CONFIDENCE',
       );
       const finalHudFromAgent =
-        agentResult && agentResult.confidence >= minAgentConf
+        agentResult &&
+        agentResult.confidence >= minAgentConf &&
+        agentResult.reliableForSelection
           ? {
               homeScore: agentResult.homeScore,
               awayScore: agentResult.awayScore,
             }
           : null;
-      const effectiveFinalHud = finalT ?? finalHudFromAgent;
+
+      const hudPick = selectEffectiveFinalHud({
+        finalT,
+        finalHudFromAgent,
+        agentConfidence: agentResult?.confidence ?? null,
+        agentReliableForOverride: agentResult?.reliableForSelection ?? false,
+        timelineSampleCount: sanitizedTimeline.length,
+        monotonicityOk: mono.ok,
+        agentConfidenceOverride: this.configService.get(
+          'VOD_FINAL_HUD_AGENT_CONFIDENCE_OVERRIDE',
+        ),
+        timelineLowSampleThreshold: this.configService.get(
+          'VOD_FINAL_HUD_TIMELINE_LOW_SAMPLE_THRESHOLD',
+        ),
+      });
+      const { effectiveFinalHud } = hudPick;
+      this.logger.log(
+        `VOD stream ${stream.id} final HUD=${effectiveFinalHud ? `${effectiveFinalHud.homeScore}-${effectiveFinalHud.awayScore}` : 'none'} timeline=${finalT ? `${finalT.homeScore}-${finalT.awayScore}` : 'none'} agent=${agentResult ? `${agentResult.homeScore}-${agentResult.awayScore}@${agentResult.confidence.toFixed(2)}` : 'none'} reason=${hudPick.reason}`,
+      );
 
       /** Broadcast HUD is home/away; room scores are P1 vs P2 — must map via {@link resolveHomeAwayUserIds}. */
       const vodScoreDetail = effectiveFinalHud
@@ -403,18 +567,51 @@ export class VodAnalysisProcessor {
           )
         : null;
 
+      const scoreTimelineSamples = [...timeline]
+        .sort((a, b) => a.offsetMs - b.offsetMs)
+        .map((p) => ({
+          matchRelativeSec: Math.round(p.offsetMs / 1000),
+          homeScore: p.homeScore,
+          awayScore: p.awayScore,
+        }));
+
       const summary = {
-        vodKickoffOffsetSec,
+        vodKickoffOffsetSec: effectiveVodKickoffOffsetSec,
+        vodKickoffOffsetApiSec,
+        vodKickoffAnchorSource,
+        vodKickoffAnchorScanHitSec: scanHitSec,
+        vodKickoffAnchorScanMatchedToken: scanMatchedToken,
+        vodKickoffAnchorScanProbesUsed: scanProbesUsed,
+        titleMatchVerification,
+        titleMatchRoomCode,
         verificationCodeFound: verified,
         verificationCodeFromFrames: verifiedFromFrames,
         verificationCodeFromTitle: verifiedFromTitle,
-        timelineSampleCount: timeline.length,
+        /** Total OCR samples before sanitization. */
+        timelineRawSampleCount: timeline.length,
+        /** Samples used for score derivation (after dropping implausible early reads). */
+        timelineSampleCount: sanitizedTimeline.length,
+        timelineSanitizedDroppedCount: sanitized.droppedCount,
+        timelineSanitizedDropped: sanitized.droppedSamples.slice(0, 10),
+        timelineLastSampleHome: finalTRawLast?.homeScore ?? null,
+        timelineLastSampleAway: finalTRawLast?.awayScore ?? null,
+        /** All OCR reads (including dropped) for admin trace. */
+        scoreTimelineSamples,
         monotonicityOk: mono.ok,
         monotonicityViolations: mono.violations.slice(0, 5),
+        timelineReliableForSelection: timelineFinal.reliableForSelection,
+        timelineFinalSelectionReason: timelineFinal.reason,
+        timelineFinalSupportCount: timelineFinal.supportCount,
+        timelineFinalDominantShare: timelineFinal.dominantShare,
+        timelineFinalConsideredSampleCount: timelineFinal.consideredSampleCount,
         finalHomeScore: effectiveFinalHud?.homeScore ?? null,
         finalAwayScore: effectiveFinalHud?.awayScore ?? null,
         finalHudFromTimeline: finalT != null,
         finalHudFromAgentFallback: finalT == null && finalHudFromAgent != null,
+        finalHudSelectionReason: hudPick.reason,
+        finalHudTimelineDisagreedWithAgent: hudPick.timelineDisagreedWithAgent,
+        finalHudAgentOverrodeTimeline: hudPick.agentOverrodeTimeline,
+        ...kitColorSummary,
         roomLiveP1: room.livePlayer1Score,
         roomLiveP2: room.livePlayer2Score,
         vodScoreMatchMode: vodScoreDetail?.mode ?? null,
@@ -427,6 +624,10 @@ export class VodAnalysisProcessor {
         agentFinalAwayScore: agentResult?.awayScore ?? null,
         agentConfidence: agentResult?.confidence ?? null,
         agentSource: agentResult?.source ?? null,
+        agentSupportCount: agentResult?.supportCount ?? null,
+        agentDominantShare: agentResult?.dominantShare ?? null,
+        agentRunnerUpCount: agentResult?.runnerUpCount ?? null,
+        agentReliableForSelection: agentResult?.reliableForSelection ?? false,
         agentSamplesAttempted: agentOutcome.samplesAttempted,
         agentSamplesSucceeded: agentOutcome.samplesSucceeded,
         agentDisabled: agentOutcome.agentDisabled,

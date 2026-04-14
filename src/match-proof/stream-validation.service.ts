@@ -7,7 +7,10 @@ import {
   ProofValidationStatus,
   OAuthProvider,
 } from '@prisma/client';
-import { textContainsVerificationCode } from './verification-code-text.util';
+import {
+  textContainsRoomCode,
+  textContainsVerificationCode,
+} from './verification-code-text.util';
 
 interface StreamMetadata {
   isLive: boolean;
@@ -1364,6 +1367,46 @@ export class StreamValidationService {
   }
 
   /**
+   * Whether the stream/video title contains the verification code and/or room code
+   * (Twitch Helix / YouTube Data API or keyless watch page). Most players only put tokens in the title.
+   */
+  async getStreamTitleRoomVerificationMatch(
+    platform: StreamPlatform,
+    streamUrl: string,
+    roomCode: string | null | undefined,
+    verificationCode: string,
+  ): Promise<{ matchedVerification: boolean; matchedRoomCode: boolean }> {
+    const v = verificationCode.trim();
+    const rc = (roomCode ?? '').trim();
+    const none = { matchedVerification: false, matchedRoomCode: false };
+    if (
+      platform !== StreamPlatform.TWITCH &&
+      platform !== StreamPlatform.YOUTUBE
+    ) {
+      return none;
+    }
+    try {
+      const meta =
+        platform === StreamPlatform.TWITCH
+          ? await this.fetchTwitchMetadata(streamUrl)
+          : await this.fetchYouTubeMetadata(streamUrl);
+      const title = meta?.title?.trim();
+      if (!title) return none;
+      return {
+        matchedVerification:
+          v.length >= 4 && textContainsVerificationCode(title, v),
+        matchedRoomCode:
+          rc.length >= 4 && textContainsRoomCode(title, rc),
+      };
+    } catch (err) {
+      this.logger.warn(
+        `getStreamTitleRoomVerificationMatch: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return none;
+    }
+  }
+
+  /**
    * Whether the platform reports a title/metadata string containing the verification code
    * (Twitch Helix / YouTube Data API or keyless watch page). Complements VOD frame OCR.
    */
@@ -1372,28 +1415,13 @@ export class StreamValidationService {
     streamUrl: string,
     verificationCode: string,
   ): Promise<boolean> {
-    const code = verificationCode.trim();
-    if (code.length < 4) return false;
-    if (
-      platform !== StreamPlatform.TWITCH &&
-      platform !== StreamPlatform.YOUTUBE
-    ) {
-      return false;
-    }
-    try {
-      const meta =
-        platform === StreamPlatform.TWITCH
-          ? await this.fetchTwitchMetadata(streamUrl)
-          : await this.fetchYouTubeMetadata(streamUrl);
-      const title = meta?.title?.trim();
-      if (!title) return false;
-      return textContainsVerificationCode(title, code);
-    } catch (err) {
-      this.logger.warn(
-        `streamMetadataContainsVerificationCode: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return false;
-    }
+    const { matchedVerification } = await this.getStreamTitleRoomVerificationMatch(
+      platform,
+      streamUrl,
+      null,
+      verificationCode,
+    );
+    return matchedVerification;
   }
 
   /**

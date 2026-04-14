@@ -9,7 +9,18 @@ import {
   collectVodSampleOffsets,
   type ScoreTimelinePoint,
 } from './score-timeline.util';
-import { textContainsVerificationCode } from './verification-code-text.util';
+import {
+  textContainsRoomCode,
+  textContainsVerificationCode,
+} from './verification-code-text.util';
+
+export type VodKickoffAnchorScanResult = {
+  /** Seconds from VOD t=0 to first confirmed on-screen token (with confirm gap), or null. */
+  offsetSec: number | null;
+  matchedToken: 'verification' | 'room' | null;
+  /** FFmpeg extractions counted (each OCR pass uses one frame extract). */
+  probesUsed: number;
+};
 
 const execFileAsync = promisify(execFile);
 
@@ -38,6 +49,106 @@ export class StreamContentAnalysisService {
     offsetSec: number,
   ): Promise<Buffer | null> {
     return this.ffmpegExtractPngFrame(vodUrl, offsetSec);
+  }
+
+  /**
+   * Extract multiple evenly-spaced frames in a single ffmpeg invocation.
+   * Dramatically faster than N individual calls for dense clusters (e.g. the
+   * end-of-match window) because ffmpeg seeks once and streams continuously.
+   *
+   * @param vodUrl - remote or local video URL
+   * @param startSec - VOD timestamp of the first frame
+   * @param intervalSec - seconds between consecutive frames
+   * @param count - how many frames to extract
+   * @returns array of PNG Buffers (may be shorter than `count` if the stream ends early)
+   */
+  async grabVodFramesRange(
+    vodUrl: string,
+    startSec: number,
+    intervalSec: number,
+    count: number,
+  ): Promise<Buffer[]> {
+    if (count <= 0 || intervalSec <= 0) return [];
+
+    // Give the batch call enough wall time: at least 2 s per frame + the base timeout.
+    const batchTimeoutMs = Math.max(
+      this.ffmpegFrameTimeoutMs,
+      count * 2_000 + 15_000,
+    );
+    // PNG at 1080p is roughly 2–4 MB; 80 MB is safe for up to ~30 frames.
+    const maxBufBytes = Math.max(80 * 1024 * 1024, count * 4 * 1024 * 1024);
+    // Stream for slightly longer than the exact window to make sure the last frame is included.
+    const durationSec = intervalSec * count + Math.ceil(intervalSec / 2);
+
+    try {
+      const { stdout } = await execFileAsync(
+        this.ffmpegBinary,
+        [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-ss',
+          String(startSec),
+          '-i',
+          vodUrl,
+          '-t',
+          String(durationSec),
+          '-vf',
+          `fps=1/${intervalSec}`,
+          '-f',
+          'image2pipe',
+          '-vcodec',
+          'png',
+          '-',
+        ],
+        {
+          encoding: 'buffer',
+          maxBuffer: maxBufBytes,
+          timeout: batchTimeoutMs,
+        },
+      );
+
+      if (!stdout || !Buffer.isBuffer(stdout) || stdout.length < 100) {
+        return [];
+      }
+
+      return this.splitPngFrames(stdout);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(
+        `ffmpeg batch frame extract failed (start=${startSec}s count=${count} interval=${intervalSec}s): ${message}`,
+      );
+      return [];
+    }
+  }
+
+  /**
+   * Split a concatenated buffer of back-to-back PNG images into individual frames.
+   * ffmpeg's image2pipe codec writes raw PNG streams with no delimiter; each PNG
+   * ends with the fixed 12-byte IEND chunk (length=0, type=IEND, CRC=AE426082).
+   */
+  private splitPngFrames(data: Buffer): Buffer[] {
+    // The IEND chunk is always exactly these 12 bytes in any valid PNG.
+    const IEND = Buffer.from([
+      0x00, 0x00, 0x00, 0x00, // chunk length = 0
+      0x49, 0x45, 0x4e, 0x44, // "IEND"
+      0xae, 0x42, 0x60, 0x82, // CRC32 of "IEND" with empty data
+    ]);
+
+    const frames: Buffer[] = [];
+    let start = 0;
+
+    while (start < data.length) {
+      const iendPos = data.indexOf(IEND, start);
+      if (iendPos < 0) break;
+      const frameEnd = iendPos + IEND.length;
+      if (frameEnd > start) {
+        frames.push(Buffer.from(data.subarray(start, frameEnd)));
+      }
+      start = frameEnd;
+    }
+
+    return frames;
   }
 
   private async ffmpegExtractPngFrame(
@@ -110,18 +221,31 @@ export class StreamContentAnalysisService {
   /**
    * Sample VOD at staggered offsets (30s grid, denser last 5m, half-time window) in **match-relative**
    * seconds, then seek at `vodKickoffOffsetSec + t` so long broadcasts are read at the right segment.
-   * `offsetMs` in returned points is **VOD-absolute** (from VOD t=0); use {@link alignTimelineToMatchKickoff}.
+   * `offsetMs` in returned points is **VOD-absolute** (from VOD t=0); subtract kickoff with
+   * {@link alignTimelineToVodKickoffOffsetSec} (or {@link alignTimelineToMatchKickoff} for API-only kickoff).
    */
   async buildScoreTimelineFromVod(
     vodUrl: string,
     matchDurationSecEstimate: number,
     vodKickoffOffsetSec = 0,
+    scoreOcrContext?: {
+      player1Usernames: string[];
+      player2Usernames: string[];
+    },
   ): Promise<ScoreTimelinePoint[]> {
     const kickoff = Math.max(0, vodKickoffOffsetSec);
     const maxSamples = this.configService.get('VOD_TIMELINE_MAX_SAMPLES');
     const concurrency = this.configService.get('VOD_FFMPEG_EXTRACT_CONCURRENCY');
+    const p1Names = scoreOcrContext?.player1Usernames ?? [];
+    const p2Names = scoreOcrContext?.player2Usernames ?? [];
 
-    let offsets = collectVodSampleOffsets(matchDurationSecEstimate);
+    const baseIntervalSec = this.configService.get(
+      'VOD_TIMELINE_BASE_INTERVAL_SEC',
+    );
+    let offsets = collectVodSampleOffsets(
+      matchDurationSecEstimate,
+      baseIntervalSec,
+    );
     offsets = capVodSampleOffsets(offsets, maxSamples);
 
     const points: ScoreTimelinePoint[] = [];
@@ -133,7 +257,11 @@ export class StreamContentAnalysisService {
           const vodT = kickoff + t;
           const buf = await this.ffmpegExtractPngFrame(vodUrl, vodT);
           if (!buf) return null;
-          const scan = await this.scoreScanner.getScoreFromScreenshot(buf, [], []);
+          const scan = await this.scoreScanner.getScoreFromScreenshot(
+            buf,
+            p1Names,
+            p2Names,
+          );
           if (
             !scan ||
             'failureReason' in scan ||
@@ -179,5 +307,113 @@ export class StreamContentAnalysisService {
     const text = await this.scoreScanner.extractRawTextFromImageBuffer(crop);
     const t = text?.trim();
     return t && t.length >= 3 ? t : null;
+  }
+
+  /**
+   * Coarse stride + refine + paired-frame confirmation to find first VOD timestamp where
+   * verification or room code appears on-screen (optional vs API `streamStartedAt` / `matchStartedAt`).
+   */
+  async findKickoffAnchorOnVod(
+    vodUrl: string,
+    verificationCode: string,
+    roomCode: string | null | undefined,
+  ): Promise<VodKickoffAnchorScanResult> {
+    let probesUsed = 0;
+
+    if (!this.configService.get('VOD_KICKOFF_CODE_SCAN_ENABLED')) {
+      return { offsetSec: null, matchedToken: null, probesUsed: 0 };
+    }
+
+    const maxProbes = this.configService.get('VOD_KICKOFF_CODE_SCAN_MAX_PROBES');
+    const maxScan = this.configService.get('VOD_KICKOFF_CODE_SCAN_MAX_SEC');
+    const stride = this.configService.get('VOD_KICKOFF_CODE_SCAN_STRIDE_SEC');
+    const refineStep = this.configService.get('VOD_KICKOFF_CODE_SCAN_REFINE_STEP_SEC');
+    const confirmGap = this.configService.get('VOD_KICKOFF_CODE_SCAN_CONFIRM_GAP_SEC');
+
+    const v = verificationCode.trim();
+    const rc = (roomCode ?? '').trim();
+
+    const ocrFullFrameText = async (sec: number): Promise<string | null> => {
+      if (probesUsed >= maxProbes) return null;
+      const buf = await this.ffmpegExtractPngFrame(vodUrl, sec);
+      probesUsed += 1;
+      if (!buf) return null;
+      return this.scoreScanner.extractRawTextFromImageBuffer(buf);
+    };
+
+    const confirmedPair = async (
+      baseSec: number,
+      kind: 'verification' | 'room',
+    ): Promise<boolean> => {
+      if (probesUsed >= maxProbes) return false;
+      const t1 = await ocrFullFrameText(baseSec);
+      if (probesUsed >= maxProbes) return false;
+      const t2 = await ocrFullFrameText(baseSec + confirmGap);
+      if (!t1 || !t2) return false;
+      if (kind === 'verification') {
+        return (
+          v.length >= 4 &&
+          textContainsVerificationCode(t1, v) &&
+          textContainsVerificationCode(t2, v)
+        );
+      }
+      return (
+        rc.length >= 4 &&
+        textContainsRoomCode(t1, rc) &&
+        textContainsRoomCode(t2, rc)
+      );
+    };
+
+    const scanKind = async (
+      kind: 'verification' | 'room',
+    ): Promise<number | null> => {
+      if (kind === 'verification' && v.length < 4) return null;
+      if (kind === 'room' && rc.length < 4) return null;
+
+      let coarse: number | null = null;
+      for (
+        let t = 0;
+        t <= maxScan && probesUsed < maxProbes;
+        t += stride
+      ) {
+        if (await confirmedPair(t, kind)) {
+          coarse = t;
+          break;
+        }
+      }
+      if (coarse == null) return null;
+
+      const lo = Math.max(0, coarse - stride);
+      let best = coarse;
+      for (
+        let u = lo;
+        u <= coarse && probesUsed < maxProbes;
+        u += refineStep
+      ) {
+        if (await confirmedPair(u, kind)) {
+          best = u;
+          break;
+        }
+      }
+      return best;
+    };
+
+    if (v.length >= 4) {
+      const off = await scanKind('verification');
+      if (off != null) {
+        return {
+          offsetSec: off,
+          matchedToken: 'verification',
+          probesUsed,
+        };
+      }
+    }
+    if (rc.length >= 4) {
+      const off = await scanKind('room');
+      if (off != null) {
+        return { offsetSec: off, matchedToken: 'room', probesUsed };
+      }
+    }
+    return { offsetSec: null, matchedToken: null, probesUsed };
   }
 }

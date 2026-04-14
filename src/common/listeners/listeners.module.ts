@@ -17,6 +17,7 @@ import { GatewayModule } from '../../gateway/gateway.module';
 import { RiskScoringModule } from '../../risk-scoring/risk-scoring.module';
 import { MatchReviewModule } from '../../match-review/match-review.module';
 import { MatchProofModule } from '../../match-proof/match-proof.module';
+import { StatisticsModule } from '../../statistics/statistics.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { MatchProofModule } from '../../match-proof/match-proof.module';
     RiskScoringModule,
     MatchReviewModule,
     MatchProofModule,
+    StatisticsModule,
   ],
   providers: [
     EmailListener,

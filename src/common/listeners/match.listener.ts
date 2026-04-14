@@ -5,6 +5,7 @@ import { EmailService } from '../email/email.service';
 import { MatchResultSubmittedEvent, MatchResultConfirmedEvent } from '../events';
 import { RankingService } from '../../ranking/ranking.service';
 import { AchievementsService } from '../../achievements/achievements.service';
+import { StatisticsRecalculationService } from '../../statistics/statistics-recalculation.service';
 
 @Injectable()
 export class MatchListener {
@@ -15,6 +16,7 @@ export class MatchListener {
     private readonly emailService: EmailService,
     private readonly rankingService: RankingService,
     private readonly achievementsService: AchievementsService,
+    private readonly statisticsRecalculation: StatisticsRecalculationService,
   ) {}
 
   @OnEvent('match.result.submitted')
@@ -67,15 +69,40 @@ export class MatchListener {
         return;
       }
 
-      // Check if this match was previously processed by checking match history
-      // This handles cases where statisticsProcessedAt was reset during resubmission
+      // Check if this match was previously processed by checking match history.
+      // Load P1's history entry (if it exists) to get the previously recorded scores.
       const existingHistory = await this.prisma.matchHistory.findFirst({
+        where: { matchId: event.matchId, userId: event.player1Id },
+      });
+      // Fallback: if no P1 history row, try any row for this match
+      const existingHistoryAny = existingHistory ?? await this.prisma.matchHistory.findFirst({
         where: { matchId: event.matchId },
       });
 
-      // If statistics were already processed, check if result changed
-      if (matchResult.statisticsProcessedAt || existingHistory) {
+      // Parse the OLD scores from history. IMPORTANT: the auto-approve path
+      // upserts the new score to the DB BEFORE emitting this event, so
+      // matchResult.player1Score/player2Score already shows the new score.
+      // We must compare the event against history, not against the current DB state.
+      let oldPlayer1Score: number | null = null;
+      let oldPlayer2Score: number | null = null;
+
+      if (existingHistoryAny) {
+        const scoreParts = existingHistoryAny.score.split('-');
+        if (scoreParts.length === 2) {
+          const isP1History = existingHistoryAny.userId === event.player1Id;
+          oldPlayer1Score = parseInt(isP1History ? scoreParts[0] : scoreParts[1], 10);
+          oldPlayer2Score = parseInt(isP1History ? scoreParts[1] : scoreParts[0], 10);
+        }
+      }
+
+      // Score is unchanged if both history and current DB show the same score as the event.
+      const historyMatchesEvent =
+        oldPlayer1Score === null ||
+        (oldPlayer1Score === event.player1Score && oldPlayer2Score === event.player2Score);
+
+      if (matchResult.statisticsProcessedAt || existingHistoryAny) {
         const resultUnchanged =
+          historyMatchesEvent &&
           matchResult.player1Score === event.player1Score &&
           matchResult.player2Score === event.player2Score &&
           matchResult.status === 'CONFIRMED';
@@ -85,30 +112,13 @@ export class MatchListener {
           return;
         }
 
-        // Result changed or was resubmitted - need to reverse old stats
-        // If match history exists, parse old scores from it; otherwise use current result scores
-        let oldPlayer1Score = matchResult.player1Score;
-        let oldPlayer2Score = matchResult.player2Score;
-
-        if (existingHistory) {
-          // Parse old scores from match history (format: "3-1")
-          const scoreParts = existingHistory.score.split('-');
-          if (scoreParts.length === 2) {
-            // Determine which player this history entry belongs to
-            const isPlayer1History = existingHistory.userId === event.player1Id;
-            if (isPlayer1History) {
-              oldPlayer1Score = parseInt(scoreParts[0], 10);
-              oldPlayer2Score = parseInt(scoreParts[1], 10);
-            } else {
-              // History entry is for player2, so scores are reversed
-              oldPlayer2Score = parseInt(scoreParts[0], 10);
-              oldPlayer1Score = parseInt(scoreParts[1], 10);
-            }
-          }
-        }
+        // Score changed (e.g. VOD override) — reverse the previously recorded stats
+        // then apply the new score below.
+        const prevP1 = oldPlayer1Score ?? matchResult.player1Score;
+        const prevP2 = oldPlayer2Score ?? matchResult.player2Score;
 
         this.logger.log(
-          `Result changed or resubmitted for match ${event.matchId}, reversing old stats (${oldPlayer1Score}-${oldPlayer2Score})...`,
+          `Score corrected for match ${event.matchId}: reversing old stats (${prevP1}-${prevP2}) → new (${event.player1Score}-${event.player2Score})...`,
         );
         await this.reverseStatistics(
           event.matchId,
@@ -116,8 +126,8 @@ export class MatchListener {
           event.seasonId,
           event.player1Id,
           event.player2Id,
-          oldPlayer1Score,
-          oldPlayer2Score,
+          prevP1,
+          prevP2,
         );
       }
 
@@ -142,6 +152,21 @@ export class MatchListener {
         event.player1Id,
         event.player2Id,
       ]);
+
+      // When a score was corrected (e.g. by VOD override), run a full standings
+      // recalculation for the season so the league table is guaranteed accurate.
+      if (!historyMatchesEvent) {
+        this.logger.log(
+          `VOD score override detected for match ${event.matchId} — running full standings recalculation...`,
+        );
+        try {
+          await this.statisticsRecalculation.recalculateMatchStatistics(event.matchId);
+        } catch (recalcErr) {
+          this.logger.error(
+            `Full standings recalculation failed for match ${event.matchId}: ${recalcErr.message}`,
+          );
+        }
+      }
 
       await Promise.all([
         this.achievementsService.evaluate(event.player1Id),

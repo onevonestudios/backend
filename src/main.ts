@@ -1,4 +1,24 @@
 import 'dotenv/config';
+
+// Node.js < 18 does not expose the Fetch API globals (Headers, Request, Response, fetch).
+// Packages like `resend` require them. Polyfill from `undici` (already a transitive dep)
+// before any module that depends on these globals is instantiated.
+if (typeof globalThis.Headers === 'undefined') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Headers, Request, Response, fetch: undiciFetch } = require('undici') as {
+    Headers: typeof globalThis.Headers;
+    Request: typeof globalThis.Request;
+    Response: typeof globalThis.Response;
+    fetch: typeof globalThis.fetch;
+  };
+  globalThis.Headers = Headers;
+  globalThis.Request = Request;
+  globalThis.Response = Response;
+  if (typeof globalThis.fetch === 'undefined') {
+    globalThis.fetch = undiciFetch;
+  }
+}
+
 import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';

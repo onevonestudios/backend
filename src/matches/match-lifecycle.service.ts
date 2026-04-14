@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../database/prisma.service';
 import { MatchRoomService } from '../match-room/match-room.service';
-import { MatchStatus } from '@prisma/client';
+import { MatchStatus, ScoreAgreementStatus } from '@prisma/client';
 import { CronSchedule } from '../common/constants/cron-schedule';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 
@@ -110,6 +110,30 @@ export class MatchLifecycleService {
       this.logger.log(
         `Match lifecycle: ${earlyRoomMatches.length} early rooms, ${scheduledMatches.length} → IN_PROGRESS (rooms created), ${proofExpired.count} → COMPLETED (proof grace expired)`,
       );
+    }
+
+    const staleConfirmations = await this.prisma.matchRoom.findMany({
+      where: {
+        scoreAgreementStatus: ScoreAgreementStatus.PENDING,
+        scoreConfirmationDeadline: { lte: now },
+        matchEndedAt: { not: null },
+      },
+      select: {
+        id: true,
+        roomCode: true,
+        scoreAgreementStatus: true,
+        scoreConfirmationDeadline: true,
+      },
+    });
+
+    for (const staleRoom of staleConfirmations) {
+      try {
+        await this.matchRoomService.expireScoreConfirmationIfNeeded(staleRoom);
+      } catch (err) {
+        this.logger.error(
+          `Failed score confirmation expiry for room ${staleRoom.roomCode}: ${(err as Error).message}`,
+        );
+      }
     }
   }
 }

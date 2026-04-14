@@ -79,6 +79,8 @@ export const configSchema = z.object({
   GOOGLE_REDIRECT_URI: z.string().url().optional(),
   /** YouTube Data API v3 key. Required when YOUTUBE_STREAM_SOURCE is data_api or for the API leg of both. */
   YOUTUBE_API_KEY: z.string().optional(),
+  /** Anthropic API key for vision-backed VOD score extraction. */
+  ANTHROPIC_API_KEY: z.string().optional(),
   /**
    * How StreamValidationService resolves YouTube live state + video metadata:
    * keyless = public Atom feed + watch HTML (no quota); data_api = YouTube Data API only; both = API first, then keyless if not live or API fails.
@@ -112,18 +114,72 @@ export const configSchema = z.object({
   /** Parallel ffmpeg extracts per stream (timeline batches); higher = faster, more CPU/network load. */
   VOD_FFMPEG_EXTRACT_CONCURRENCY: z
     .string()
-    .default('4')
+    .default('6')
     .transform((v) => {
       const n = parseInt(v, 10);
-      return Number.isFinite(n) && n >= 1 && n <= 16 ? n : 4;
+      return Number.isFinite(n) && n >= 1 && n <= 16 ? n : 6;
     }),
   /** Max distinct timeline sample offsets per stream (after grid + last-5m merge). */
   VOD_TIMELINE_MAX_SAMPLES: z
     .string()
-    .default('32')
+    .default('24')
     .transform((v) => {
       const n = parseInt(v, 10);
-      return Number.isFinite(n) && n >= 12 && n <= 80 ? n : 32;
+      return Number.isFinite(n) && n >= 10 && n <= 80 ? n : 24;
+    }),
+  /** Seconds between timeline OCR samples along the match (larger = fewer frames, faster VOD). */
+  VOD_TIMELINE_BASE_INTERVAL_SEC: z
+    .string()
+    .default('45')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 20 && n <= 90 ? n : 45;
+    }),
+
+  /** When true, scan VOD frames for verification/room code to estimate kickoff offset (optional vs API timestamps). */
+  VOD_KICKOFF_CODE_SCAN_ENABLED: z
+    .string()
+    .default('true')
+    .transform((v) => v === 'true' || v === '1'),
+  /** Max VOD seconds to search from t=0 for an on-screen room/verification token. */
+  VOD_KICKOFF_CODE_SCAN_MAX_SEC: z
+    .string()
+    .default('14400')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 600 && n <= 86_400 ? n : 14_400;
+    }),
+  /** Stride between coarse OCR probes while searching for kickoff anchor. */
+  VOD_KICKOFF_CODE_SCAN_STRIDE_SEC: z
+    .string()
+    .default('120')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 30 && n <= 600 ? n : 120;
+    }),
+  /** Hard cap on ffmpeg OCR probes per stream for kickoff scan (coarse + refine). */
+  VOD_KICKOFF_CODE_SCAN_MAX_PROBES: z
+    .string()
+    .default('56')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 8 && n <= 120 ? n : 56;
+    }),
+  /** After a coarse hit, step this many seconds backward to refine first appearance. */
+  VOD_KICKOFF_CODE_SCAN_REFINE_STEP_SEC: z
+    .string()
+    .default('20')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 5 && n <= 60 ? n : 20;
+    }),
+  /** Second probe must also hit this many seconds after the candidate (reduces false positives). */
+  VOD_KICKOFF_CODE_SCAN_CONFIRM_GAP_SEC: z
+    .string()
+    .default('12')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 5 && n <= 45 ? n : 12;
     }),
 
   /** Enable VOD content analysis jobs (verification OCR, score timeline). */
@@ -182,6 +238,35 @@ export const configSchema = z.object({
     .string()
     .default('true')
     .transform((v) => v === 'true' || v === '1'),
+  /** Which score-agent provider to use: OCR only, Anthropic vision only, or auto-fallback. */
+  VOD_SCORE_AGENT_PROVIDER: z
+    .enum(['ocr', 'anthropic', 'auto'])
+    .default('auto'),
+  /** Anthropic vision model used when provider resolves to Anthropic. */
+  VOD_SCORE_AGENT_ANTHROPIC_MODEL: z
+    .string()
+    .default('claude-sonnet-4-20250514'),
+  /** Maximum simultaneous Anthropic frame reads. */
+  VOD_SCORE_AGENT_MAX_IN_FLIGHT: z
+    .string()
+    .default('5')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 1 && n <= 8 ? n : 5;
+    }),
+  /** Retries for transient Anthropic failures or rate limits. */
+  VOD_SCORE_AGENT_RETRY_COUNT: z
+    .string()
+    .default('3')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 0 && n <= 6 ? n : 3;
+    }),
+  /** Persist successfully read score-agent frames to ./debug_frames/vod-score-agent for inspection. */
+  VOD_SCORE_AGENT_DEBUG_SAVE_FRAMES: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
   /** Minimum agent confidence (0-1) to use agent-derived scores for auto-confirm. */
   VOD_SCORE_AGENT_MIN_CONFIDENCE: z
     .string()
@@ -189,6 +274,101 @@ export const configSchema = z.object({
     .transform((v) => {
       const n = parseFloat(v);
       return Number.isFinite(n) && n >= 0 && n <= 1 ? n : 0.6;
+    }),
+  /** Match-relative seconds before full-time to sample for score agent (smaller = faster, less end coverage). */
+  VOD_SCORE_AGENT_END_WINDOW_SEC: z
+    .string()
+    .default('60')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 45 && n <= 120 ? n : 60;
+    }),
+  /** Seconds between score-agent samples inside the end window (larger = fewer frames). */
+  VOD_SCORE_AGENT_END_INTERVAL_SEC: z
+    .string()
+    .default('5')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 3 && n <= 12 ? n : 5;
+    }),
+  /**
+   * Seconds of in-game stoppage time to sample beyond the nominal match duration.
+   * EA FC matches can run 5–15+ minutes past the 90-minute mark; this window
+   * ensures frames during that period are included. Set to 0 to disable.
+   */
+  VOD_SCORE_AGENT_STOPPAGE_TIME_BUFFER_SEC: z
+    .string()
+    .default('600')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 0 && n <= 900 ? n : 600;
+    }),
+  /** Seconds between score-agent samples inside the stoppage-time window. */
+  VOD_SCORE_AGENT_STOPPAGE_TIME_INTERVAL_SEC: z
+    .string()
+    .default('30')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 5 && n <= 60 ? n : 30;
+    }),
+  /** Seconds after match end to keep sampling score agent (post-match screens). */
+  VOD_SCORE_AGENT_POST_MATCH_WINDOW_SEC: z
+    .string()
+    .default('30')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 15 && n <= 90 ? n : 30;
+    }),
+  /** Seconds between post-match score-agent samples. */
+  VOD_SCORE_AGENT_POST_MATCH_INTERVAL_SEC: z
+    .string()
+    .default('8')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 4 && n <= 20 ? n : 8;
+    }),
+  /**
+   * When VOD timeline and agent disagree on final HUD, prefer the agent if its
+   * confidence is at least this value (0–1).
+   */
+  VOD_FINAL_HUD_AGENT_CONFIDENCE_OVERRIDE: z
+    .string()
+    .default('0.78')
+    .transform((v) => {
+      const n = parseFloat(v);
+      return Number.isFinite(n) && n >= 0 && n <= 1 ? n : 0.78;
+    }),
+  /**
+   * When timeline and agent disagree, prefer the agent if the timeline has fewer
+   * than this many successful samples (and agent HUD is available).
+   */
+  VOD_FINAL_HUD_TIMELINE_LOW_SAMPLE_THRESHOLD: z
+    .string()
+    .default('4')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 1 && n <= 32 ? n : 4;
+    }),
+  /** Sample HUD kit-colour regions vs room kit hex; writes inference to stream summary only. */
+  TEAM_COLOR_AGENT_ENABLED: z
+    .string()
+    .default('true')
+    .transform((v) => v === 'true' || v === '1'),
+  /** Minimum confidence (0–1) for kit-colour side inference to affect risk scoring. */
+  TEAM_COLOR_AGENT_MIN_CONFIDENCE: z
+    .string()
+    .default('0.55')
+    .transform((v) => {
+      const n = parseFloat(v);
+      return Number.isFinite(n) && n >= 0 && n <= 1 ? n : 0.55;
+    }),
+  /** Minimum mean RGB delta between home and away HUD swatches (noise guard). */
+  TEAM_COLOR_AGENT_MIN_CHANNEL_SEPARATION: z
+    .string()
+    .default('18')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n >= 0 && n <= 120 ? n : 18;
     }),
   /** Optional directory of club badge images (filename stem = club slug) for crest hash matching. */
   CLUB_BADGE_LIBRARY_PATH: z.string().optional(),

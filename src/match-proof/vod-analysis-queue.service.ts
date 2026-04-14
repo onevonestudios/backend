@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
 
+export const VOD_FORCE_REANALYZE_SENTINEL = '__FORCE_REANALYZE__';
+
 @Injectable()
 export class VodAnalysisQueueService {
   private readonly logger = new Logger(VodAnalysisQueueService.name);
@@ -46,7 +48,7 @@ export class VodAnalysisQueueService {
       },
       update: {
         status: 'PENDING',
-        lastError: null,
+        lastError: options?.force ? VOD_FORCE_REANALYZE_SENTINEL : null,
         lockedAt: null,
       },
     });

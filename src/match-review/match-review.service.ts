@@ -623,6 +623,7 @@ export class MatchReviewService {
                 player2Id: true,
                 leagueId: true,
                 seasonId: true,
+                result: { select: { status: true } },
               },
             },
           },
@@ -640,11 +641,18 @@ export class MatchReviewService {
           );
           continue;
         }
+        const isDisputed = matchRoom.match.result?.status === 'DISPUTED';
         const vodScores = await this.vodAuthoritativeScores.resolveForRoom(
           matchRoom.id,
+          { disputeContext: isDisputed },
         );
         const p1 = vodScores?.player1Score ?? matchRoom.livePlayer1Score;
         const p2 = vodScores?.player2Score ?? matchRoom.livePlayer2Score;
+        if (isDisputed && !vodScores) {
+          this.logger.warn(
+            `Soft-flag auto-approve ${matchId}: match was DISPUTED but VOD could not resolve score — using live ${p1}-${p2}`,
+          );
+        }
 
         await this.prisma.matchReview.update({
           where: { id: review.id },
@@ -726,5 +734,32 @@ export class MatchReviewService {
         `Auto-approved ${expiredReviews.length} soft-flagged review(s)`,
       );
     }
+  }
+
+  /**
+   * Persist optional per-stream VOD kickoff offset (seconds from VOD t=0). Cleared with `null`.
+   * Next VOD analysis run uses this instead of API timestamps and skips on-VOD code scan.
+   */
+  async updateStreamVodKickoffOffsetForAdmin(
+    matchRoomId: string,
+    streamId: string,
+    vodKickoffOffsetOverrideSec: number | null,
+  ): Promise<{ streamId: string; vodKickoffOffsetOverrideSec: number | null }> {
+    const stream = await this.prisma.matchStream.findFirst({
+      where: { id: streamId, matchRoomId },
+      select: { id: true },
+    });
+    if (!stream) {
+      throw new NotFoundException('Stream not found for this room');
+    }
+    const updated = await this.prisma.matchStream.update({
+      where: { id: streamId },
+      data: { vodKickoffOffsetOverrideSec },
+      select: { id: true, vodKickoffOffsetOverrideSec: true },
+    });
+    return {
+      streamId: updated.id,
+      vodKickoffOffsetOverrideSec: updated.vodKickoffOffsetOverrideSec ?? null,
+    };
   }
 }

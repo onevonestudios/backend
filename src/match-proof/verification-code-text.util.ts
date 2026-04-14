@@ -12,3 +12,8 @@ export function textContainsVerificationCode(
   if (t.replace(/\s+/g, '').includes(c)) return true;
   return compact(fullText).includes(c);
 }
+
+/** Room code in stream title / OCR (same normalization as verification tokens). */
+export function textContainsRoomCode(fullText: string, roomCode: string): boolean {
+  return textContainsVerificationCode(fullText, roomCode);
+}

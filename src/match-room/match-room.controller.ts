@@ -16,6 +16,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { MatchRoomService } from './match-room.service';
 import { JoinRoomDto } from './dto/join-room.dto';
 import { EndMatchDto } from './dto/end-match.dto';
+import { ConfirmScoreDto } from './dto/confirm-score.dto';
 import { SubmitStreamDto } from './dto/submit-stream.dto';
 import { ActivateStreamDto } from './dto/activate-stream.dto';
 import { ConfirmTeamDto } from './dto/confirm-team.dto';
@@ -52,6 +53,24 @@ export class MatchRoomController {
       dto.player2Score,
     );
     return response(result, 'Match ended');
+  }
+
+  @Post(':roomCode/confirm-score')
+  @ApiOperation({
+    summary: 'Confirm the final score after match ends (mutual score agreement)',
+  })
+  async confirmScore(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+    @Body() dto: ConfirmScoreDto,
+  ) {
+    const result = await this.matchRoomService.confirmScoreForRoom(
+      roomCode,
+      user.id,
+      dto.player1Score,
+      dto.player2Score,
+    );
+    return response(result, 'Score confirmation recorded');
   }
 
   @Get('match/:matchId')

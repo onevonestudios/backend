@@ -26,7 +26,10 @@ export class VodAuthoritativeScoresService {
     private readonly configService: ConfigService,
   ) {}
 
-  async resolveForRoom(matchRoomId: string): Promise<VodAuthoritativeScores | null> {
+  async resolveForRoom(
+    matchRoomId: string,
+    opts: { disputeContext?: boolean } = {},
+  ): Promise<VodAuthoritativeScores | null> {
     const room = await this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
       select: {
@@ -84,7 +87,7 @@ export class VodAuthoritativeScoresService {
     }
 
     if (candidates.length === 0) {
-      return this.resolveFromAgentScores(streams, player1Id, player2Id, room);
+      return this.resolveFromAgentScores(streams, player1Id, player2Id, room, opts);
     }
 
     const first = candidates[0]!;
@@ -106,8 +109,11 @@ export class VodAuthoritativeScoresService {
     player1Id: string,
     player2Id: string,
     room: { player1Side: string | null; player2Side: string | null },
+    opts: { disputeContext?: boolean } = {},
   ): VodAuthoritativeScores | null {
     const minConf = this.configService.get('VOD_SCORE_AGENT_MIN_CONFIDENCE');
+    // In dispute context we accept a slightly lower bar since the VOD is the tiebreaker
+    const effectiveMinConf = opts.disputeContext ? Math.max(0.45, minConf - 0.15) : minConf;
     const agentCandidates: VodAuthoritativeScores[] = [];
 
     for (const row of streams) {
@@ -118,8 +124,24 @@ export class VodAuthoritativeScoresService {
       const agentHome = asNumber(summary.agentFinalHomeScore);
       const agentAway = asNumber(summary.agentFinalAwayScore);
       const agentConf = asNumber(summary.agentConfidence);
+      const agentReliable = summary.agentReliableForSelection === true;
+      const agentSource = typeof summary.agentSource === 'string' ? summary.agentSource : null;
+
       if (agentHome == null || agentAway == null) continue;
-      if (agentConf == null || agentConf < minConf) continue;
+      if (agentConf == null || agentConf < effectiveMinConf) continue;
+
+      // A FT-banner or post-match detection is authoritative even when the full
+      // reliability gate (count >= 2, dominantShare >= 0.5) wasn't met — a single
+      // clear FT scoreboard frame is strong evidence.
+      const strongSourceOverride =
+        !agentReliable &&
+        agentConf >= 0.60 &&
+        (agentSource === 'FULL_TIME_BANNER' || agentSource === 'POST_MATCH_SCREEN');
+
+      // In dispute context any reasonably confident result acts as the tiebreaker.
+      const disputeOverride = !agentReliable && opts.disputeContext && agentConf >= 0.55;
+
+      if (!agentReliable && !strongSourceOverride && !disputeOverride) continue;
 
       const mapped = vodBroadcastToPlayerScores(
         agentHome,
