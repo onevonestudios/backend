@@ -6,6 +6,7 @@ import { MatchDisputeListener } from './match-dispute.listener';
 import { NotificationListener } from './notification.listener';
 import { FollowNotificationListener } from './follow-notification.listener';
 import { ProofPipelineListener } from './proof-pipeline.listener';
+import { VodEscalationListener } from './vod-escalation.listener';
 import { DatabaseModule } from '../../database/database.module';
 import { EmailModule } from '../email/email.module';
 import { NotificationsModule } from '../../notifications/notifications.module';
@@ -42,6 +43,7 @@ import { StatisticsModule } from '../../statistics/statistics.module';
     NotificationListener,
     FollowNotificationListener,
     ProofPipelineListener,
+    VodEscalationListener,
   ],
 })
 export class ListenersModule {}

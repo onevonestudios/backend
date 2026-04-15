@@ -47,6 +47,13 @@ export class MatchRiskAssessedEvent {
   ) {}
 }
 
+export class MatchVodNoResultEvent {
+  constructor(
+    public readonly matchRoomId: string,
+    public readonly matchId: string,
+  ) {}
+}
+
 export class MatchProofSubmittedEvent {
   constructor(
     public readonly matchRoomId: string,

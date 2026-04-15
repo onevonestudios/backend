@@ -36,7 +36,7 @@ interface FrameScoreRead {
   fullTimeBannerDetected: boolean;
   isPostMatch: boolean;
   isStoppageTime: boolean;
-  provider: 'OCR' | 'ANTHROPIC';
+  provider: 'OCR' | 'ANTHROPIC' | 'OLLAMA';
 }
 
 /** Defaults match config schema when env unset (see VOD_SCORE_AGENT_*). */
@@ -356,7 +356,7 @@ export class VodScoreAgentService {
   private async analyzeExtractedFrames(
     frames: ExtractedFrame[],
     scoreOcrContext: { player1Usernames: string[]; player2Usernames: string[] },
-    provider: 'ocr' | 'anthropic',
+    provider: 'ocr' | 'anthropic' | 'ollama',
     maxInFlight: number,
   ): Promise<FrameScoreRead[]> {
     const reads: FrameScoreRead[] = [];
@@ -414,10 +414,10 @@ export class VodScoreAgentService {
     frameBuffer: Buffer,
     sample: AgentOffsetSample,
     scoreOcrContext: { player1Usernames: string[]; player2Usernames: string[] },
-    provider: 'ocr' | 'anthropic',
+    provider: 'ocr' | 'anthropic' | 'ollama',
   ): Promise<FrameScoreRead | null> {
-    if (provider === 'anthropic') {
-      // Local pixel check — skips Anthropic entirely for frames that are
+    if (provider === 'anthropic' || provider === 'ollama') {
+      // Local pixel check — skips the vision API entirely for frames that are
       // obviously not a live-gameplay screen (black transitions, uniform loading
       // screens, full-white overlays). Costs nothing; catches ~20-40% of frames.
       const hudPresent = await this.visionReader.hudLikelyPresent(frameBuffer);
@@ -452,7 +452,7 @@ export class VodScoreAgentService {
         fullTimeBannerDetected: visionRead.fullTimeBanner,
         isPostMatch: sample.isPostMatch,
         isStoppageTime: sample.isStoppageTime,
-        provider: 'ANTHROPIC',
+        provider: provider === 'ollama' ? 'OLLAMA' : 'ANTHROPIC',
       };
     }
 
@@ -499,7 +499,7 @@ export class VodScoreAgentService {
     }
   }
 
-  private resolveProvider(): 'ocr' | 'anthropic' {
+  private resolveProvider(): 'ocr' | 'anthropic' | 'ollama' {
     const configured = this.configService.get('VOD_SCORE_AGENT_PROVIDER');
     if (configured === 'ocr') {
       return 'ocr';
@@ -515,6 +515,17 @@ export class VodScoreAgentService {
       return 'ocr';
     }
 
+    if (configured === 'ollama') {
+      if (this.visionReader.isConfigured()) {
+        return 'ollama';
+      }
+      this.logger.warn(
+        'VOD score agent Ollama provider requested but VOD_SCORE_OLLAMA_BASE_URL is not configured; falling back to OCR',
+      );
+      return 'ocr';
+    }
+
+    // auto: VodScoreVisionService.resolveVisionProvider() picks Anthropic → Ollama → none
     return this.visionReader.isConfigured() ? 'anthropic' : 'ocr';
   }
 
@@ -540,7 +551,7 @@ export class VodScoreAgentService {
           'homeScore' | 'awayScore' | 'fullTimeBannerDetected'
         >
       | null,
-    provider: 'ocr' | 'anthropic',
+    provider: 'ocr' | 'anthropic' | 'ollama',
   ): Promise<void> {
     if (!this.configService.get('VOD_SCORE_AGENT_DEBUG_SAVE_FRAMES')) {
       return;

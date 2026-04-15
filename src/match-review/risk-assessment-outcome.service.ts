@@ -89,6 +89,19 @@ export class RiskAssessmentOutcomeService {
   }
 
   /**
+   * Ensures an admin review entry exists for a match where VOD analysis completed (or failed)
+   * without producing authoritative scores and no confirmed result was found. Notifies admins
+   * so the match can be manually reviewed and result confirmed.
+   */
+  async ensureVodEscalationReview(matchRoomId: string, matchId: string): Promise<void> {
+    await this.ensureReviewEntry(matchRoomId);
+    this.logger.warn(
+      `VOD escalation: admin review opened for room ${matchRoomId} — VOD analysis produced no authoritative result`,
+    );
+    await this.notifyAdminsOfFlaggedMatch(matchRoomId, matchId, 0, 'VOD_NO_RESULT');
+  }
+
+  /**
    * Avoid opening admin review while VOD is still running: first risk pass often lacks trust factors.
    * After VOD completes, {@link RiskScoringService.assessMatch} runs again and may AUTO_APPROVE or create the review then.
    */

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import sharp from 'sharp';
 import { ConfigService } from '../config/config.service';
+import { OllamaVisionService } from './ollama-vision.service';
 
 const REFERENCE_WIDTH = 1920;
 const REFERENCE_HEIGHT = 1080;
@@ -51,7 +52,7 @@ type VisionModelMissPayload = {
 
 type VisionModelPayload = VisionModelFoundPayload | VisionModelMissPayload;
 
-type VisionFrameContext = {
+export type VisionFrameContext = {
   offsetSec?: number;
   isPostMatch?: boolean;
 };
@@ -118,28 +119,59 @@ export class VodScoreVisionService {
   private readonly logger = new Logger(VodScoreVisionService.name);
   private readonly anthropic: Anthropic | null;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly ollamaVisionService: OllamaVisionService,
+  ) {
     const apiKeyValue = this.configService.get('ANTHROPIC_API_KEY');
     const apiKey = typeof apiKeyValue === 'string' ? apiKeyValue.trim() : '';
     this.anthropic = apiKey ? new Anthropic({ apiKey }) : null;
   }
 
+  /**
+   * Resolves the active vision sub-provider based on VOD_SCORE_AGENT_PROVIDER
+   * and which clients are actually configured.
+   *   ollama     → Ollama (regardless of Anthropic key)
+   *   anthropic  → Anthropic (regardless of Ollama)
+   *   auto       → Anthropic if key present, else Ollama if configured, else none
+   */
+  private resolveVisionProvider(): 'anthropic' | 'ollama' | 'none' {
+    const provider = this.configService.get('VOD_SCORE_AGENT_PROVIDER');
+
+    if (provider === 'ollama') {
+      return this.ollamaVisionService.isConfigured() ? 'ollama' : 'none';
+    }
+
+    if (provider === 'anthropic') {
+      return this.anthropic !== null ? 'anthropic' : 'none';
+    }
+
+    // auto / ocr
+    if (this.anthropic !== null) {
+      return 'anthropic';
+    }
+    if (this.ollamaVisionService.isConfigured()) {
+      return 'ollama';
+    }
+    return 'none';
+  }
+
   isConfigured(): boolean {
-    return this.anthropic !== null;
+    return this.resolveVisionProvider() !== 'none';
   }
 
   /**
    * Quick local check — returns false when the frame is obviously not a
    * gameplay screen (black transition, uniform loading screen, etc.) so we can
-   * skip the Anthropic call entirely for zero API cost.
+   * skip the vision API call entirely for zero cost.
    *
-   * Strategy: sample the top HUD band at a tiny resolution, then check whether
-   * the image has enough brightness variance to plausibly contain score digits.
-   * EA FC score digits are bright (near-white) on a semi-dark HUD bar; when
-   * those are absent the stdev across channels and the max pixel value drop
-   * below the thresholds defined here.
+   * Delegates to OllamaVisionService when Ollama is the resolved provider
+   * (the logic is identical; delegating keeps both services in sync).
    */
   async hudLikelyPresent(frameBuffer: Buffer): Promise<boolean> {
+    if (this.resolveVisionProvider() === 'ollama') {
+      return this.ollamaVisionService.hudLikelyPresent(frameBuffer);
+    }
     try {
       // Squish just the top HUD band to a tiny thumbnail (fast, no seek)
       const stats = await sharp(frameBuffer)
@@ -164,7 +196,13 @@ export class VodScoreVisionService {
     frameBuffer: Buffer,
     context?: VisionFrameContext,
   ): Promise<VisionFrameScoreRead | null> {
-    if (!this.anthropic) {
+    const provider = this.resolveVisionProvider();
+
+    if (provider === 'ollama') {
+      return this.ollamaVisionService.readScoreFromFrame(frameBuffer, context);
+    }
+
+    if (provider !== 'anthropic' || !this.anthropic) {
       return null;
     }
 

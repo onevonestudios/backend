@@ -14,8 +14,10 @@ import { VodAuthoritativeScoresService } from './vod-authoritative-scores.servic
 import { VodPipelineGateService } from './vod-pipeline-gate.service';
 import { VodScoreAgentService } from './vod-score-agent.service';
 import { VodScoreVisionService } from './vod-score-vision.service';
+import { OllamaVisionService } from './ollama-vision.service';
 import { TeamColorAgentService } from './team-color-agent.service';
 import { TeamCrestDetectionService } from './team-crest-detection.service';
+import { VodEscalationService } from './vod-escalation.service';
 import { DatabaseModule } from '../database/database.module';
 import { FileUploadModule } from '../common/file-upload/file-upload.module';
 import { ConfigModule } from '../config/config.module';
@@ -48,6 +50,8 @@ import { RiskScoringModule } from '../risk-scoring/risk-scoring.module';
     VodAnalysisProcessor,
     VodAuthoritativeScoresService,
     VodPipelineGateService,
+    VodEscalationService,
+    OllamaVisionService,
     VodScoreAgentService,
     VodScoreVisionService,
   ],

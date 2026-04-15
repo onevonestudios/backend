@@ -31,6 +31,7 @@ import { VodScoreAgentService } from './vod-score-agent.service';
 import { selectEffectiveFinalHud } from './vod-final-hud-selection.util';
 import { TeamColorAgentService } from './team-color-agent.service';
 import { VOD_FORCE_REANALYZE_SENTINEL } from './vod-analysis-queue.service';
+import { VodEscalationService } from './vod-escalation.service';
 
 @Injectable()
 export class VodAnalysisProcessor {
@@ -48,6 +49,7 @@ export class VodAnalysisProcessor {
     private readonly vodAnalysisQueue: VodAnalysisQueueService,
     private readonly vodScoreAgent: VodScoreAgentService,
     private readonly teamColorAgent: TeamColorAgentService,
+    private readonly vodEscalation: VodEscalationService,
   ) {}
 
   @Cron(CronExpression.EVERY_30_SECONDS)
@@ -96,6 +98,7 @@ export class VodAnalysisProcessor {
         where: { id: job.id },
         data: { status: 'COMPLETED', lastError: null },
       });
+      await this.vodEscalation.checkAndEscalateIfNoResult(job.matchRoomId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`VOD analysis job ${job.id} failed: ${msg}`);
@@ -106,6 +109,7 @@ export class VodAnalysisProcessor {
           lastError: msg.slice(0, 2000),
         },
       });
+      await this.vodEscalation.checkAndEscalateIfNoResult(job.matchRoomId);
     }
   }
 

@@ -238,14 +238,21 @@ export const configSchema = z.object({
     .string()
     .default('true')
     .transform((v) => v === 'true' || v === '1'),
-  /** Which score-agent provider to use: OCR only, Anthropic vision only, or auto-fallback. */
+  /** Which score-agent provider to use: OCR only, Anthropic vision only, Ollama (local) vision only, or auto-fallback. */
   VOD_SCORE_AGENT_PROVIDER: z
-    .enum(['ocr', 'anthropic', 'auto'])
+    .enum(['ocr', 'anthropic', 'ollama', 'auto'])
     .default('auto'),
   /** Anthropic vision model used when provider resolves to Anthropic. */
   VOD_SCORE_AGENT_ANTHROPIC_MODEL: z
     .string()
     .default('claude-sonnet-4-20250514'),
+  /** Base URL of the local Ollama server (used when provider is 'ollama' or 'auto'). */
+  VOD_SCORE_OLLAMA_BASE_URL: z
+    .string()
+    .url()
+    .default('http://localhost:11434'),
+  /** Ollama vision model to use for score extraction. */
+  VOD_SCORE_OLLAMA_MODEL: z.string().default('qwen2.5vl:7b'),
   /** Maximum simultaneous Anthropic frame reads. */
   VOD_SCORE_AGENT_MAX_IN_FLIGHT: z
     .string()
