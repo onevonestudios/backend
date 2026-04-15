@@ -26,6 +26,7 @@ cleanup_test_db() {
 }
 trap cleanup_test_db EXIT
 
+bun install
 bun run db:test:reset
 bun run test:e2e:ci
 trap - EXIT
