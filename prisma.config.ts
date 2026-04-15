@@ -11,7 +11,7 @@ export default defineConfig({
   schema: path.join(root, "prisma", "schema.prisma"),
   migrations: {
     path: path.join(root, "prisma", "migrations"),
-    seed: "ts-node prisma/seed.ts",
+    seed: "node prisma/run-ts-seed.cjs seed.ts",
   },
   datasource: {
     url: process.env["DATABASE_URL"]!,
