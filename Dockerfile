@@ -26,6 +26,9 @@ RUN bun run build
 FROM oven/bun:1-alpine AS runner
 WORKDIR /app
 
+# ffmpeg for VOD / stream processing (e.g. frame extraction)
+RUN apk add --no-cache ffmpeg
+
 # Create non-root user
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nestjs

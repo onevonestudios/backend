@@ -2,9 +2,16 @@
  * Dev/local utility: shift seasons, leagues, league_seasons, and matches into "today"
  * (in Africa/Lagos) with sensible statuses and match times.
  *
- * Usage (from backend/):
- *   npx ts-node scripts/reschedule-seasons-leagues-matches.ts
- *   DRY_RUN=1 npx ts-node scripts/reschedule-seasons-leagues-matches.ts
+ * Usage (from backend/ or Docker WORKDIR /app):
+ *   bun run script:reschedule-seasons
+ *   bun ./scripts/reschedule-seasons-leagues-matches.ts
+ *   DRY_RUN=1 bun ./scripts/reschedule-seasons-leagues-matches.ts
+ *
+ *   Docker (backend-dev): do not use `bun run scripts/...` — that looks up a
+ *   package.json script *name*, not a file. Use one of the commands above, e.g.:
+ *   docker exec -it backend-dev sh -c "cd /app && bun run script:reschedule-seasons"
+ *
+ *   Legacy: npx ts-node scripts/reschedule-seasons-leagues-matches.ts
  *
  * Updates:
  * - seasons: status ACTIVE, startDate = now, endDate = end of today (Africa/Lagos)
