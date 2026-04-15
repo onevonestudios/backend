@@ -19,6 +19,8 @@ else
   echo ">>> Not in a git repository, skipping checkout/pull"
 fi
 
+bun install
+
 cd "$SCRIPT_DIR"
 echo ">>> Running e2e tests..."
 cleanup_test_db() {
@@ -26,7 +28,6 @@ cleanup_test_db() {
 }
 trap cleanup_test_db EXIT
 
-bun install
 bun run db:test:reset
 bun run test:e2e:ci
 trap - EXIT
