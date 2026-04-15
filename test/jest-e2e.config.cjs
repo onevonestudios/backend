@@ -67,6 +67,7 @@ module.exports = {
   moduleNameMapper: {
     '^@nestjs/websockets$': resolveNestWebSockets(),
     '^tesseract\\.js$': path.join(backendRoot, 'test', 'mocks', 'tesseract.js'),
+    '^@anthropic-ai/sdk$': path.join(backendRoot, 'test', 'mocks', 'anthropic-sdk.js'),
   },
   transform: {
     '^.+\\.(t|j)s$': [
