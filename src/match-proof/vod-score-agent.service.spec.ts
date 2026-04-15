@@ -1,3 +1,8 @@
+jest.mock('@anthropic-ai/sdk', () => ({
+  __esModule: true,
+  default: jest.fn().mockImplementation(() => ({})),
+}));
+
 import { VodScoreAgentService } from './vod-score-agent.service';
 
 describe('VodScoreAgentService buildConsensus', () => {

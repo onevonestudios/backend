@@ -14,8 +14,9 @@ import { Client } from 'pg';
 // Load .env.test first, fallback to .env
 const envTest = join(__dirname, '../.env.test');
 const envDefault = join(__dirname, '../.env');
-if (existsSync(envTest)) config({ path: envTest });
-else if (existsSync(envDefault)) config({ path: envDefault });
+// Match test/setup-env.ts: .env values must win over inherited shell (e.g. dev DATABASE_URL).
+if (existsSync(envTest)) config({ path: envTest, override: true });
+else if (existsSync(envDefault)) config({ path: envDefault, override: true });
 
 function getDbNameFromUrl(url: string): string {
   const match = url.match(/\/\/([^/]+@)?[^/]+\/([^?]+)/);
