@@ -41,7 +41,8 @@
     "script:set-unranked-beginner": "ts-node scripts/set-unranked-verified-users-beginner.ts",
     "merge-club-names": "node scripts/merge-club-names.cjs",
     "fetch-club-crests": "node scripts/fetch-club-crests.cjs",
-    "build-crest-urls-api-football": "node scripts/build-crest-urls-api-football.cjs"
+    "build-crest-urls-api-football": "node scripts/build-crest-urls-api-football.cjs",
+    "script:reschedule-seasons": "ts-node scripts/reschedule-seasons-leagues-matches.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.88.0",

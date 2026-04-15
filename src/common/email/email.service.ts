@@ -28,18 +28,24 @@ export class EmailService {
   private readonly provider: EmailProvider;
   private readonly fromEmail: string;
   private readonly fromName?: string;
+  private readonly emailEnabled: boolean;
   private readonly emailProvider: IEmailProvider;
 
   constructor(
     private configService: ConfigService,
     private templateService: TemplateService,
   ) {
-    const emailConfig: EmailConfig = this.configService.email;
+    const emailConfig = this.configService.email;
+    this.emailEnabled = emailConfig.enabled;
     this.provider = (emailConfig.provider || 'resend') as EmailProvider;
     this.fromEmail = emailConfig.from || 'noreply@touchlinehq.com';
     this.fromName = emailConfig.fromName;
 
-    this.emailProvider = this.createEmailProvider(emailConfig);
+    this.emailProvider = this.createEmailProvider(emailConfig as EmailConfig);
+
+    if (!this.emailEnabled) {
+      this.logger.warn('EMAIL_ENABLED is false — all outbound email will be skipped.');
+    }
   }
 
   private createEmailProvider(emailConfig: EmailConfig): IEmailProvider {
@@ -64,6 +70,11 @@ export class EmailService {
   }
 
   async sendEmail(to: string, subject: string, html: string, text?: string): Promise<void> {
+    if (!this.emailEnabled) {
+      this.logger.log(`Email skipped (EMAIL_ENABLED=false): to=${to} subject=${subject}`);
+      return;
+    }
+
     const fromAddress = this.fromName 
       ? `${this.fromName} <${this.fromEmail}>`
       : this.fromEmail;

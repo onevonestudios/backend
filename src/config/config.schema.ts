@@ -21,6 +21,8 @@ export const configSchema = z.object({
   JWT_REFRESH_EXPIRATION: z.string().default('7d'),
 
   // Email Configuration (Resend is default/prioritized)
+  /** When not "true", EmailService skips all sends (logs only). */
+  EMAIL_ENABLED: z.string().default('false'),
   EMAIL_PROVIDER: z.enum(['smtp', 'aws-ses', 'resend']).default('resend'),
   EMAIL_FROM: z.string().email().optional(),
   EMAIL_FROM_NAME: z.string().optional(),

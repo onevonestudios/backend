@@ -43,6 +43,7 @@ export class ConfigService {
   get email() {
     const emailPort = this.get('EMAIL_PORT');
     return {
+      enabled: this.get('EMAIL_ENABLED') === 'true',
       provider: this.get('EMAIL_PROVIDER'),
       from: this.get('EMAIL_FROM'),
       fromName: this.get('EMAIL_FROM_NAME'),
