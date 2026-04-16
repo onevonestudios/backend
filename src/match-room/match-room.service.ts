@@ -881,6 +881,19 @@ export class MatchRoomService {
       scoreConfirmationDeadline: scoreConfirmationDeadline.toISOString(),
       player1Score,
       player2Score,
+      // So the opponent’s client can show “opponent confirmed” + the submitted line score
+      // before refetch (same timestamps/values as the DB row).
+      ...(isPlayer1
+        ? {
+            player1ConfirmedP1Score: player1Score,
+            player1ConfirmedP2Score: player2Score,
+            player1ScoreConfirmedAt: now.toISOString(),
+          }
+        : {
+            player2ConfirmedP1Score: player1Score,
+            player2ConfirmedP2Score: player2Score,
+            player2ScoreConfirmedAt: now.toISOString(),
+          }),
     });
 
     this.gateway.broadcastToScoresFeed('scores:match-ended', {
