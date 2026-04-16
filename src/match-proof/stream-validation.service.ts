@@ -5,6 +5,7 @@ import { ConfigService } from '../config/config.service';
 import {
   StreamPlatform,
   ProofValidationStatus,
+  ContentAnalysisStatus,
   OAuthProvider,
 } from '@prisma/client';
 import {
@@ -1939,7 +1940,45 @@ export class StreamValidationService {
     });
 
     const result = await this.validateStream(stream.id);
+    if (result.isValid) {
+      await this.supersedeOlderMatchStreamsForPlayer(
+        matchRoomId,
+        playerId,
+        stream.id,
+      );
+    }
     return { streamId: stream.id, ...result };
+  }
+
+  /**
+   * Marks older Twitch/YouTube rows for this player+room invalid so replay proof,
+   * VOD analysis, and UI use a single canonical stream URL.
+   */
+  private async supersedeOlderMatchStreamsForPlayer(
+    matchRoomId: string,
+    playerId: string,
+    keepStreamId: string,
+  ): Promise<void> {
+    const res = await this.prisma.matchStream.updateMany({
+      where: {
+        matchRoomId,
+        playerId,
+        platform: { in: [StreamPlatform.TWITCH, StreamPlatform.YOUTUBE] },
+        id: { not: keepStreamId },
+      },
+      data: {
+        validationStatus: ProofValidationStatus.INVALID,
+        validationError: 'Superseded by a newer stream submission for this match.',
+        contentAnalysisStatus: ContentAnalysisStatus.SKIPPED,
+        contentAnalysisError: 'Superseded by newer stream URL',
+        contentAnalysisAt: new Date(),
+      },
+    });
+    if (res.count > 0) {
+      this.logger.log(
+        `Superseded ${res.count} prior stream row(s) for player ${playerId} in room ${matchRoomId}`,
+      );
+    }
   }
 
   private detectPlatform(url: string): StreamPlatform {

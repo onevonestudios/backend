@@ -312,11 +312,17 @@ export class StreamContentAnalysisService {
   /**
    * Coarse stride + refine + paired-frame confirmation to find first VOD timestamp where
    * verification or room code appears on-screen (optional vs API `streamStartedAt` / `matchStartedAt`).
+   *
+   * @param hintOffsetSec - API-derived estimate of where in the VOD the match starts.
+   *   When supplied the coarse scan begins near this offset (±3 strides) so that the
+   *   common case — a long pre-match broadcast — converges in ~3–5 pairs instead of 30+.
+   *   If the code is not found in the hint window the scan falls back to the full range.
    */
   async findKickoffAnchorOnVod(
     vodUrl: string,
     verificationCode: string,
     roomCode: string | null | undefined,
+    hintOffsetSec?: number,
   ): Promise<VodKickoffAnchorScanResult> {
     let probesUsed = 0;
 
@@ -333,22 +339,24 @@ export class StreamContentAnalysisService {
     const v = verificationCode.trim();
     const rc = (roomCode ?? '').trim();
 
-    const ocrFullFrameText = async (sec: number): Promise<string | null> => {
-      if (probesUsed >= maxProbes) return null;
+    const extractAndOcr = async (sec: number): Promise<string | null> => {
       const buf = await this.ffmpegExtractPngFrame(vodUrl, sec);
-      probesUsed += 1;
       if (!buf) return null;
       return this.scoreScanner.extractRawTextFromImageBuffer(buf);
     };
 
+    // Both confirmation frames are independent — fetch them in parallel to halve
+    // per-pair wall-clock time. Probe slots are reserved up-front to stay within budget.
     const confirmedPair = async (
       baseSec: number,
       kind: 'verification' | 'room',
     ): Promise<boolean> => {
-      if (probesUsed >= maxProbes) return false;
-      const t1 = await ocrFullFrameText(baseSec);
-      if (probesUsed >= maxProbes) return false;
-      const t2 = await ocrFullFrameText(baseSec + confirmGap);
+      if (probesUsed + 2 > maxProbes) return false;
+      probesUsed += 2;
+      const [t1, t2] = await Promise.all([
+        extractAndOcr(baseSec),
+        extractAndOcr(baseSec + confirmGap),
+      ]);
       if (!t1 || !t2) return false;
       if (kind === 'verification') {
         return (
@@ -370,12 +378,24 @@ export class StreamContentAnalysisService {
       if (kind === 'verification' && v.length < 4) return null;
       if (kind === 'room' && rc.length < 4) return null;
 
+      // Build an ordered probe list: try the hint window first (match is most likely
+      // near the API-derived offset), then cover the remaining range as a fallback.
+      const nearStart =
+        hintOffsetSec != null && hintOffsetSec > 0
+          ? Math.max(0, hintOffsetSec - stride * 3)
+          : 0;
+      const probePositions: number[] = [];
+      for (let t = nearStart; t <= maxScan; t += stride) {
+        probePositions.push(t);
+      }
+      // Positions before the hint window appended at the end (fallback only).
+      for (let t = 0; t < nearStart; t += stride) {
+        probePositions.push(t);
+      }
+
       let coarse: number | null = null;
-      for (
-        let t = 0;
-        t <= maxScan && probesUsed < maxProbes;
-        t += stride
-      ) {
+      for (const t of probePositions) {
+        if (probesUsed + 2 > maxProbes) break;
         if (await confirmedPair(t, kind)) {
           coarse = t;
           break;
@@ -387,7 +407,7 @@ export class StreamContentAnalysisService {
       let best = coarse;
       for (
         let u = lo;
-        u <= coarse && probesUsed < maxProbes;
+        u <= coarse && probesUsed + 2 <= maxProbes;
         u += refineStep
       ) {
         if (await confirmedPair(u, kind)) {

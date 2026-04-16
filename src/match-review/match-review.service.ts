@@ -344,6 +344,11 @@ export class MatchReviewService {
           false,
         ),
       );
+
+      await this.vodAnalysisQueue.skipVodForResolvedScores(
+        matchRoomId,
+        'Admin approved — VOD analysis not required',
+      );
     }
 
     if (decision === ReviewDecision.REJECTED) {

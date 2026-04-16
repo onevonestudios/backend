@@ -1158,6 +1158,8 @@ export class LeaguesService {
       player2StreamPlatform: StreamPlatform | null;
       player2StreamSubject: string | null;
       player2StreamActivatedAt: Date | null;
+      streamFeaturedTwitchLogin?: string | null;
+      streamFeaturedYoutubeVideoId?: string | null;
     } | null,
     probed: {
       type: 'twitch' | 'youtube';
@@ -1189,6 +1191,34 @@ export class LeaguesService {
     }
     if (!room) {
       return { liveStream: null, publicSpectatorUrl: null };
+    }
+
+    const featuredYt = room.streamFeaturedYoutubeVideoId?.trim();
+    if (featuredYt) {
+      return {
+        liveStream: {
+          type: 'youtube',
+          twitchChannel: null,
+          youtubeVideoId: featuredYt,
+          youtubeChannelId: null,
+        },
+        publicSpectatorUrl: null,
+      };
+    }
+
+    const featuredTwitch =
+      room.streamFeaturedTwitchLogin?.replace(/^#/, '').trim().toLowerCase() ||
+      null;
+    if (featuredTwitch) {
+      return {
+        liveStream: {
+          type: 'twitch',
+          twitchChannel: featuredTwitch,
+          youtubeVideoId: null,
+          youtubeChannelId: null,
+        },
+        publicSpectatorUrl: null,
+      };
     }
 
     const twitchLogin = (() => {
@@ -1369,6 +1399,7 @@ export class LeaguesService {
                 validationStatus: true,
                 platform: true,
               },
+              orderBy: { createdAt: 'desc' },
               take: 12,
             },
           },
@@ -1444,12 +1475,6 @@ export class LeaguesService {
         match.matchRoom,
         probedLive,
       );
-      const mrForProbe = match.matchRoom;
-      const probeTooOld =
-        isLiveStatus(match.status) &&
-        mrForProbe?.streamLastProbeAt != null &&
-        Date.now() - mrForProbe.streamLastProbeAt.getTime() >
-          SCORES_LIVE_STREAM_PROBE_MAX_AGE_MS;
       const liveStream =
         gateStream != null
           ? {
@@ -1458,9 +1483,7 @@ export class LeaguesService {
               youtubeVideoId: gateStream.youtubeVideoId,
               youtubeChannelId: null,
             }
-          : probeTooOld && !probedLive
-            ? null
-            : resolved.liveStream;
+          : resolved.liveStream;
 
       const mr = match.matchRoom;
       const replayWatchAvailable = publicReplayWatchEligibleHeuristic(

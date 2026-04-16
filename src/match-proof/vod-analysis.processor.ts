@@ -394,6 +394,7 @@ export class VodAnalysisProcessor {
           watchUrl,
           room.verificationCode,
           room.roomCode,
+          vodKickoffOffsetApiSec,
         );
         scanProbesUsed = scan.probesUsed;
         scanHitSec = scan.offsetSec;

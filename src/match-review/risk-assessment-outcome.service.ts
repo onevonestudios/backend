@@ -4,6 +4,7 @@ import { PrismaService } from '../database/prisma.service';
 import { CrossValidationService } from '../match-proof/cross-validation.service';
 import { VodAuthoritativeScoresService } from '../match-proof/vod-authoritative-scores.service';
 import { VodPipelineGateService } from '../match-proof/vod-pipeline-gate.service';
+import { VodAnalysisQueueService } from '../match-proof/vod-analysis-queue.service';
 import { MatchGateway } from '../gateway/match.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
 import { MatchResultConfirmedEvent } from '../common/events';
@@ -35,6 +36,7 @@ export class RiskAssessmentOutcomeService {
     private readonly crossValidationService: CrossValidationService,
     private readonly vodAuthoritativeScores: VodAuthoritativeScoresService,
     private readonly vodPipelineGate: VodPipelineGateService,
+    private readonly vodAnalysisQueue: VodAnalysisQueueService,
     private readonly matchGateway: MatchGateway,
     private readonly eventEmitter: EventEmitter2,
     private readonly notificationsService: NotificationsService,
@@ -340,6 +342,11 @@ export class RiskAssessmentOutcomeService {
         undefined,
         true,
       ),
+    );
+
+    await this.vodAnalysisQueue.skipVodForResolvedScores(
+      matchRoomId,
+      'Auto-approved — VOD pipeline finalized',
     );
 
     this.logger.log(`Match ${matchId} auto-approved: ${p1Score}-${p2Score}`);

@@ -1,4 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
+import {
+  ContentAnalysisStatus,
+  StreamPlatform,
+} from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
 
@@ -54,5 +58,54 @@ export class VodAnalysisQueueService {
     });
     this.logger.log(`Enqueued VOD analysis for room ${matchRoomId}`);
     return { ok: true };
+  }
+
+  /**
+   * When scores are mutually agreed or an admin finalizes the result, pending VOD work
+   * should not leave jobs/streams looking "in progress" in UI.
+   */
+  async skipVodForResolvedScores(
+    matchRoomId: string,
+    reason: string,
+  ): Promise<void> {
+    const jobs = this.prisma.vodAnalysisJob;
+    if (jobs) {
+      const jobRes = await jobs.updateMany({
+        where: {
+          matchRoomId,
+          status: { in: ['PENDING', 'PROCESSING'] },
+        },
+        data: {
+          status: 'COMPLETED',
+          lastError: reason.slice(0, 2000),
+          lockedAt: null,
+        },
+      });
+      if (jobRes.count > 0) {
+        this.logger.log(
+          `VOD job cleared for room ${matchRoomId} (${jobRes.count} row(s)): ${reason}`,
+        );
+      }
+    }
+
+    const streamRes = await this.prisma.matchStream.updateMany({
+      where: {
+        matchRoomId,
+        platform: { in: [StreamPlatform.TWITCH, StreamPlatform.YOUTUBE] },
+        contentAnalysisStatus: {
+          in: [ContentAnalysisStatus.PENDING, ContentAnalysisStatus.RUNNING],
+        },
+      },
+      data: {
+        contentAnalysisStatus: ContentAnalysisStatus.SKIPPED,
+        contentAnalysisError: reason.slice(0, 2000),
+        contentAnalysisAt: new Date(),
+      },
+    });
+    if (streamRes.count > 0) {
+      this.logger.log(
+        `Marked ${streamRes.count} in-progress stream analysis row(s) SKIPPED for room ${matchRoomId}`,
+      );
+    }
   }
 }

@@ -22,6 +22,7 @@ import {
   ReviewDecision,
   StreamPlatform,
   ScoreAgreementStatus,
+  ProofValidationStatus,
 } from '@prisma/client';
 import type { MatchRoomSideDto } from './dto/set-stream-presentation.dto';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES, FORFEIT_WINDOW_MINUTES } from '../common/constants/match-room.constants';
@@ -305,7 +306,10 @@ export class MatchRoomService {
   /** Refresh Twitch/YouTube rows to VOD/watch URLs after a match (VODs may lag the end of broadcast). */
   private async syncAllStreamRecordingsForReplay(matchRoomId: string): Promise<void> {
     const streams = await this.prisma.matchStream.findMany({
-      where: { matchRoomId },
+      where: {
+        matchRoomId,
+        validationStatus: { not: ProofValidationStatus.INVALID },
+      },
       select: { id: true, platform: true, streamUrl: true },
     });
     for (const s of streams) {
@@ -334,7 +338,11 @@ export class MatchRoomService {
     await this.ensureImplicitYouTubeStreamsFromActivation(room);
 
     const twitchStreams = await this.prisma.matchStream.findMany({
-      where: { matchRoomId: room.id, platform: StreamPlatform.TWITCH },
+      where: {
+        matchRoomId: room.id,
+        platform: StreamPlatform.TWITCH,
+        validationStatus: { not: ProofValidationStatus.INVALID },
+      },
     });
 
     for (const s of twitchStreams) {
@@ -343,7 +351,11 @@ export class MatchRoomService {
     }
 
     const youtubeStreams = await this.prisma.matchStream.findMany({
-      where: { matchRoomId: room.id, platform: StreamPlatform.YOUTUBE },
+      where: {
+        matchRoomId: room.id,
+        platform: StreamPlatform.YOUTUBE,
+        validationStatus: { not: ProofValidationStatus.INVALID },
+      },
     });
 
     for (const s of youtubeStreams) {
@@ -972,6 +984,24 @@ export class MatchRoomService {
       player1Score,
       player2Score,
       isPlayer1,
+      player1ScoreConfirmedAt: isPlayer1
+        ? now.toISOString()
+        : room.player1ScoreConfirmedAt?.toISOString() ?? null,
+      player2ScoreConfirmedAt: !isPlayer1
+        ? now.toISOString()
+        : room.player2ScoreConfirmedAt?.toISOString() ?? null,
+      player1ConfirmedP1Score: isPlayer1
+        ? player1Score
+        : room.player1ConfirmedP1Score,
+      player1ConfirmedP2Score: isPlayer1
+        ? player2Score
+        : room.player1ConfirmedP2Score,
+      player2ConfirmedP1Score: !isPlayer1
+        ? player1Score
+        : room.player2ConfirmedP1Score,
+      player2ConfirmedP2Score: !isPlayer1
+        ? player2Score
+        : room.player2ConfirmedP2Score,
     });
 
     const otherConfirmedP1 = isPlayer1
@@ -1088,6 +1118,11 @@ export class MatchRoomService {
 
     this.logger.log(
       `Score agreement reached for room ${room.roomCode}: ${player1Score}-${player2Score}`,
+    );
+
+    await this.vodAnalysisQueue.skipVodForResolvedScores(
+      room.id,
+      'Scores agreed — VOD analysis not required',
     );
 
     return { status: 'agreed', player1Score, player2Score };
@@ -1339,7 +1374,8 @@ export class MatchRoomService {
         (s) =>
           s.playerId === playerId &&
           (s.platform === StreamPlatform.TWITCH ||
-            s.platform === StreamPlatform.YOUTUBE),
+            s.platform === StreamPlatform.YOUTUBE) &&
+          s.validationStatus !== ProofValidationStatus.INVALID,
       );
       if (rows.length === 0) return undefined;
       return rows.reduce((a, b) =>

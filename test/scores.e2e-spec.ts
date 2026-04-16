@@ -571,7 +571,7 @@ describe('Scores (e2e)', () => {
     });
   });
 
-  it('GET /leagues/scores/season omits liveStream when streamLastProbeAt is stale', async () => {
+  it('GET /leagues/scores/season falls back to persisted featured stream when streamLastProbeAt is stale', async () => {
     const gameVersion = await appInstance.prisma.gameVersion.findUnique({
       where: { code: 'FC25' },
     });
@@ -676,7 +676,12 @@ describe('Scores (e2e)', () => {
     expect(group).toBeTruthy();
     const row = group.matches.find((m: { id: string }) => m.id === liveMatch.id);
     expect(row).toBeTruthy();
-    expect(row.liveStream).toBeNull();
+    expect(row.liveStream).toEqual({
+      type: 'twitch',
+      twitchChannel: 'old_channel',
+      youtubeVideoId: null,
+      youtubeChannelId: null,
+    });
   });
 
   it('GET /leagues/scores/live/:matchId returns live context when stream is available', async () => {
