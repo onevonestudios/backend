@@ -3,8 +3,9 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { PrismaService } from '../../database/prisma.service';
 import { RiskScoringService } from '../../risk-scoring/risk-scoring.service';
 import { RiskAssessmentOutcomeService } from '../../match-review/risk-assessment-outcome.service';
-import { RiskAction } from '@prisma/client';
+import { RiskAction, ScoreAgreementStatus } from '@prisma/client';
 import { MatchProofSubmittedEvent, MatchRiskAssessedEvent } from '../events';
+import { VodAnalysisQueueService } from '../../match-proof/vod-analysis-queue.service';
 
 @Injectable()
 export class ProofPipelineListener {
@@ -14,6 +15,7 @@ export class ProofPipelineListener {
     private readonly prisma: PrismaService,
     private readonly riskScoringService: RiskScoringService,
     private readonly riskAssessmentOutcome: RiskAssessmentOutcomeService,
+    private readonly vodAnalysisQueue: VodAnalysisQueueService,
   ) {}
 
   @OnEvent('match.proof.submitted')
@@ -29,6 +31,7 @@ export class ProofPipelineListener {
       const room = await this.prisma.matchRoom.findUnique({
         where: { id: matchRoomId },
         select: {
+          scoreAgreementStatus: true,
           match: { select: { player1Id: true, player2Id: true } },
         },
       });
@@ -45,6 +48,19 @@ export class ProofPipelineListener {
           `Room ${matchRoomId}: waiting for other player's proof`,
         );
         return;
+      }
+
+      if (room.scoreAgreementStatus === ScoreAgreementStatus.DISPUTED) {
+        const enq = await this.vodAnalysisQueue.enqueueForRoom(matchRoomId);
+        if (enq.ok) {
+          this.logger.log(
+            `Room ${matchRoomId}: score dispute + both proofs — VOD analysis enqueued`,
+          );
+        } else if (enq.reason) {
+          this.logger.debug(
+            `Room ${matchRoomId}: VOD enqueue skipped after dispute proofs: ${enq.reason}`,
+          );
+        }
       }
 
       this.logger.log(

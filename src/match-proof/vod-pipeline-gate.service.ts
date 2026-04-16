@@ -62,17 +62,20 @@ export class VodPipelineGateService {
       select: { status: true, attempts: true },
     });
 
+    /** No job yet — VOD not enqueued (e.g. until dispute/expiry/both proofs); do not block finalization. */
+    if (!job) {
+      return false;
+    }
+
     const maxCompletedRuns = this.configService.get(
       'VOD_PIPELINE_FALLBACK_MAX_COMPLETED_JOB_RUNS',
     );
     const exhaustedCompletedRuns =
-      job != null &&
       (job.status === VodAnalysisJobStatus.COMPLETED ||
         job.status === VodAnalysisJobStatus.FAILED) &&
       job.attempts >= maxCompletedRuns;
 
     if (
-      !job ||
       job.status === VodAnalysisJobStatus.PENDING ||
       job.status === VodAnalysisJobStatus.PROCESSING
     ) {

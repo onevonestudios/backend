@@ -908,7 +908,6 @@ export class MatchRoomService {
     if (roomForStreams) {
       await this.ensureImplicitTwitchStreamsFromActivation(roomForStreams);
       await this.ensureImplicitYouTubeStreamsFromActivation(roomForStreams);
-      await this.vodAnalysisQueue.enqueueForRoom(room.id);
     }
 
     return { endedAt: now, proofDeadline, scoreConfirmationDeadline };
@@ -1136,14 +1135,12 @@ export class MatchRoomService {
       data: { scoreAgreementStatus: ScoreAgreementStatus.DISPUTED },
     });
 
-    await this.vodAnalysisQueue.enqueueForRoom(room.id);
-
     this.gateway.emitToRoom(room.roomCode, 'room:scores-disputed', {
       roomCode: room.roomCode,
     });
 
     this.logger.log(
-      `Score dispute for room ${room.roomCode} — VOD analysis enqueued`,
+      `Score dispute for room ${room.roomCode} — VOD will enqueue when both players have submitted proof`,
     );
 
     return { status: 'disputed', message: 'Scores do not match. VOD analysis will run.' };
