@@ -12,6 +12,12 @@ import {
   textContainsRoomCode,
   textContainsVerificationCode,
 } from './verification-code-text.util';
+import {
+  parseTwitchHelixDuration,
+  parseYoutubeIso8601Duration,
+  performMatchWindowTemporalValidation,
+  streamMetadataOverlapsMatchWindow,
+} from './stream-validation-temporal.util';
 
 interface StreamMetadata {
   isLive: boolean;
@@ -20,6 +26,8 @@ interface StreamMetadata {
   vodAvailable: boolean;
   streamId: string | null;
   title: string | null;
+  /** Twitch Helix archive duration (seconds); used when `endedAt` is absent. */
+  durationSec?: number | null;
 }
 
 const STREAM_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -155,13 +163,26 @@ export class StreamValidationService {
   async syncTwitchStreamRecording(matchStreamId: string): Promise<void> {
     const stream = await this.prisma.matchStream.findUnique({
       where: { id: matchStreamId },
+      include: {
+        matchRoom: {
+          select: { matchStartedAt: true, matchEndedAt: true },
+        },
+      },
     });
     if (!stream || stream.platform !== StreamPlatform.TWITCH) {
       return;
     }
 
     this.metadataCache.delete(stream.streamUrl);
-    const metadata = await this.fetchTwitchMetadata(stream.streamUrl);
+    const metadata = await this.fetchTwitchMetadata(
+      stream.streamUrl,
+      stream.matchRoom.matchStartedAt && stream.matchRoom.matchEndedAt
+        ? {
+            matchStartedAt: stream.matchRoom.matchStartedAt,
+            matchEndedAt: stream.matchRoom.matchEndedAt,
+          }
+        : undefined,
+    );
     if (!metadata) {
       return;
     }
@@ -196,13 +217,26 @@ export class StreamValidationService {
   async syncYouTubeStreamRecording(matchStreamId: string): Promise<void> {
     const stream = await this.prisma.matchStream.findUnique({
       where: { id: matchStreamId },
+      include: {
+        matchRoom: {
+          select: { matchStartedAt: true, matchEndedAt: true },
+        },
+      },
     });
     if (!stream || stream.platform !== StreamPlatform.YOUTUBE) {
       return;
     }
 
     this.metadataCache.delete(stream.streamUrl);
-    const metadata = await this.fetchYouTubeMetadata(stream.streamUrl);
+    const metadata = await this.fetchYouTubeMetadata(
+      stream.streamUrl,
+      stream.matchRoom.matchStartedAt && stream.matchRoom.matchEndedAt
+        ? {
+            matchStartedAt: stream.matchRoom.matchStartedAt,
+            matchEndedAt: stream.matchRoom.matchEndedAt,
+          }
+        : undefined,
+    );
     if (!metadata?.streamId) {
       return;
     }
@@ -264,7 +298,14 @@ export class StreamValidationService {
 
     let metadata: StreamMetadata | null = null;
     try {
-      metadata = await this.fetchStreamMetadata(stream.platform, stream.streamUrl);
+      metadata = await this.fetchStreamMetadata(
+        stream.platform,
+        stream.streamUrl,
+        {
+          matchStartedAt: stream.matchRoom.matchStartedAt,
+          matchEndedAt: stream.matchRoom.matchEndedAt,
+        },
+      );
     } catch (err) {
       const error = `API error: ${(err as Error).message}`;
       await this.prisma.matchStream.update({
@@ -290,8 +331,13 @@ export class StreamValidationService {
       return { isValid: false, error: 'Could not fetch stream metadata' };
     }
 
-    const validationError = this.performTemporalValidation(
-      metadata,
+    const validationError = performMatchWindowTemporalValidation(
+      {
+        isLive: metadata.isLive,
+        startedAt: metadata.startedAt,
+        endedAt: metadata.endedAt,
+        durationSec: metadata.durationSec,
+      },
       stream.matchRoom.matchStartedAt,
       stream.matchRoom.matchEndedAt,
     );
@@ -317,62 +363,27 @@ export class StreamValidationService {
     return { isValid, error: validationError };
   }
 
-  private performTemporalValidation(
-    metadata: StreamMetadata,
-    matchStartedAt: Date | null,
-    matchEndedAt: Date | null,
-  ): string | undefined {
-    if (!matchStartedAt || !matchEndedAt) return 'Match timing unavailable';
-    if (!metadata.startedAt) return 'Stream start time unknown';
-
-    const graceMs = 5 * 60 * 1000;
-    const earlyEndMs = 2 * 60 * 1000;
-
-    if (metadata.startedAt.getTime() > matchStartedAt.getTime() + graceMs) {
-      return 'Stream started too late (must start within 5 minutes of match start)';
-    }
-
-    if (metadata.endedAt) {
-      if (metadata.endedAt.getTime() < matchEndedAt.getTime() - earlyEndMs) {
-        return 'Stream ended too early (must continue until at least 2 minutes before match end)';
-      }
-
-      const matchDuration = matchEndedAt.getTime() - matchStartedAt.getTime();
-      const overlapStart = Math.max(
-        metadata.startedAt.getTime(),
-        matchStartedAt.getTime(),
-      );
-      const overlapEnd = Math.min(
-        metadata.endedAt.getTime(),
-        matchEndedAt.getTime(),
-      );
-      const overlap = Math.max(0, overlapEnd - overlapStart);
-
-      if (overlap / matchDuration < 0.8) {
-        return 'Stream overlap with match duration is less than 80%';
-      }
-    }
-
-    return undefined;
-  }
-
   private async fetchStreamMetadata(
     platform: StreamPlatform,
     url: string,
+    matchWindow?: { matchStartedAt: Date | null; matchEndedAt: Date | null },
   ): Promise<StreamMetadata | null> {
-    const cached = this.metadataCache.get(url);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.data;
+    const useCache = !matchWindow;
+    if (useCache) {
+      const cached = this.metadataCache.get(url);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.data;
+      }
     }
 
     let metadata: StreamMetadata | null = null;
 
     switch (platform) {
       case StreamPlatform.TWITCH:
-        metadata = await this.fetchTwitchMetadata(url);
+        metadata = await this.fetchTwitchMetadata(url, matchWindow);
         break;
       case StreamPlatform.YOUTUBE:
-        metadata = await this.fetchYouTubeMetadata(url);
+        metadata = await this.fetchYouTubeMetadata(url, matchWindow);
         break;
       default:
         metadata = {
@@ -385,7 +396,7 @@ export class StreamValidationService {
         };
     }
 
-    if (metadata) {
+    if (metadata && useCache) {
       this.metadataCache.set(url, {
         data: metadata,
         expiresAt: Date.now() + STREAM_CACHE_TTL_MS,
@@ -418,35 +429,116 @@ export class StreamValidationService {
     }
   }
 
-  private async fetchTwitchLatestVodForUser(
-    auth: { clientId: string; accessToken: string },
-    userId: string,
-  ): Promise<StreamMetadata | null> {
-    for (const type of ['archive', 'highlight'] as const) {
-      const videosRes = await axios.get('https://api.twitch.tv/helix/videos', {
-        params: { user_id: userId, first: 1, type },
-        headers: {
-          'Client-ID': auth.clientId,
-          Authorization: `Bearer ${auth.accessToken}`,
-        },
-        timeout: 5000,
-      });
-      const vod = videosRes.data?.data?.[0];
-      if (vod) {
-        return {
-          isLive: false,
-          startedAt: new Date(vod.created_at),
-          endedAt: null,
-          vodAvailable: true,
-          streamId: vod.id,
-          title: vod.title,
-        };
+  private helixVodRecordToStreamMetadata(vod: {
+    id: string;
+    created_at: string;
+    title?: string;
+    duration?: string;
+  }): StreamMetadata {
+    const durationSec = parseTwitchHelixDuration(vod.duration);
+    return {
+      isLive: false,
+      startedAt: new Date(vod.created_at),
+      endedAt: null,
+      durationSec,
+      vodAvailable: true,
+      streamId: vod.id,
+      title: vod.title ?? null,
+    };
+  }
+
+  private pickFirstOverlappingStreamMetadata(
+    metas: StreamMetadata[],
+    matchWindow: { matchStartedAt: Date; matchEndedAt: Date },
+  ): StreamMetadata | null {
+    for (const m of metas) {
+      if (
+        streamMetadataOverlapsMatchWindow(
+          {
+            isLive: m.isLive,
+            startedAt: m.startedAt,
+            endedAt: m.endedAt ?? null,
+            durationSec: m.durationSec,
+          },
+          matchWindow.matchStartedAt,
+          matchWindow.matchEndedAt,
+        )
+      ) {
+        return m;
       }
     }
     return null;
   }
 
-  private async fetchTwitchMetadata(url: string): Promise<StreamMetadata | null> {
+  private async fetchTwitchVideoListForUser(
+    auth: { clientId: string; accessToken: string },
+    userId: string,
+    type: 'archive' | 'highlight',
+    first: number,
+  ): Promise<StreamMetadata[]> {
+    const videosRes = await axios.get('https://api.twitch.tv/helix/videos', {
+      params: { user_id: userId, first, type },
+      headers: {
+        'Client-ID': auth.clientId,
+        Authorization: `Bearer ${auth.accessToken}`,
+      },
+      timeout: 5000,
+    });
+    const rows = videosRes.data?.data ?? [];
+    return rows.map((vod: { id: string; created_at: string; title?: string; duration?: string }) =>
+      this.helixVodRecordToStreamMetadata(vod),
+    );
+  }
+
+  /**
+   * Offline channel: recent archives/highlights; when matchWindow is set, first VOD whose
+   * [start, end] overlaps the buffered match window (not merely Helix `first: 1`).
+   */
+  private async fetchTwitchOfflineVodsForChannelUser(
+    auth: { clientId: string; accessToken: string },
+    userId: string,
+    matchWindow?: { matchStartedAt: Date | null; matchEndedAt: Date | null },
+  ): Promise<StreamMetadata | null> {
+    const archives = await this.fetchTwitchVideoListForUser(
+      auth,
+      userId,
+      'archive',
+      20,
+    );
+    const mw =
+      matchWindow?.matchStartedAt && matchWindow?.matchEndedAt
+        ? {
+            matchStartedAt: matchWindow.matchStartedAt,
+            matchEndedAt: matchWindow.matchEndedAt,
+          }
+        : null;
+
+    if (mw) {
+      const fromArchives = this.pickFirstOverlappingStreamMetadata(archives, mw);
+      if (fromArchives) return fromArchives;
+      const highlights = await this.fetchTwitchVideoListForUser(
+        auth,
+        userId,
+        'highlight',
+        15,
+      );
+      return this.pickFirstOverlappingStreamMetadata(highlights, mw);
+    }
+
+    if (archives.length > 0) return archives[0]!;
+    const highlights = await this.fetchTwitchVideoListForUser(
+      auth,
+      userId,
+      'highlight',
+      5,
+    );
+    return highlights[0] ?? null;
+  }
+
+  private async fetchTwitchMetadata(
+    url: string,
+    matchWindow?: { matchStartedAt: Date | null; matchEndedAt: Date | null },
+  ): Promise<StreamMetadata | null> {
     const parsed = this.parseTwitchUrl(url);
     if (!parsed) return null;
 
@@ -476,14 +568,7 @@ export class StreamValidationService {
             title: null,
           };
         }
-        return {
-          isLive: false,
-          startedAt: new Date(vod.created_at),
-          endedAt: null,
-          vodAvailable: true,
-          streamId: vod.id,
-          title: vod.title,
-        };
+        return this.helixVodRecordToStreamMetadata(vod);
       }
 
       const channelName = parsed.login;
@@ -518,7 +603,11 @@ export class StreamValidationService {
       });
       const userId = usersRes.data?.data?.[0]?.id;
       if (userId) {
-        const fromList = await this.fetchTwitchLatestVodForUser(auth, userId);
+        const fromList = await this.fetchTwitchOfflineVodsForChannelUser(
+          auth,
+          userId,
+          matchWindow,
+        );
         if (fromList) return fromList;
       }
 
@@ -659,6 +748,7 @@ export class StreamValidationService {
     videoId: string | null;
     startedAt: Date | null;
     endedAt: Date | null;
+    lengthSeconds: number | null;
   } | null {
     const needles = [
       'var ytInitialPlayerResponse = ',
@@ -703,12 +793,23 @@ export class StreamValidationService {
               return Number.isNaN(ms) ? null : new Date(ms);
             })()
           : null;
+        const lenRaw = details.lengthSeconds;
+        const lengthSeconds =
+          typeof lenRaw === 'string'
+            ? parseInt(lenRaw, 10)
+            : typeof lenRaw === 'number'
+              ? lenRaw
+              : null;
         return {
           isLive: isLive || isLiveNow,
           title,
           videoId,
           startedAt,
           endedAt,
+          lengthSeconds:
+            lengthSeconds != null && !Number.isNaN(lengthSeconds)
+              ? lengthSeconds
+              : null,
         };
       } catch {
         continue;
@@ -803,6 +904,7 @@ export class StreamValidationService {
     title: string | null;
     startedAt: Date | null;
     endedAt: Date | null;
+    durationSec: number | null;
   } {
     const fromPlayer = this.parseYtInitialPlayerResponse(html);
 
@@ -840,12 +942,18 @@ export class StreamValidationService {
       return Number.isNaN(ms) ? null : new Date(ms);
     };
 
+    const lenMatch = html.match(/"lengthSeconds"\s*:\s*"(\d+)"/);
+    const durationSec =
+      fromPlayer?.lengthSeconds ??
+      (lenMatch?.[1] ? parseInt(lenMatch[1], 10) : null);
     return {
       isLive,
       title,
       startedAt:
         fromPlayer?.startedAt ?? pickIso('actualStartTime'),
       endedAt: fromPlayer?.endedAt ?? pickIso('actualEndTime'),
+      durationSec:
+        durationSec != null && !Number.isNaN(durationSec) ? durationSec : null,
     };
   }
 
@@ -1128,6 +1236,7 @@ export class StreamValidationService {
         isLive: parsed.isLive,
         startedAt: parsed.startedAt,
         endedAt: parsed.endedAt,
+        durationSec: parsed.durationSec,
         vodAvailable: !parsed.isLive && !!parsed.title,
         streamId: videoId,
         title: parsed.title,
@@ -1142,11 +1251,45 @@ export class StreamValidationService {
 
   private async fetchYouTubeMetadataForChannelIdKeyless(
     channelId: string,
+    matchWindow?: { matchStartedAt: Date | null; matchEndedAt: Date | null },
   ): Promise<StreamMetadata | null> {
     const ids = await this.youtubeRecentVideoIdsFromChannelFeed(
       channelId.trim(),
-      15,
+      20,
     );
+    const mw =
+      matchWindow?.matchStartedAt && matchWindow?.matchEndedAt
+        ? {
+            matchStartedAt: matchWindow.matchStartedAt,
+            matchEndedAt: matchWindow.matchEndedAt,
+          }
+        : null;
+
+    if (mw) {
+      for (const vid of ids) {
+        const meta = await this.fetchYouTubeWatchVideoMetadata(vid);
+        if (!meta?.title) continue;
+        if (
+          streamMetadataOverlapsMatchWindow(
+            {
+              isLive: meta.isLive,
+              startedAt: meta.startedAt,
+              endedAt: meta.endedAt,
+              durationSec: meta.durationSec,
+            },
+            mw.matchStartedAt,
+            mw.matchEndedAt,
+          )
+        ) {
+          return {
+            ...meta,
+            vodAvailable: !meta.isLive && !!meta.title,
+          };
+        }
+      }
+      return null;
+    }
+
     for (const vid of ids) {
       const meta = await this.fetchYouTubeWatchVideoMetadata(vid);
       if (!meta) continue;
@@ -1169,9 +1312,47 @@ export class StreamValidationService {
     return null;
   }
 
+  private youTubeDataApiVideoToStreamMetadata(video: {
+    id?: string;
+    snippet?: {
+      title?: string;
+      liveBroadcastContent?: string;
+      publishedAt?: string;
+    };
+    liveStreamingDetails?: {
+      actualStartTime?: string;
+      actualEndTime?: string;
+    };
+    contentDetails?: { duration?: string };
+  }): StreamMetadata | null {
+    if (!video?.id || !video.snippet) return null;
+    const isLive = video.snippet.liveBroadcastContent === 'live';
+    const liveDetails = video.liveStreamingDetails;
+    const durationSec = parseYoutubeIso8601Duration(
+      video.contentDetails?.duration,
+    );
+    const startedAt = liveDetails?.actualStartTime
+      ? new Date(liveDetails.actualStartTime)
+      : video.snippet.publishedAt
+        ? new Date(video.snippet.publishedAt)
+        : null;
+    return {
+      isLive,
+      startedAt,
+      endedAt: liveDetails?.actualEndTime
+        ? new Date(liveDetails.actualEndTime)
+        : null,
+      durationSec: durationSec ?? null,
+      vodAvailable: !isLive && !!video.snippet.title,
+      streamId: video.id,
+      title: video.snippet.title || null,
+    };
+  }
+
   private async fetchYouTubeChannelLatestDataApi(
     channelId: string,
     apiKey: string,
+    matchWindow?: { matchStartedAt: Date | null; matchEndedAt: Date | null },
   ): Promise<StreamMetadata | null> {
     try {
       const search = await axios.get(
@@ -1182,7 +1363,7 @@ export class StreamValidationService {
             channelId: channelId.trim(),
             order: 'date',
             type: 'video',
-            maxResults: 5,
+            maxResults: 15,
             key: apiKey,
           },
           timeout: 8000,
@@ -1196,45 +1377,56 @@ export class StreamValidationService {
       const res = await axios.get('https://www.googleapis.com/youtube/v3/videos', {
         params: {
           id: videoIds.join(','),
-          part: 'snippet,liveStreamingDetails',
+          part: 'snippet,liveStreamingDetails,contentDetails',
           key: apiKey,
         },
         timeout: 8000,
       });
-      for (const video of res.data?.items ?? []) {
+      const items = res.data?.items ?? [];
+      const metas: StreamMetadata[] = [];
+      for (const video of items) {
+        const m = this.youTubeDataApiVideoToStreamMetadata(video);
+        if (m) metas.push(m);
+      }
+
+      const mw =
+        matchWindow?.matchStartedAt && matchWindow?.matchEndedAt
+          ? {
+              matchStartedAt: matchWindow.matchStartedAt,
+              matchEndedAt: matchWindow.matchEndedAt,
+            }
+          : null;
+
+      if (mw) {
+        const picked = this.pickFirstOverlappingStreamMetadata(metas, mw);
+        if (picked) {
+          return {
+            ...picked,
+            vodAvailable: !picked.isLive && !!picked.title,
+          };
+        }
+        return null;
+      }
+
+      for (const video of items) {
         const isLive = video?.snippet?.liveBroadcastContent === 'live';
         if (!isLive && video?.snippet?.title) {
-          const liveDetails = video.liveStreamingDetails;
-          return {
-            isLive: false,
-            startedAt: liveDetails?.actualStartTime
-              ? new Date(liveDetails.actualStartTime)
-              : null,
-            endedAt: liveDetails?.actualEndTime
-              ? new Date(liveDetails.actualEndTime)
-              : null,
-            vodAvailable: true,
-            streamId: video.id,
-            title: video.snippet?.title || null,
-          };
+          const m = this.youTubeDataApiVideoToStreamMetadata(video);
+          if (m)
+            return {
+              ...m,
+              vodAvailable: true,
+            };
         }
       }
       const v = res.data?.items?.[0];
       if (v?.id && v?.snippet?.title) {
-        const isLive = v.snippet?.liveBroadcastContent === 'live';
-        const liveDetails = v.liveStreamingDetails;
-        return {
-          isLive,
-          startedAt: liveDetails?.actualStartTime
-            ? new Date(liveDetails.actualStartTime)
-            : null,
-          endedAt: liveDetails?.actualEndTime
-            ? new Date(liveDetails.actualEndTime)
-            : null,
-          vodAvailable: !isLive,
-          streamId: v.id,
-          title: v.snippet?.title || null,
-        };
+        const m = this.youTubeDataApiVideoToStreamMetadata(v);
+        if (m)
+          return {
+            ...m,
+            vodAvailable: !m.isLive,
+          };
       }
     } catch (err) {
       this.logger.warn(
@@ -1246,6 +1438,7 @@ export class StreamValidationService {
 
   private async fetchYouTubeMetadataForChannel(
     channelId: string,
+    matchWindow?: { matchStartedAt: Date | null; matchEndedAt: Date | null },
   ): Promise<StreamMetadata | null> {
     const mode = this.youtubeStreamSource();
     const apiKey = (
@@ -1256,13 +1449,17 @@ export class StreamValidationService {
       const fromApi = await this.fetchYouTubeChannelLatestDataApi(
         channelId,
         apiKey,
+        matchWindow,
       );
       if (fromApi) return fromApi;
       if (mode === 'data_api') return null;
     }
 
     if (mode === 'keyless' || mode === 'both') {
-      return this.fetchYouTubeMetadataForChannelIdKeyless(channelId);
+      return this.fetchYouTubeMetadataForChannelIdKeyless(
+        channelId,
+        matchWindow,
+      );
     }
     return null;
   }
@@ -1282,7 +1479,7 @@ export class StreamValidationService {
       const res = await axios.get('https://www.googleapis.com/youtube/v3/videos', {
         params: {
           id: videoId,
-          part: 'snippet,liveStreamingDetails',
+          part: 'snippet,liveStreamingDetails,contentDetails',
           key: apiKey,
         },
         timeout: 5000,
@@ -1291,20 +1488,12 @@ export class StreamValidationService {
       const video = res.data?.items?.[0];
       if (!video) return null;
 
-      const liveDetails = video.liveStreamingDetails;
-      const isLive = video.snippet?.liveBroadcastContent === 'live';
-
+      const m = this.youTubeDataApiVideoToStreamMetadata(video);
+      if (!m) return null;
       return {
-        isLive,
-        startedAt: liveDetails?.actualStartTime
-          ? new Date(liveDetails.actualStartTime)
-          : null,
-        endedAt: liveDetails?.actualEndTime
-          ? new Date(liveDetails.actualEndTime)
-          : null,
-        vodAvailable: !isLive && !!video.snippet?.title,
+        ...m,
         streamId: videoId,
-        title: video.snippet?.title || null,
+        vodAvailable: !m.isLive && !!video.snippet?.title,
       };
     } catch (err) {
       this.logger.warn(
@@ -1326,6 +1515,7 @@ export class StreamValidationService {
 
   private async fetchYouTubeMetadata(
     url: string,
+    matchWindow?: { matchStartedAt: Date | null; matchEndedAt: Date | null },
   ): Promise<StreamMetadata | null> {
     const channelId = this.parseYoutubeChannelIdFromUrl(url);
     if (channelId) {
@@ -1339,7 +1529,7 @@ export class StreamValidationService {
         );
         return null;
       }
-      return this.fetchYouTubeMetadataForChannel(channelId);
+      return this.fetchYouTubeMetadataForChannel(channelId, matchWindow);
     }
 
     const mode = this.youtubeStreamSource();

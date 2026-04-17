@@ -435,7 +435,7 @@ export class MatchRoomService {
 
     const broadcastReplayUrl = enriched.streamFeaturedYoutubeVideoId
       ? `https://www.youtube.com/watch?v=${enriched.streamFeaturedYoutubeVideoId}`
-      : null;
+      : enriched.player1ReplayUrl ?? enriched.player2ReplayUrl ?? null;
 
     steps.push(
       `Resolved URLs — P1: ${enriched.player1ReplayUrl ?? '—'}, P2: ${enriched.player2ReplayUrl ?? '—'}, broadcast: ${broadcastReplayUrl ?? '—'}`,

@@ -1,0 +1,135 @@
+import {
+  parseTwitchHelixDuration,
+  parseYoutubeIso8601Duration,
+  computeEffectiveStreamEndUtcMs,
+  performMatchWindowTemporalValidation,
+  streamMetadataOverlapsMatchWindow,
+} from './stream-validation-temporal.util';
+
+describe('parseTwitchHelixDuration', () => {
+  it('parses h/m/s segments', () => {
+    expect(parseTwitchHelixDuration('3h44m21s')).toBe(3 * 3600 + 44 * 60 + 21);
+    expect(parseTwitchHelixDuration('45m')).toBe(45 * 60);
+    expect(parseTwitchHelixDuration('32s')).toBe(32);
+  });
+
+  it('returns null for empty', () => {
+    expect(parseTwitchHelixDuration('')).toBeNull();
+    expect(parseTwitchHelixDuration(undefined)).toBeNull();
+  });
+});
+
+describe('parseYoutubeIso8601Duration', () => {
+  it('parses PT form', () => {
+    expect(parseYoutubeIso8601Duration('PT1H2M10S')).toBe(3600 + 120 + 10);
+    expect(parseYoutubeIso8601Duration('PT15M')).toBe(900);
+    expect(parseYoutubeIso8601Duration('PT45S')).toBe(45);
+  });
+});
+
+describe('computeEffectiveStreamEndUtcMs', () => {
+  const start = new Date('2026-04-16T12:00:00.000Z');
+
+  it('uses endedAt when set', () => {
+    const end = new Date('2026-04-16T13:00:00.000Z');
+    expect(
+      computeEffectiveStreamEndUtcMs({
+        startedAt: start,
+        endedAt: end,
+        durationSec: 999,
+      }),
+    ).toBe(end.getTime());
+  });
+
+  it('uses duration when endedAt missing', () => {
+    expect(
+      computeEffectiveStreamEndUtcMs({
+        startedAt: start,
+        endedAt: null,
+        durationSec: 3600,
+      }),
+    ).toBe(start.getTime() + 3600_000);
+  });
+});
+
+describe('performMatchWindowTemporalValidation', () => {
+  const matchStart = new Date('2026-04-16T12:00:00.000Z');
+  const matchEnd = new Date('2026-04-16T12:30:00.000Z');
+
+  it('rejects offline VOD starting long before match without overlap', () => {
+    const err = performMatchWindowTemporalValidation(
+      {
+        isLive: false,
+        startedAt: new Date('2026-04-10T12:00:00.000Z'),
+        endedAt: null,
+        durationSec: 3600,
+      },
+      matchStart,
+      matchEnd,
+    );
+    expect(err).toBeDefined();
+  });
+
+  it('accepts live stream that starts on time', () => {
+    expect(
+      performMatchWindowTemporalValidation(
+        {
+          isLive: true,
+          startedAt: new Date('2026-04-16T12:02:00.000Z'),
+          endedAt: null,
+        },
+        matchStart,
+        matchEnd,
+      ),
+    ).toBeUndefined();
+  });
+
+  it('requires duration or end for offline overlap fraction', () => {
+    const err = performMatchWindowTemporalValidation(
+      {
+        isLive: false,
+        startedAt: matchStart,
+        endedAt: null,
+        durationSec: null,
+      },
+      matchStart,
+      matchEnd,
+    );
+    expect(err).toBe(
+      'Cannot verify stream covers this match (no end time or duration)',
+    );
+  });
+});
+
+describe('streamMetadataOverlapsMatchWindow', () => {
+  const ms = new Date('2026-04-16T12:00:00.000Z');
+  const me = new Date('2026-04-16T12:30:00.000Z');
+
+  it('returns true when intervals overlap buffered window', () => {
+    expect(
+      streamMetadataOverlapsMatchWindow(
+        {
+          isLive: false,
+          startedAt: new Date('2026-04-16T11:50:00.000Z'),
+          endedAt: new Date('2026-04-16T12:40:00.000Z'),
+        },
+        ms,
+        me,
+      ),
+    ).toBe(true);
+  });
+
+  it('returns false when archive ends before match window', () => {
+    expect(
+      streamMetadataOverlapsMatchWindow(
+        {
+          isLive: false,
+          startedAt: new Date('2026-04-16T10:00:00.000Z'),
+          endedAt: new Date('2026-04-16T11:00:00.000Z'),
+        },
+        ms,
+        me,
+      ),
+    ).toBe(false);
+  });
+});

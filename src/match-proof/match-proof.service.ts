@@ -116,6 +116,7 @@ export class MatchProofService {
             platform: true,
             streamUrl: true,
             createdAt: true,
+            validationStatus: true,
           },
           orderBy: { createdAt: 'desc' },
         },
@@ -198,7 +199,16 @@ export class MatchProofService {
       );
     }
 
-    const stream = rows.reduce((a, b) =>
+    const validRows = rows.filter(
+      (s) => s.validationStatus === ProofValidationStatus.VALID,
+    );
+    if (validRows.length === 0) {
+      throw new BadRequestException(
+        'No stream broadcast is validated for this match window. Submit a screenshot or video instead, or ensure your Twitch/YouTube archive covers the scheduled match.',
+      );
+    }
+
+    const stream = validRows.reduce((a, b) =>
       a.createdAt.getTime() >= b.createdAt.getTime() ? a : b,
     );
 
