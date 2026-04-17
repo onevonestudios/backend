@@ -17,6 +17,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole, ReviewDecision } from '@prisma/client';
 import { MatchReviewService } from './match-review.service';
 import { UpdateStreamVodKickoffDto } from './dto/update-stream-vod-kickoff.dto';
+import { ReanalyzeVodDto } from './dto/reanalyze-vod.dto';
 import { ConfigService } from '../config/config.service';
 import { response } from '../common/utils/response.util';
 
@@ -87,8 +88,14 @@ export class MatchReviewController {
     summary:
       'Re-enqueue VOD content analysis (verification OCR, score timeline) for this match room',
   })
-  async reanalyzeVod(@Param('matchRoomId') matchRoomId: string) {
-    const result = await this.matchReviewService.enqueueVodReanalysisForAdmin(matchRoomId);
+  async reanalyzeVod(
+    @Param('matchRoomId') matchRoomId: string,
+    @Body() body: ReanalyzeVodDto,
+  ) {
+    const result = await this.matchReviewService.enqueueVodReanalysisForAdmin(
+      matchRoomId,
+      body,
+    );
     return response(result, 'VOD reanalysis');
   }
 

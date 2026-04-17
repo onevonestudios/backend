@@ -93,6 +93,7 @@ export class VodAnalysisProcessor {
     try {
       await this.runAnalysisForRoom(job.matchRoomId, {
         forceReanalysis: job.lastError === VOD_FORCE_REANALYZE_SENTINEL,
+        targetPlayerId: job.targetPlayerId ?? null,
       });
       await jobs.update({
         where: { id: job.id },
@@ -191,7 +192,7 @@ export class VodAnalysisProcessor {
 
   private async runAnalysisForRoom(
     matchRoomId: string,
-    options?: { forceReanalysis?: boolean },
+    options?: { forceReanalysis?: boolean; targetPlayerId?: string | null },
   ): Promise<void> {
     let room = await this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
@@ -241,12 +242,15 @@ export class VodAnalysisProcessor {
     // The VOD archive URL is often not available immediately after the broadcast ends, so
     // the first analysis run (30s after match end) can find all streams still PENDING.
     // Syncing here lets each retry attempt pull a fresh VOD URL and re-validate.
-    const pendingStreams = room.streams.filter(
-      (s) =>
+    const targetPid = options?.targetPlayerId ?? null;
+    const pendingStreams = room.streams.filter((s) => {
+      if (targetPid && s.playerId !== targetPid) return false;
+      return (
         s.validationStatus === ProofValidationStatus.PENDING &&
         (s.platform === StreamPlatform.TWITCH ||
-          s.platform === StreamPlatform.YOUTUBE),
-    );
+          s.platform === StreamPlatform.YOUTUBE)
+      );
+    });
     if (pendingStreams.length > 0) {
       this.logger.log(
         `Room ${matchRoomId}: attempting to sync ${pendingStreams.length} PENDING stream(s) before VOD analysis`,
@@ -279,12 +283,20 @@ export class VodAnalysisProcessor {
       }
     }
 
-    const validStreams = room.streams.filter(
+    let validStreams = room.streams.filter(
       (s) =>
         s.validationStatus === ProofValidationStatus.VALID &&
         (s.platform === StreamPlatform.TWITCH ||
           s.platform === StreamPlatform.YOUTUBE),
     );
+    if (targetPid) {
+      validStreams = validStreams.filter((s) => s.playerId === targetPid);
+      if (validStreams.length === 0) {
+        throw new Error(
+          'No VALID Twitch/YouTube stream for the selected player — check URL validation or choose “All streams”.',
+        );
+      }
+    }
 
     const { player1Id, player2Id } = room.match;
     const gamingLinks = await this.prisma.gamingPlatformLink.findMany({
@@ -333,10 +345,17 @@ export class VodAnalysisProcessor {
       points: import('./score-timeline.util').ScoreTimelinePoint[];
     }> = [];
 
+    const replayMatchWindow = {
+      matchStartedAt: room.matchStartedAt,
+      matchEndedAt: room.matchEndedAt,
+    };
+
     for (const stream of validStreams) {
       let watchUrl = await this.streamValidation.resolveReplayWatchUrl(
         stream.platform,
         stream.streamUrl,
+        false,
+        replayMatchWindow,
       );
       if (!watchUrl) {
         await this.prisma.matchStream.update({

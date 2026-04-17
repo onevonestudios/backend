@@ -791,6 +791,7 @@ export class LeaguesService {
           select: {
             livePlayer1Score: true,
             livePlayer2Score: true,
+            matchStartedAt: true,
             matchEndedAt: true,
             player1Side: true,
             player2Side: true,
@@ -975,6 +976,8 @@ export class LeaguesService {
 
   private async resolvePublicReplayStreamPayload(
     room: {
+      matchStartedAt: Date | null;
+      matchEndedAt: Date | null;
       player1StreamPlatform: StreamPlatform | null;
       player1StreamSubject: string | null;
       player1StreamActivatedAt: Date | null;
@@ -992,6 +995,14 @@ export class LeaguesService {
     player1Id: string,
     player2Id: string,
   ): Promise<PublicSpectatorLiveStreamPayload | null> {
+    const replayMatchWindow =
+      room.matchStartedAt && room.matchEndedAt
+        ? {
+            matchStartedAt: room.matchStartedAt,
+            matchEndedAt: room.matchEndedAt,
+          }
+        : undefined;
+
     const tryResolve = async (
       playerId: string,
       platform: StreamPlatform | null,
@@ -1014,6 +1025,7 @@ export class LeaguesService {
         s.platform,
         s.streamUrl,
         false,
+        replayMatchWindow,
       );
       return parseReplayWatchUrlToEmbed(url);
     };

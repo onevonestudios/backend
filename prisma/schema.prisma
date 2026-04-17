@@ -1644,6 +1644,8 @@ model VodAnalysisJob {
   attempts     Int                  @default(0)
   lastError    String?              @db.Text
   lockedAt     DateTime?
+  /// When set, only {@link MatchStream} rows with this `playerId` are analyzed (admin targeted re-run).
+  targetPlayerId String?
   createdAt    DateTime             @default(now())
   updatedAt    DateTime             @updatedAt
 

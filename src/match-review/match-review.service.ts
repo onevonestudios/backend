@@ -22,7 +22,10 @@ import { MatchGateway } from '../gateway/match.gateway';
 import { CronSchedule } from '../common/constants/cron-schedule';
 import { MatchRoomService } from '../match-room/match-room.service';
 import { RiskScoringService } from '../risk-scoring/risk-scoring.service';
-import { RiskAssessmentOutcomeService } from './risk-assessment-outcome.service';
+import {
+  RiskAssessmentOutcomeService,
+  SOFT_FLAG_AUTO_APPROVE_DELAY_MS,
+} from './risk-assessment-outcome.service';
 import { VodAnalysisQueueService } from '../match-proof/vod-analysis-queue.service';
 import { VodAuthoritativeScoresService } from '../match-proof/vod-authoritative-scores.service';
 import { VodPipelineGateService } from '../match-proof/vod-pipeline-gate.service';
@@ -576,19 +579,42 @@ export class MatchReviewService {
 
   /**
    * Re-queue VOD content analysis (admin). Worker picks up within ~30s.
+   * Optional `targetPlayerId` limits analysis to that player's Twitch/YouTube stream row(s).
    */
-  async enqueueVodReanalysisForAdmin(matchRoomId: string): Promise<{
+  async enqueueVodReanalysisForAdmin(
+    matchRoomId: string,
+    body?: { targetPlayerId?: string | null },
+  ): Promise<{
     enqueued: boolean;
     message: string;
   }> {
     const room = await this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
-      select: { id: true },
+      select: {
+        id: true,
+        match: { select: { player1Id: true, player2Id: true } },
+      },
     });
     if (!room) throw new NotFoundException('Match room not found');
 
+    let targetPlayerId: string | null = null;
+    const raw = body?.targetPlayerId;
+    if (raw != null && String(raw).trim() !== '') {
+      const pid = String(raw).trim();
+      if (
+        pid !== room.match.player1Id &&
+        pid !== room.match.player2Id
+      ) {
+        throw new BadRequestException(
+          'targetPlayerId must be this match’s player 1 or player 2',
+        );
+      }
+      targetPlayerId = pid;
+    }
+
     const result = await this.vodAnalysisQueue.enqueueForRoom(matchRoomId, {
       force: true,
+      targetPlayerId,
     });
     if (!result.ok) {
       return {
@@ -596,11 +622,19 @@ export class MatchReviewService {
         message: result.reason ?? 'Could not enqueue VOD analysis job.',
       };
     }
-    this.logger.log(`Admin re-queued VOD analysis for room ${matchRoomId}`);
+    const scope =
+      targetPlayerId == null
+        ? 'all streams'
+        : targetPlayerId === room.match.player1Id
+          ? 'player 1 stream only'
+          : 'player 2 stream only';
+    this.logger.log(
+      `Admin re-queued VOD analysis for room ${matchRoomId} (${scope})`,
+    );
     return {
       enqueued: true,
       message:
-        'VOD analysis job set to PENDING. The worker runs about every 30 seconds; refresh this dialog to see updated stream summaries.',
+        `VOD analysis job set to PENDING (${scope}). The worker runs about every 30 seconds; refresh this dialog to see updated stream summaries.`,
     };
   }
 
@@ -651,13 +685,27 @@ export class MatchReviewService {
           matchRoom.id,
           { disputeContext: isDisputed },
         );
+        const mustUseVod =
+          await this.vodAuthoritativeScores.requiresAuthoritativeVodScoresForSystemConfirmation(
+            matchRoom.id,
+          );
+        if (mustUseVod && !vodScores) {
+          this.logger.warn(
+            `Soft-flag auto-approve skipped for ${matchId}: authoritative VOD/OCR score still unavailable — extending review window`,
+          );
+          await this.prisma.matchReview.update({
+            where: { id: review.id },
+            data: {
+              autoApproveAt: new Date(
+                now.getTime() + SOFT_FLAG_AUTO_APPROVE_DELAY_MS,
+              ),
+            },
+          });
+          continue;
+        }
+
         const p1 = vodScores?.player1Score ?? matchRoom.livePlayer1Score;
         const p2 = vodScores?.player2Score ?? matchRoom.livePlayer2Score;
-        if (isDisputed && !vodScores) {
-          this.logger.warn(
-            `Soft-flag auto-approve ${matchId}: match was DISPUTED but VOD could not resolve score — using live ${p1}-${p2}`,
-          );
-        }
 
         await this.prisma.matchReview.update({
           where: { id: review.id },

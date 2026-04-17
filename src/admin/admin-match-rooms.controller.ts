@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Param,
@@ -18,12 +19,12 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { response } from '../common/utils/response.util';
 import type { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
-import { VodAnalysisQueueService } from '../match-proof/vod-analysis-queue.service';
 import {
   MatchRoomService,
   type AdminMatchRoomSearchFilters,
 } from '../match-room/match-room.service';
 import { MatchReviewService } from '../match-review/match-review.service';
+import { ReanalyzeVodDto } from '../match-review/dto/reanalyze-vod.dto';
 
 const MATCH_STATUSES = Object.values(MatchStatus);
 const ROOM_STATUSES = Object.values(MatchRoomStatus);
@@ -76,7 +77,6 @@ function parseAdminMatchRoomSearchFilters(
 @ApiBearerAuth('JWT-auth')
 export class AdminMatchRoomsController {
   constructor(
-    private readonly vodAnalysisQueue: VodAnalysisQueueService,
     private readonly matchRoomService: MatchRoomService,
     private readonly matchReviewService: MatchReviewService,
   ) {}
@@ -141,22 +141,13 @@ export class AdminMatchRoomsController {
   })
   async reanalyzeVod(
     @Param('matchRoomId') matchRoomId: string,
+    @Body() body: ReanalyzeVodDto,
   ): Promise<ApiResponseInterface<{ enqueued: boolean; message: string }>> {
-    const r = await this.vodAnalysisQueue.enqueueForRoom(matchRoomId, {
-      force: true,
-    });
-    if (!r.ok) {
-      return response(
-        { enqueued: false, message: r.reason ?? 'Enqueue failed' },
-        'VOD analysis not enqueued',
-      );
-    }
     return response(
-      {
-        enqueued: true,
-        message:
-          'VOD analysis job queued (PENDING). Worker runs about every 30 seconds.',
-      },
+      await this.matchReviewService.enqueueVodReanalysisForAdmin(
+        matchRoomId,
+        body,
+      ),
       'VOD analysis job enqueued',
     );
   }

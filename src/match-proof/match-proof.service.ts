@@ -216,6 +216,10 @@ export class MatchProofService {
       stream.platform,
       stream.streamUrl,
       true,
+      {
+        matchStartedAt: room.matchStartedAt,
+        matchEndedAt: room.matchEndedAt,
+      },
     );
 
     const rawStream = stream.streamUrl.trim();

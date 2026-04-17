@@ -1393,6 +1393,11 @@ export class MatchRoomService {
       );
     };
 
+    const replayMatchWindow = {
+      matchStartedAt: room.matchStartedAt,
+      matchEndedAt: room.matchEndedAt,
+    };
+
     if (
       room.player1StreamPlatform === StreamPlatform.TWITCH ||
       room.player1StreamPlatform === StreamPlatform.YOUTUBE
@@ -1403,6 +1408,7 @@ export class MatchRoomService {
           s.platform,
           s.streamUrl,
           opts.bypassCache,
+          replayMatchWindow,
         );
       }
     }
@@ -1417,6 +1423,7 @@ export class MatchRoomService {
           s.platform,
           s.streamUrl,
           opts.bypassCache,
+          replayMatchWindow,
         );
       }
     }

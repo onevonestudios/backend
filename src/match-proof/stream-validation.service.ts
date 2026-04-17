@@ -1619,11 +1619,16 @@ export class StreamValidationService {
    * Public watch URL for the stream as VOD (Twitch archive) or YouTube video.
    * Twitch: only when a VOD exists (not while live — live stream id is not a video id).
    * YouTube: same watch URL as the submitted broadcast (live or archive).
+   *
+   * When {@link matchWindow} is set (post-match), channel-style URLs resolve using the same
+   * overlap rules as sync/validation — without it, Twitch would pick the channel’s latest archive
+   * and mis-attribute replays to players who did not broadcast this match.
    */
   async resolveReplayWatchUrl(
     platform: StreamPlatform,
     streamUrl: string,
     bypassCache = false,
+    matchWindow?: { matchStartedAt: Date | null; matchEndedAt: Date | null },
   ): Promise<string | null> {
     if (bypassCache) {
       this.metadataCache.delete(streamUrl);
@@ -1645,7 +1650,7 @@ export class StreamValidationService {
       }
     }
     try {
-      const m = await this.fetchStreamMetadata(platform, streamUrl);
+      const m = await this.fetchStreamMetadata(platform, streamUrl, matchWindow);
       if (!m?.streamId) return null;
       if (platform === StreamPlatform.YOUTUBE) {
         return `https://www.youtube.com/watch?v=${m.streamId}`;

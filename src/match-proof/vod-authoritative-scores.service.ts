@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
+import { ResultStatus, StreamPlatform } from '@prisma/client';
 import { vodBroadcastToPlayerScores } from './vod-gaming-identity.util';
 
 export type VodAuthoritativeScores = {
@@ -25,6 +26,39 @@ export class VodAuthoritativeScoresService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
   ) {}
+
+  /**
+   * When true, system auto-confirmation (risk AUTO_APPROVE, soft-flag override, soft-flag expiry)
+   * must not use live scores alone — {@link resolveForRoom} must return scores (VOD/OCR passed
+   * trust gates including confidence). Otherwise the match should stay unconfirmed and admin
+   * review should handle it.
+   */
+  async requiresAuthoritativeVodScoresForSystemConfirmation(
+    matchRoomId: string,
+  ): Promise<boolean> {
+    if (!this.configService.get('VOD_ANALYSIS_ENABLED')) {
+      return false;
+    }
+
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
+      select: {
+        match: { select: { result: { select: { status: true } } } },
+      },
+    });
+
+    if (room?.match?.result?.status === ResultStatus.DISPUTED) {
+      return true;
+    }
+
+    const n = await this.prisma.matchStream.count({
+      where: {
+        matchRoomId,
+        platform: { in: [StreamPlatform.TWITCH, StreamPlatform.YOUTUBE] },
+      },
+    });
+    return n > 0;
+  }
 
   async resolveForRoom(
     matchRoomId: string,

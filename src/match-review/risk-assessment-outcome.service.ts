@@ -17,7 +17,8 @@ import {
   NotificationType,
 } from '@prisma/client';
 
-const SOFT_FLAG_AUTO_APPROVE_DELAY_MS = 4 * 60 * 60 * 1000;
+/** Same window as SOFT_FLAG review auto-approve; reused when bumping expiry if VOD is still untrusted. */
+export const SOFT_FLAG_AUTO_APPROVE_DELAY_MS = 4 * 60 * 60 * 1000;
 
 /** Stored on MatchReview.closedReason when a later AUTO_APPROVE supersedes a pending admin row. */
 export const MATCH_REVIEW_CLOSED_SUPERSEDED_AUTO = 'SUPERSEDED_BY_AUTO_APPROVE';
@@ -96,7 +97,16 @@ export class RiskAssessmentOutcomeService {
    * so the match can be manually reviewed and result confirmed.
    */
   async ensureVodEscalationReview(matchRoomId: string, matchId: string): Promise<void> {
+    const before = await this.prisma.matchReview.findUnique({
+      where: { matchRoomId },
+    });
     await this.ensureReviewEntry(matchRoomId);
+    if (before) {
+      this.logger.debug(
+        `VOD escalation: match review already present for room ${matchRoomId} — skipping duplicate admin notification`,
+      );
+      return;
+    }
     this.logger.warn(
       `VOD escalation: admin review opened for room ${matchRoomId} — VOD analysis produced no authoritative result`,
     );
@@ -181,8 +191,21 @@ export class RiskAssessmentOutcomeService {
       this.logger.log(
         `SOFT_FLAG override for room ${matchRoomId} (risk=${normalizedScore}): cross-validation aligned — auto-approving`,
       );
-      await this.autoApproveMatch(matchRoomId, matchId);
-      return true;
+      const approved = await this.autoApproveMatch(matchRoomId, matchId);
+      if (approved) return true;
+      const needVod =
+        await this.vodAuthoritativeScores.requiresAuthoritativeVodScoresForSystemConfirmation(
+          matchRoomId,
+        );
+      if (needVod) {
+        const vsNow = await this.vodAuthoritativeScores.resolveForRoom(
+          matchRoomId,
+        );
+        if (!vsNow) {
+          return true;
+        }
+      }
+      return false;
     }
 
     this.logger.log(
@@ -241,7 +264,13 @@ export class RiskAssessmentOutcomeService {
     }
   }
 
-  private async autoApproveMatch(matchRoomId: string, matchId: string) {
+  /**
+   * @returns true if the match was system-confirmed; false if skipped (e.g. VOD not trustworthy).
+   */
+  private async autoApproveMatch(
+    matchRoomId: string,
+    matchId: string,
+  ): Promise<boolean> {
     const room = await this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
       select: {
@@ -261,23 +290,32 @@ export class RiskAssessmentOutcomeService {
       },
     });
 
-    if (!room) return;
+    if (!room) return false;
 
     const isDisputed = room.match.result?.status === 'DISPUTED';
     const vodScores = await this.vodAuthoritativeScores.resolveForRoom(
       matchRoomId,
       { disputeContext: isDisputed },
     );
+
+    const mustUseVod =
+      await this.vodAuthoritativeScores.requiresAuthoritativeVodScoresForSystemConfirmation(
+        matchRoomId,
+      );
+    if (mustUseVod && !vodScores) {
+      await this.ensureVodEscalationReview(matchRoomId, matchId);
+      this.logger.warn(
+        `Auto-approve skipped for match ${matchId} (room ${matchRoomId}): authoritative VOD/OCR score required but not available (failed gates or low confidence) — admin review ensured, fixture stays open`,
+      );
+      return false;
+    }
+
     const p1Score = vodScores?.player1Score ?? room.livePlayer1Score;
     const p2Score = vodScores?.player2Score ?? room.livePlayer2Score;
 
     if (vodScores) {
       this.logger.log(
         `Auto-approve ${matchId}: using VOD-derived score ${p1Score}-${p2Score}${isDisputed ? ' [dispute override]' : ''} (live room had ${room.livePlayer1Score}-${room.livePlayer2Score})`,
-      );
-    } else if (isDisputed) {
-      this.logger.warn(
-        `Auto-approve ${matchId}: match was DISPUTED but VOD could not resolve an authoritative score — using live room scores ${p1Score}-${p2Score}`,
       );
     }
 
@@ -350,6 +388,7 @@ export class RiskAssessmentOutcomeService {
     );
 
     this.logger.log(`Match ${matchId} auto-approved: ${p1Score}-${p2Score}`);
+    return true;
   }
 
   private async closePendingReviewSupersededByAutoApprove(

@@ -23,7 +23,7 @@ export class VodAnalysisQueueService {
    */
   async enqueueForRoom(
     matchRoomId: string,
-    options?: { force?: boolean },
+    options?: { force?: boolean; targetPlayerId?: string | null },
   ): Promise<{ ok: boolean; reason?: string }> {
     const envOn = this.configService.get('VOD_ANALYSIS_ENABLED');
     const streamCount = await this.prisma.matchStream.count({
@@ -49,11 +49,13 @@ export class VodAnalysisQueueService {
       create: {
         matchRoomId,
         status: 'PENDING',
+        targetPlayerId: options?.targetPlayerId ?? null,
       },
       update: {
         status: 'PENDING',
         lastError: options?.force ? VOD_FORCE_REANALYZE_SENTINEL : null,
         lockedAt: null,
+        targetPlayerId: options?.targetPlayerId ?? null,
       },
     });
     this.logger.log(`Enqueued VOD analysis for room ${matchRoomId}`);
