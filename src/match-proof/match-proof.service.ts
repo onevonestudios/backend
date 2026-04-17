@@ -124,6 +124,39 @@ export class MatchProofService {
     });
   }
 
+  /**
+   * Same Twitch/YouTube sync + validation as match-room "refresh replays", scoped to one player.
+   * Replay-as-proof previously required VALID rows while the room UI could show a replay URL from
+   * PENDING rows — users hit a dead end until they manually refreshed.
+   */
+  private async syncAndValidateMyStreamsForReplayProof(
+    matchRoomId: string,
+    userId: string,
+  ): Promise<void> {
+    const streams = await this.prisma.matchStream.findMany({
+      where: {
+        matchRoomId,
+        playerId: userId,
+        platform: { in: [StreamPlatform.TWITCH, StreamPlatform.YOUTUBE] },
+      },
+      select: { id: true, platform: true },
+    });
+    for (const s of streams) {
+      try {
+        if (s.platform === StreamPlatform.TWITCH) {
+          await this.streamValidation.syncTwitchStreamRecording(s.id);
+        } else {
+          await this.streamValidation.syncYouTubeStreamRecording(s.id);
+        }
+        await this.streamValidation.validateStream(s.id);
+      } catch (err) {
+        this.logger.warn(
+          `Replay proof: stream sync/validate failed for ${s.id}: ${(err as Error).message}`,
+        );
+      }
+    }
+  }
+
   async submitProof(
     matchRoomId: string,
     userId: string,
@@ -182,10 +215,14 @@ export class MatchProofService {
    * Submits the resolved Twitch VOD / YouTube archive for this player's linked stream as STREAM proof.
    */
   async submitReplayAsProof(matchRoomId: string, userId: string) {
-    const { room, isLate } = await this.assertEligibleForProofSubmission(
-      matchRoomId,
-      userId,
-    );
+    const { isLate } = await this.assertEligibleForProofSubmission(matchRoomId, userId);
+
+    await this.syncAndValidateMyStreamsForReplayProof(matchRoomId, userId);
+
+    const room = await this.loadRoomWithStreamsForProof(matchRoomId);
+    if (!room) {
+      throw new NotFoundException('Match room not found');
+    }
 
     const rows = room.streams.filter(
       (s) =>
