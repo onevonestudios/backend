@@ -49,6 +49,7 @@ export class SmtpEmailProvider implements IEmailProvider {
       await this.transporter.sendMail({
         from: options.from,
         to: options.to,
+        ...(options.cc ? { cc: options.cc } : {}),
         subject: options.subject,
         html: options.html,
         text: options.text,

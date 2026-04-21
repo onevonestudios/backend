@@ -41,6 +41,10 @@ export const configSchema = z.object({
   // Resend Configuration (for EMAIL_PROVIDER=resend, default)
   RESEND_API_KEY: z.string().optional(),
 
+  /** Inbox for public website contact form (no DB persistence). Override via env in deployment. */
+  CONTACT_FORM_TO_EMAIL: z.string().email().default('referee@onevonestudios.com'),
+  CONTACT_FORM_CC_EMAIL: z.string().email().default('chidi.c.nkwocha@gmail.com'),
+
   // AWS S3 Configuration (file uploads: bucket onevonestudios, paths dev/ or prod/)
   AWS_ACCESS_KEY_ID: z.string().optional(),
   AWS_SECRET_ACCESS_KEY: z.string().optional(),

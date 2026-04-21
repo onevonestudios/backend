@@ -4,6 +4,8 @@ export interface SendEmailOptions {
   subject: string;
   html: string;
   text: string;
+  /** Optional CC recipients (SMTP, Resend, SES). */
+  cc?: string | string[];
 }
 
 export interface IEmailProvider {

@@ -69,7 +69,13 @@ export class EmailService {
     }
   }
 
-  async sendEmail(to: string, subject: string, html: string, text?: string): Promise<void> {
+  async sendEmail(
+    to: string,
+    subject: string,
+    html: string,
+    text?: string,
+    cc?: string | string[],
+  ): Promise<void> {
     if (!this.emailEnabled) {
       this.logger.log(`Email skipped (EMAIL_ENABLED=false): to=${to} subject=${subject}`);
       return;
@@ -85,6 +91,11 @@ export class EmailService {
       subject,
       html,
       text: text || this.templateService.stripHtml(html),
+      ...(cc !== undefined &&
+      cc !== '' &&
+      !(Array.isArray(cc) && cc.length === 0)
+        ? { cc }
+        : {}),
     });
   }
 

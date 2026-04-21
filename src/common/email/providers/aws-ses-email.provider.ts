@@ -42,10 +42,15 @@ export class AwsSesEmailProvider implements IEmailProvider {
     }
 
     try {
+      const ccList = options.cc
+        ? (Array.isArray(options.cc) ? options.cc : [options.cc]).filter(Boolean)
+        : [];
+
       const command = new SendEmailCommand({
         Source: options.from,
         Destination: {
           ToAddresses: [options.to],
+          ...(ccList.length ? { CcAddresses: ccList } : {}),
         },
         Message: {
           Subject: {

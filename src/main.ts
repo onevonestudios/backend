@@ -109,6 +109,7 @@ async function bootstrap() {
       .addTag('Matches', 'Match results and disputes')
       .addTag('Statistics', 'League standings and player statistics')
       .addTag('Promotion & Relegation', 'Season end processing and tier changes')
+      .addTag('Contact', 'Public website contact form')
       .build();
 
     const document = SwaggerModule.createDocument(app, config);

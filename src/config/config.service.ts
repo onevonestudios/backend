@@ -61,6 +61,13 @@ export class ConfigService {
     };
   }
 
+  get contactForm() {
+    return {
+      to: this.get('CONTACT_FORM_TO_EMAIL'),
+      cc: this.get('CONTACT_FORM_CC_EMAIL'),
+    };
+  }
+
   get aws() {
     const nodeEnv = this.get('NODE_ENV');
     const s3Prefix = nodeEnv === 'production' ? 'prod' : 'dev';

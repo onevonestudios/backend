@@ -84,6 +84,11 @@ export class ResendEmailProvider implements IEmailProvider {
         const { data, error } = await client.emails.send({
           from: options.from,
           to: options.to,
+          ...(options.cc
+            ? {
+                cc: Array.isArray(options.cc) ? options.cc : [options.cc],
+              }
+            : {}),
           subject: options.subject,
           html: options.html,
           text: options.text?.trim() ? options.text : undefined,
