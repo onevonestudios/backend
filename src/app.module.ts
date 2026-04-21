@@ -36,6 +36,7 @@ import { MatchReviewModule } from './match-review/match-review.module';
 import { RiskScoringModule } from './risk-scoring/risk-scoring.module';
 import { ReputationModule } from './reputation/reputation.module';
 import { AdminModule } from './admin/admin.module';
+import { PilotModule } from './pilot/pilot.module';
 import { AppController } from './app.controller';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
@@ -74,6 +75,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     RiskScoringModule,
     ReputationModule,
     AdminModule,
+    PilotModule,
     FileUploadModule,
     EmailModule,
   ],

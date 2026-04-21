@@ -292,4 +292,26 @@ export class EmailService {
 
     await this.sendEmail(email, subject, html);
   }
+
+  async sendPilotApplicationConfirmationEmail(
+    email: string,
+    options: {
+      fullName: string;
+      platformLabel: string;
+      skillLevelLabel: string;
+      gamertag: string;
+      country: string;
+      excitementNote: string | null;
+    },
+  ): Promise<void> {
+    const frontendUrl = this.configService.app.frontendUrl;
+    const subject = 'We received your pilot application — oneVone Studios';
+    const html = this.templateService.renderTemplate('pilot-application-confirmation', {
+      title: subject,
+      frontendUrl,
+      ...options,
+    });
+
+    await this.sendEmail(email, subject, html);
+  }
 }
