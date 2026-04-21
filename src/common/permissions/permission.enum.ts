@@ -81,4 +81,7 @@ export enum Permission {
 
   // Support
   VIEW_SUPPORT = 'VIEW_SUPPORT',
+
+  // Pilot program (applications inbox)
+  VIEW_PILOT_APPLICATIONS = 'VIEW_PILOT_APPLICATIONS',
 }

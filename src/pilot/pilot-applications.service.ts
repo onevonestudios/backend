@@ -9,6 +9,7 @@ import { PrismaService } from '../database/prisma.service';
 import { EmailService } from '../common/email/email.service';
 import { CreatePilotApplicationDto, PilotPlatformInput, PilotSkillInput } from './dto/create-pilot-application.dto';
 import { getPilotCountryNamesSorted } from './pilot-country-list';
+import type { PilotApplicationsAdminListParams } from './dto/list-pilot-applications-admin.query';
 
 @Injectable()
 export class PilotApplicationsService {
@@ -18,6 +19,64 @@ export class PilotApplicationsService {
     private readonly prisma: PrismaService,
     private readonly emailService: EmailService,
   ) {}
+
+  async findAllForAdmin(params: PilotApplicationsAdminListParams) {
+    const { page, limit, search, country, platform, skillLevel } = params;
+
+    const where: Prisma.PilotApplicationWhereInput = {};
+    if (search) {
+      where.OR = [
+        { fullName: { contains: search, mode: 'insensitive' } },
+        { email: { contains: search, mode: 'insensitive' } },
+        { gamertag: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+    if (country) where.country = country;
+    if (platform) where.platform = platform;
+    if (skillLevel) where.skillLevel = skillLevel;
+
+    const total = await this.prisma.pilotApplication.count({ where });
+    const rows = await this.prisma.pilotApplication.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const items = rows.map((row) => ({
+      id: row.id,
+      fullName: row.fullName,
+      email: row.email,
+      platform: PilotApplicationsService.platformToApi(row.platform),
+      preferredVersion: row.preferredVersion,
+      skillLevel: row.skillLevel.toString().toLowerCase(),
+      gamertag: row.gamertag,
+      country: row.country,
+      excitementNote: row.excitementNote,
+      agreedToTerms: row.agreedToTerms,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages,
+    };
+  }
+
+  private static platformToApi(p: Platform): string {
+    const m: Record<Platform, string> = {
+      [Platform.PS5]: 'ps5',
+      [Platform.XBOX]: 'xbox',
+      [Platform.PC]: 'pc',
+    };
+    return m[p] ?? String(p).toLowerCase();
+  }
 
   getMeta() {
     return {
