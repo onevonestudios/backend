@@ -402,6 +402,13 @@ export const configSchema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   STRIPE_PUBLISHABLE_KEY: z.string().optional(),
 
+  /** PostHog server-side project API key (analytics). Optional — analytics disabled if unset. */
+  POSTHOG_API_KEY: z.string().optional(),
+  /** PostHog ingestion host, e.g. https://us.i.posthog.com */
+  POSTHOG_HOST: z.string().optional(),
+  /** Sentry DSN for backend error reporting (optional). */
+  SENTRY_DSN: z.string().optional(),
+
   // Withdrawal limits (cents) - per wallet_best_practices_ai_prompt.md
   WITHDRAWAL_DAILY_LIMIT_UNVERIFIED_CENTS: z.string().optional(),
   WITHDRAWAL_DAILY_LIMIT_VERIFIED_CENTS: z.string().optional(),

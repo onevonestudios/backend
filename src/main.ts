@@ -1,4 +1,13 @@
 import 'dotenv/config';
+import * as Sentry from '@sentry/node';
+
+if (process.env.SENTRY_DSN && process.env.NODE_ENV === 'production') {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    environment: process.env.NODE_ENV ?? 'development',
+    tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.1 : 0,
+  });
+}
 
 // Node.js < 18 does not expose the Fetch API globals (Headers, Request, Response, fetch).
 // Packages like `resend` require them. Polyfill from `undici` (already a transitive dep)
@@ -90,8 +99,8 @@ async function bootstrap() {
   // Swagger setup
   if (configService.swagger.enabled) {
     const config = new DocumentBuilder()
-      .setTitle('The Goal Kick API')
-      .setDescription('API documentation for The Goal Kick - FC 25/26 Competitive League Platform')
+      .setTitle('oneVoneStudios API')
+      .setDescription('API documentation for oneVoneStudios - EA Sports FC Competitive League Platform')
       .setVersion('1.0')
       .addBearerAuth(
         {

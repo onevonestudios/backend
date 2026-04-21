@@ -34,6 +34,7 @@ import {
   MatchRoomEndedEvent,
   MatchResultConfirmedEvent,
 } from '../common/events';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 const ROOM_EXPIRY_MINUTES = 30;
 
@@ -148,6 +149,7 @@ export class MatchRoomService {
     private readonly streamValidation: StreamValidationService,
     private readonly streamGate: MatchRoomStreamGateService,
     private readonly vodAnalysisQueue: VodAnalysisQueueService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   private replayUrlFromStream(stream: MatchRoomStreamRow): string | null {
@@ -565,7 +567,13 @@ export class MatchRoomService {
       where: { roomCode },
       include: {
         match: {
-          select: { id: true, player1Id: true, player2Id: true, status: true },
+          select: {
+            id: true,
+            player1Id: true,
+            player2Id: true,
+            status: true,
+            leagueId: true,
+          },
         },
         review: {
           select: { decision: true, additionalProofDeadline: true },
@@ -675,6 +683,12 @@ export class MatchRoomService {
       );
     }
 
+    this.analytics.capture(userId, 'Match Room Joined', {
+      matchId: match.id,
+      roomCode,
+      ...(match.leagueId != null ? { leagueId: match.leagueId } : {}),
+    });
+
     return { alreadyJoined: false, room: updated, bothReady: bothJoined };
   }
 
@@ -683,7 +697,13 @@ export class MatchRoomService {
       where: { roomCode },
       include: {
         match: {
-          select: { id: true, player1Id: true, player2Id: true, status: true },
+          select: {
+            id: true,
+            player1Id: true,
+            player2Id: true,
+            status: true,
+            leagueId: true,
+          },
         },
       },
     });

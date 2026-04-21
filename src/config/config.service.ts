@@ -176,5 +176,16 @@ export class ConfigService {
       redirectBaseUrl: `${this.app.frontendUrl}/auth`,
     };
   }
+
+  get analytics() {
+    const host =
+      (this.get('POSTHOG_HOST') as string | undefined)?.trim() ||
+      'https://us.i.posthog.com';
+    return {
+      posthogApiKey: this.get('POSTHOG_API_KEY') as string | undefined,
+      posthogHost: host,
+      sentryDsn: this.get('SENTRY_DSN') as string | undefined,
+    };
+  }
 }
 

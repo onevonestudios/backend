@@ -17,6 +17,7 @@ import {
 import { StripeService } from './stripe.service';
 import { WalletService } from './wallet.service';
 import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 @Injectable()
 export class PaymentService {
@@ -26,6 +27,7 @@ export class PaymentService {
     private walletService: WalletService,
     @Inject(forwardRef(() => PromotionalCardsService))
     private promotionalCardsService: PromotionalCardsService,
+    private analytics: AnalyticsService,
   ) {}
 
   async handlePaymentIntentSucceeded(
@@ -33,7 +35,11 @@ export class PaymentService {
   ): Promise<void> {
     const payment = await this.prisma.payment.findUnique({
       where: { stripePaymentIntentId },
-      include: { leagueRegistration: true },
+      include: {
+        leagueRegistration: {
+          select: { id: true, userId: true, leagueId: true },
+        },
+      },
     });
 
     if (!payment) {
@@ -61,6 +67,15 @@ export class PaymentService {
     await this.promotionalCardsService.consumeCardAfterSuccessfulPayment(
       payment.leagueRegistrationId,
     );
+
+    const reg = payment.leagueRegistration;
+    if (reg?.userId && reg.leagueId) {
+      this.analytics.capture(reg.userId, 'League Registration Completed', {
+        leagueId: reg.leagueId,
+        leagueRegistrationId: reg.id,
+        stripePaymentIntentId,
+      });
+    }
   }
 
   /**
@@ -90,6 +105,11 @@ export class PaymentService {
       'StripePaymentIntent',
       stripePaymentIntentId,
     );
+
+    this.analytics.capture(userId, 'Add Funds Completed', {
+      amountCents,
+      stripePaymentIntentId,
+    });
   }
 
   async handleSupportDonationSucceeded(

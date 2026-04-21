@@ -17,6 +17,7 @@ import {
   StreamPlatform,
 } from '@prisma/client';
 import { MatchProofSubmittedEvent } from '../common/events';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 const MIN_MATCH_DURATION_MS = 3 * 60 * 1000;
 const MAX_MATCH_DURATION_MS = 60 * 60 * 1000;
@@ -41,6 +42,7 @@ export class MatchProofService {
     private readonly fileUploadService: FileUploadService,
     private readonly streamValidation: StreamValidationService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   /**
@@ -200,6 +202,12 @@ export class MatchProofService {
       'match.proof.submitted',
       new MatchProofSubmittedEvent(matchRoomId, userId, proofType),
     );
+
+    this.analytics.capture(userId, 'Match Proof Submitted', {
+      matchRoomId,
+      matchId: room.match.id,
+      method: proofType,
+    });
 
     const validationErrors = await this.runBasicValidation(proof.id, room);
 

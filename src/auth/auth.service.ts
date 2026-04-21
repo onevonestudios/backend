@@ -25,6 +25,7 @@ import {
 } from '../common/events';
 import { hashOtp, verifyOtp } from '../common/utils/otp.util';
 import { emailWhereInsensitive, normalizeAuthEmail } from './auth-email.util';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 @Injectable()
 export class AuthService {
@@ -34,6 +35,7 @@ export class AuthService {
     private configService: ConfigService,
     private eventEmitter: EventEmitter2,
     private profileDisplayName: ProfileDisplayNameService,
+    private analytics: AnalyticsService,
   ) {}
 
   /**
@@ -112,6 +114,10 @@ export class AuthService {
       new UserCreatedEvent(user, otpCode),
     );
 
+    this.analytics.capture(user.id, 'User Registered', {
+      method: 'email',
+    });
+
     return {
       user: {
         id: user.id,
@@ -165,6 +171,10 @@ export class AuthService {
     }
 
     const tokens = await this.generateTokens(user.id, user.email || '');
+
+    this.analytics.capture(user.id, 'User Logged In', {
+      method: 'email',
+    });
 
     return {
       accessToken: tokens.accessToken,

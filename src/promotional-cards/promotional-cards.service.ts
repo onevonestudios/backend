@@ -29,6 +29,7 @@ import {
   promotionalCatalogId,
   resolveLeagueTierType,
 } from './promotional-cards.utils';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 type PrismaClientLike = Prisma.TransactionClient | PrismaService;
 
@@ -60,6 +61,7 @@ export class PromotionalCardsService {
     private readonly notifications: NotificationsService,
     private readonly walletService: WalletService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   /** Upsert catalog row so season-end mint never no-ops when seed was skipped. */
@@ -1027,6 +1029,13 @@ export class PromotionalCardsService {
         title: 'Promotional card purchased',
         body: `A ${cat.skillTier} · ${cat.tierType} promotional card was added to your inventory.`,
         linkUrl: '/dashboard/promotional-cards',
+      });
+
+      this.analytics.capture(order.userId, 'Store Order Completed', {
+        orderId: order.id,
+        catalogId: cat.id,
+        amountCents: order.amountCents,
+        stripePaymentIntentId,
       });
     }
   }
