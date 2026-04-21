@@ -108,7 +108,7 @@ export class MatchProofService {
     return this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
       include: {
-        match: { select: { player1Id: true, player2Id: true } },
+        match: { select: { id: true, player1Id: true, player2Id: true } },
         review: {
           select: { decision: true, additionalProofDeadline: true },
         },

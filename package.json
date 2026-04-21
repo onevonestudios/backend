@@ -7,7 +7,7 @@
   "license": "UNLICENSED",
   "packageManager": "bun@1.3.2",
   "scripts": {
-    "build": "bunx nest build",
+    "build": "bunx prisma generate && bunx nest build",
     "format": "bunx prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "bunx nest start",
     "start:dev": "bunx nest start --watch",
