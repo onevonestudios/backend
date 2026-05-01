@@ -161,6 +161,36 @@ export class NotificationListener {
           this.logger.warn(`Failed to send forfeit email to ${email}: ${(err as Error).message}`);
         }
       }
+    } else if (forfeitOutcome.kind === 'mutual_kickoff_deadline') {
+      const title = 'Match forfeited — no kickoff';
+      const body =
+        'The stream setup window and grace period ended before the match was started. The result is recorded as a 0-0 forfeit.';
+
+      for (const playerId of [player1Id, player2Id]) {
+        await this.notificationsService.create({
+          userId: playerId,
+          type: NotificationType.MATCH_FORFEIT_MUTUAL,
+          title,
+          body,
+          linkUrl,
+          metadata: { matchId, forfeitType: 'MUTUAL_KICKOFF_DEADLINE' },
+        });
+      }
+
+      const emailsKickoff = [match?.player1?.email, match?.player2?.email].filter(
+        Boolean,
+      ) as string[];
+      for (const email of emailsKickoff) {
+        try {
+          await this.emailService.sendMatchForfeitEmail(email, {
+            title, body, score: scoreStr, leagueName, leagueUrl: linkUrl,
+          });
+        } catch (err) {
+          this.logger.warn(
+            `Failed to send kickoff forfeit email to ${email}: ${(err as Error).message}`,
+          );
+        }
+      }
     } else {
       const winnerId = forfeitOutcome.winnerId!;
       const loserId = winnerId === player1Id ? player2Id : player1Id;

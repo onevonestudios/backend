@@ -13,6 +13,7 @@ import { GatewayModule } from '../gateway/gateway.module';
 import { MatchProofModule } from '../match-proof/match-proof.module';
 import { ConfigModule } from '../config/config.module';
 import { ConfigService } from '../config/config.service';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { ConfigService } from '../config/config.service';
     GatewayModule,
     MatchProofModule,
     ConfigModule,
+    NotificationsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

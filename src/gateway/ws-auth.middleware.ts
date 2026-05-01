@@ -49,6 +49,8 @@ export function createWsAuthMiddleware(
         role: user.role,
         skillTier: user.skillTier,
       };
+      // So `fetchSockets()` in a room can attribute connections to a user (RemoteSocket carries `data`)
+      Object.assign(socket.data, { userId: user.id });
       next();
     } catch (error) {
       logger.warn(`WebSocket auth failed: ${(error as Error).message}`);

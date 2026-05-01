@@ -70,7 +70,7 @@ export class AuthService {
 
     const displayNameTaken = await this.profileDisplayName.isTaken(displayName);
     if (displayNameTaken) {
-      throw new ConflictException('This display name is already taken');
+      throw new ConflictException('This EA / PSN ID is already taken');
     }
 
     // Hash password

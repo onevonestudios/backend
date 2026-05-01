@@ -9,7 +9,7 @@ export class ProfileDisplayNameService {
   constructor(private readonly prisma: PrismaService) {}
 
   sanitize(raw: string): string {
-    const t = raw.trim();
+    const t = raw.trim().replace(/\s/g, '');
     if (!t) return 'User';
     return t.slice(0, MAX_DISPLAY_NAME_LEN);
   }

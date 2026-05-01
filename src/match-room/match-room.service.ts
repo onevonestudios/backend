@@ -23,6 +23,7 @@ import {
   StreamPlatform,
   ScoreAgreementStatus,
   ProofValidationStatus,
+  NotificationType,
 } from '@prisma/client';
 import type { MatchRoomSideDto } from './dto/set-stream-presentation.dto';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES, FORFEIT_WINDOW_MINUTES } from '../common/constants/match-room.constants';
@@ -35,6 +36,8 @@ import {
   MatchResultConfirmedEvent,
 } from '../common/events';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { ConfigService } from '../config/config.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const ROOM_EXPIRY_MINUTES = 30;
 
@@ -150,6 +153,8 @@ export class MatchRoomService {
     private readonly streamGate: MatchRoomStreamGateService,
     private readonly vodAnalysisQueue: VodAnalysisQueueService,
     private readonly analytics: AnalyticsService,
+    private readonly configService: ConfigService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private replayUrlFromStream(stream: MatchRoomStreamRow): string | null {
@@ -681,6 +686,17 @@ export class MatchRoomService {
         'match.room.both_joined',
         new MatchRoomBothJoinedEvent(match.id, roomCode, match.player1Id, match.player2Id),
       );
+
+      const opponentId = isPlayer1 ? match.player2Id : match.player1Id;
+      await this.notifyOpponentIfNotInMatchSocketRoom(
+        {
+          roomCode,
+          matchId: match.id,
+          joinerId: userId,
+          opponentId,
+          streamSetupDeadlineAt,
+        },
+      );
     }
 
     this.analytics.capture(userId, 'Match Room Joined', {
@@ -690,6 +706,45 @@ export class MatchRoomService {
     });
 
     return { alreadyJoined: false, room: updated, bothReady: bothJoined };
+  }
+
+  private async notifyOpponentIfNotInMatchSocketRoom(args: {
+    roomCode: string;
+    matchId: string;
+    joinerId: string;
+    opponentId: string;
+    streamSetupDeadlineAt: Date;
+  }): Promise<void> {
+    const { roomCode, matchId, joinerId, opponentId, streamSetupDeadlineAt } = args;
+    if (await this.gateway.isUserInMatchSocketRoom(opponentId, roomCode)) {
+      return;
+    }
+    try {
+      const frontendUrl = this.configService.app?.frontendUrl ?? '';
+      const linkUrl = `${frontendUrl}/dashboard/match-room?code=${roomCode}`;
+      await this.notifications.create({
+        userId: opponentId,
+        type: NotificationType.MATCH_ROOM_OPPONENT_JOINED,
+        title: 'Opponent is ready in the match room',
+        body: 'Your opponent has joined. Return to the match room to set up your stream and continue.',
+        linkUrl,
+        metadata: { roomCode, matchId, joinerId },
+      });
+      if (this.gateway.isUserConnected(opponentId)) {
+        this.gateway.emitToUser(opponentId, 'room:opponent-joined', {
+          roomCode,
+          matchId,
+          linkUrl,
+          streamSetupDeadlineAt: streamSetupDeadlineAt.toISOString(),
+        });
+      }
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Failed to nudge away opponent in match room ${roomCode}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   async leaveRoom(roomCode: string, userId: string) {
@@ -1828,6 +1883,109 @@ export class MatchRoomService {
     }
   }
 
+  /**
+   * When both players joined, stream setup + post-deadline grace have passed, and
+   * the match never started — forfeit 0-0, complete match, notify both players.
+   */
+  private async applyMutualKickoffDeadlineForfeit(
+    room: {
+      id: string;
+      roomCode: string;
+      match: {
+        id: string;
+        leagueId: string;
+        seasonId: string;
+        player1Id: string;
+        player2Id: string;
+        result: { id: string } | null;
+      };
+    },
+    now: Date,
+  ) {
+    if (room.match.result) return;
+
+    const player1Score = 0;
+    const player2Score = 0;
+    /** Set after `npx prisma generate` (migration adds enum value). */
+    const forfeitType: RoomForfeitType =
+      'MUTUAL_KICKOFF_DEADLINE' as unknown as RoomForfeitType;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.matchRoom.update({
+        where: { id: room.id },
+        data: {
+          status: MatchRoomStatus.EXPIRED,
+          forfeitType,
+          forfeitResolvedAt: now,
+          forfeitWinnerId: null,
+        },
+      });
+
+      const createdResult = await tx.matchResult.create({
+        data: {
+          matchId: room.match.id,
+          player1Score,
+          player2Score,
+          submittedBy: room.match.player1Id,
+          confirmedBy: room.match.player1Id,
+          status: ResultStatus.FORFEIT,
+          confirmedAt: now,
+        },
+      });
+
+      await tx.match.update({
+        where: { id: room.match.id },
+        data: { status: MatchStatus.COMPLETED, resultId: createdResult.id },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: room.match.player1Id,
+          action: AuditAction.MATCH_FORFEIT_RESOLVED,
+          entityType: 'Match',
+          entityId: room.match.id,
+          details: {
+            roomCode: room.roomCode,
+            forfeitType,
+            reason: 'MUTUAL_KICKOFF_DEADLINE',
+            player1Score,
+            player2Score,
+          } as Prisma.InputJsonValue,
+        },
+      });
+    });
+
+    this.gateway.emitToRoom(room.roomCode, 'room:forfeit', {
+      roomCode: room.roomCode,
+      matchId: room.match.id,
+      forfeitType,
+      forfeitWinnerId: null,
+      player1Score,
+      player2Score,
+    });
+
+    this.eventEmitter.emit(
+      'match.result.confirmed',
+      new MatchResultConfirmedEvent(
+        room.match.id,
+        room.match.leagueId,
+        room.match.seasonId,
+        room.match.player1Id,
+        room.match.player2Id,
+        player1Score,
+        player2Score,
+        room.match.player1Id,
+        false,
+        { kind: 'mutual_kickoff_deadline' },
+        false,
+      ),
+    );
+
+    this.logger.warn(
+      `Room ${room.roomCode} forfeit (mutual kickoff deadline) for match ${room.match.id} (0-0)`,
+    );
+  }
+
   @Cron('*/1 * * * *')
   async expireStaleRooms() {
     const now = new Date();
@@ -1846,7 +2004,19 @@ export class MatchRoomService {
         streamSetupDeadlineAt: true,
         matchStartedAt: true,
         matchEndedAt: true,
-        match: { select: { id: true, status: true, result: { select: { id: true } } } },
+        playerAJoinedAt: true,
+        playerBJoinedAt: true,
+        match: {
+          select: {
+            id: true,
+            status: true,
+            leagueId: true,
+            seasonId: true,
+            player1Id: true,
+            player2Id: true,
+            result: { select: { id: true } },
+          },
+        },
       },
     });
 
@@ -1883,6 +2053,21 @@ export class MatchRoomService {
           this.logger.debug(
             `Room ${room.roomCode} in stream-setup grace until ${new Date(setupGraceEnd).toISOString()}`,
           );
+          continue;
+        }
+
+        if (
+          room.streamSetupDeadlineAt &&
+          room.playerAJoinedAt &&
+          room.playerBJoinedAt
+        ) {
+          try {
+            await this.applyMutualKickoffDeadlineForfeit(room, now);
+          } catch (err) {
+            this.logger.error(
+              `Mutual kickoff forfeit failed for room ${room.roomCode}: ${(err as Error).message}`,
+            );
+          }
           continue;
         }
       }

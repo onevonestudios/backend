@@ -1,5 +1,5 @@
 export interface ForfeitOutcome {
-  kind: 'opponent_no_show' | 'mutual';
+  kind: 'opponent_no_show' | 'mutual' | 'mutual_kickoff_deadline';
   winnerId?: string;
 }
 

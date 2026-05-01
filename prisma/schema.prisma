@@ -171,6 +171,8 @@ enum RoomForfeitType {
   NONE
   OPPONENT_NO_SHOW
   MUTUAL_NO_SHOW
+  /// Both players joined; stream setup window + post-deadline grace passed without kickoff.
+  MUTUAL_KICKOFF_DEADLINE
 }
 
 enum ScoreAgreementStatus {
@@ -1246,6 +1248,8 @@ enum NotificationType {
   MARKETPLACE_LISTED
   MARKETPLACE_PURCHASED
   MATCH_ROOM_READY
+  /// Other player joined the room while this user was not in the match socket room (e.g. left the page without leave).
+  MATCH_ROOM_OPPONENT_JOINED
   MATCH_REVIEW_COMPLETED
   MATCH_REVIEW_FLAGGED
   MATCH_FORFEIT_WIN

@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { ProfileDisplayNameService } from '../database/profile-display-name.service';
 import { AuditService } from '../audit/audit.service';
@@ -22,6 +28,7 @@ import * as bcrypt from 'bcrypt';
 import { FileUploadService } from '../common/file-upload/file-upload.service';
 import { ConfigService } from '../config/config.service';
 import { PLATFORM_AVATAR_PRESETS } from './data/platform-avatar-presets';
+import { EA_PSN_ID_NO_SPACES_MSG } from '../common/validation/ea-psn-display-name.zod';
 
 /** User fields that must never be returned by any API (auth tokens, password hash, etc.) */
 const SENSITIVE_USER_KEYS = [
@@ -31,7 +38,9 @@ const SENSITIVE_USER_KEYS = [
   'passwordResetExpires',
 ] as const;
 
-function omitSensitiveUserFields<T extends Record<string, unknown>>(obj: T): Omit<T, (typeof SENSITIVE_USER_KEYS)[number]> {
+function omitSensitiveUserFields<T extends Record<string, unknown>>(
+  obj: T,
+): Omit<T, (typeof SENSITIVE_USER_KEYS)[number]> {
   const out = { ...obj };
   for (const key of SENSITIVE_USER_KEYS) {
     if (key in out) {
@@ -57,7 +66,9 @@ export class UsersService {
   ) {}
 
   /** Ladder locks apply to DRAFT/ACTIVE seasons; admin tier changes reset them. */
-  private async clearSeasonEligibilityForOpenSeasons(userIds: string | string[]) {
+  private async clearSeasonEligibilityForOpenSeasons(
+    userIds: string | string[],
+  ) {
     const ids = Array.isArray(userIds) ? userIds : [userIds];
     if (ids.length === 0) {
       return;
@@ -98,18 +109,24 @@ export class UsersService {
 
     let profile = user.profile;
     if (profile?.preferredGameVersion) {
-      const isActive = await this.gameVersionService.isActiveCode(profile.preferredGameVersion);
+      const isActive = await this.gameVersionService.isActiveCode(
+        profile.preferredGameVersion,
+      );
       if (!isActive) {
         profile = profile ? { ...profile, preferredGameVersion: null } : null;
       }
     }
 
-    const deleteRequestedAt = (user as { deleteRequestedAt?: Date | null }).deleteRequestedAt;
+    const deleteRequestedAt = (user as { deleteRequestedAt?: Date | null })
+      .deleteRequestedAt;
     const deletedAt = (user as { deletedAt?: Date | null }).deletedAt;
     const pendingDeletion = !!deleteRequestedAt && !deletedAt;
-    const deleteAt = pendingDeletion && deleteRequestedAt
-      ? new Date(deleteRequestedAt.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()
-      : undefined;
+    const deleteAt =
+      pendingDeletion && deleteRequestedAt
+        ? new Date(
+            deleteRequestedAt.getTime() + 7 * 24 * 60 * 60 * 1000,
+          ).toISOString()
+        : undefined;
 
     return {
       id: user.id,
@@ -135,7 +152,9 @@ export class UsersService {
 
   async requestAccountDeletion(userId: string): Promise<{ deleteAt: string }> {
     const deleteRequestedAt = new Date();
-    const deleteAt = new Date(deleteRequestedAt.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const deleteAt = new Date(
+      deleteRequestedAt.getTime() + 7 * 24 * 60 * 60 * 1000,
+    );
 
     await this.prisma.user.update({
       where: { id: userId },
@@ -238,7 +257,9 @@ export class UsersService {
   private allowedPresetUrls(): Set<string> {
     const base = this.configService.app.frontendUrl.replace(/\/$/, '');
     return new Set(
-      PLATFORM_AVATAR_PRESETS.map((p) => this.normalizeComparableUrl(`${base}${p.path}`)),
+      PLATFORM_AVATAR_PRESETS.map((p) =>
+        this.normalizeComparableUrl(`${base}${p.path}`),
+      ),
     );
   }
 
@@ -274,7 +295,10 @@ export class UsersService {
     }
 
     // Check phone uniqueness if phone is being updated
-    if (updateProfileDto.phone !== undefined && updateProfileDto.phone !== user.phone) {
+    if (
+      updateProfileDto.phone !== undefined &&
+      updateProfileDto.phone !== user.phone
+    ) {
       const existingUser = await this.prisma.user.findUnique({
         where: { phone: updateProfileDto.phone },
       });
@@ -287,31 +311,44 @@ export class UsersService {
     const userFields: any = {};
     const profileFields: any = {};
 
-    if (updateProfileDto.firstName !== undefined) userFields.firstName = updateProfileDto.firstName;
-    if (updateProfileDto.lastName !== undefined) userFields.lastName = updateProfileDto.lastName;
-    if (updateProfileDto.phone !== undefined) userFields.phone = updateProfileDto.phone;
+    if (updateProfileDto.firstName !== undefined)
+      userFields.firstName = updateProfileDto.firstName;
+    if (updateProfileDto.lastName !== undefined)
+      userFields.lastName = updateProfileDto.lastName;
+    if (updateProfileDto.phone !== undefined)
+      userFields.phone = updateProfileDto.phone;
     if (updateProfileDto.dob !== undefined) {
       // Convert string to Date if needed
-      userFields.dob = typeof updateProfileDto.dob === 'string'
-        ? new Date(updateProfileDto.dob)
-        : updateProfileDto.dob;
+      userFields.dob =
+        typeof updateProfileDto.dob === 'string'
+          ? new Date(updateProfileDto.dob)
+          : updateProfileDto.dob;
     }
-    if (updateProfileDto.gender !== undefined) userFields.gender = updateProfileDto.gender;
+    if (updateProfileDto.gender !== undefined)
+      userFields.gender = updateProfileDto.gender;
 
     if (updateProfileDto.displayName !== undefined) {
       const nextName = updateProfileDto.displayName.trim().slice(0, 50);
+      if (/\s/.test(nextName)) {
+        throw new BadRequestException(EA_PSN_ID_NO_SPACES_MSG);
+      }
       if (nextName.length < 2) {
-        throw new BadRequestException('Display name must be at least 2 characters');
+        throw new BadRequestException(
+          'EA / PSN ID must be at least 2 characters',
+        );
       }
       const taken = await this.profileDisplayName.isTaken(nextName, userId);
       if (taken) {
-        throw new ConflictException('This display name is already taken');
+        throw new ConflictException('This EA / PSN ID is already taken');
       }
       profileFields.displayName = nextName;
     }
-    if (updateProfileDto.bio !== undefined) profileFields.bio = updateProfileDto.bio;
+    if (updateProfileDto.bio !== undefined)
+      profileFields.bio = updateProfileDto.bio;
     if (updateProfileDto.platformAvatarId !== undefined) {
-      const presetUrl = this.resolvePlatformAvatarId(updateProfileDto.platformAvatarId);
+      const presetUrl = this.resolvePlatformAvatarId(
+        updateProfileDto.platformAvatarId,
+      );
       if (!presetUrl) {
         throw new BadRequestException('Unknown platform avatar id');
       }
@@ -319,13 +356,16 @@ export class UsersService {
     } else if (updateProfileDto.avatarUrl !== undefined) {
       if (updateProfileDto.avatarUrl === null) {
         profileFields.avatarUrl = null;
-      } else if (!this.isUserProvidedAvatarUrlAllowed(updateProfileDto.avatarUrl)) {
+      } else if (
+        !this.isUserProvidedAvatarUrlAllowed(updateProfileDto.avatarUrl)
+      ) {
         throw new BadRequestException('Avatar URL is not allowed');
       } else {
         profileFields.avatarUrl = updateProfileDto.avatarUrl;
       }
     }
-    if (updateProfileDto.timezone !== undefined) profileFields.timezone = updateProfileDto.timezone;
+    if (updateProfileDto.timezone !== undefined)
+      profileFields.timezone = updateProfileDto.timezone;
     if (updateProfileDto.preferredGameVersion !== undefined) {
       const val = updateProfileDto.preferredGameVersion;
       if (val === null || val === '') {
@@ -333,7 +373,9 @@ export class UsersService {
       } else {
         const isActive = await this.gameVersionService.isActiveCode(val);
         if (!isActive) {
-          throw new BadRequestException(`Game version "${val}" is not active or does not exist`);
+          throw new BadRequestException(
+            `Game version "${val}" is not active or does not exist`,
+          );
         }
         profileFields.preferredGameVersion = val;
       }
@@ -361,7 +403,8 @@ export class UsersService {
         // Profile doesn't exist, create it with required displayName
         if (!profileFields.displayName) {
           const desired = user.email?.split('@')[0] || 'User';
-          profileFields.displayName = await this.profileDisplayName.allocateUnique(desired);
+          profileFields.displayName =
+            await this.profileDisplayName.allocateUnique(desired);
         }
         updatedProfile = await this.prisma.profile.create({
           data: {
@@ -390,7 +433,9 @@ export class UsersService {
 
     const isActive = await this.gameVersionService.isActiveCode(gameVersion);
     if (!isActive) {
-      throw new BadRequestException(`Game version "${gameVersion}" is not active or does not exist`);
+      throw new BadRequestException(
+        `Game version "${gameVersion}" is not active or does not exist`,
+      );
     }
 
     // Check if link already exists
@@ -548,21 +593,25 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    const [followersCount, followingPlayersCount, followingLeaguesCount, achievementsCount] =
-      await Promise.all([
-        this.prisma.userFollowPlayer.count({
-          where: { followedUserId: userId },
-        }),
-        this.prisma.userFollowPlayer.count({
-          where: { followerUserId: userId },
-        }),
-        this.prisma.userFollowLeague.count({
-          where: { followerUserId: userId },
-        }),
-        this.prisma.userAchievement.count({
-          where: { userId },
-        }),
-      ]);
+    const [
+      followersCount,
+      followingPlayersCount,
+      followingLeaguesCount,
+      achievementsCount,
+    ] = await Promise.all([
+      this.prisma.userFollowPlayer.count({
+        where: { followedUserId: userId },
+      }),
+      this.prisma.userFollowPlayer.count({
+        where: { followerUserId: userId },
+      }),
+      this.prisma.userFollowLeague.count({
+        where: { followerUserId: userId },
+      }),
+      this.prisma.userAchievement.count({
+        where: { userId },
+      }),
+    ]);
 
     const linkedOAuthProviders = user.oauthAccounts.map((a) => ({
       provider: a.provider,
@@ -632,7 +681,11 @@ export class UsersService {
       where.deletedAt = { not: null };
     }
     if (filters?.skillTier) {
-      where.skillTier = filters.skillTier as 'ELITE' | 'ADVANCED' | 'INTERMEDIATE' | 'BEGINNER';
+      where.skillTier = filters.skillTier as
+        | 'ELITE'
+        | 'ADVANCED'
+        | 'INTERMEDIATE'
+        | 'BEGINNER';
     }
     if (filters?.search?.trim()) {
       const term = filters.search.trim();
@@ -640,12 +693,18 @@ export class UsersService {
         { email: { contains: term, mode: 'insensitive' } },
         { firstName: { contains: term, mode: 'insensitive' } },
         { lastName: { contains: term, mode: 'insensitive' } },
-        { profile: { is: { displayName: { contains: term, mode: 'insensitive' } } } },
+        {
+          profile: {
+            is: { displayName: { contains: term, mode: 'insensitive' } },
+          },
+        },
       ];
     }
 
     const nextSeason = await this.prisma.season.findFirst({
-      where: { status: { in: [SeasonPeriodStatus.DRAFT, SeasonPeriodStatus.ACTIVE] } },
+      where: {
+        status: { in: [SeasonPeriodStatus.DRAFT, SeasonPeriodStatus.ACTIVE] },
+      },
       orderBy: { startDate: 'asc' },
       select: { id: true, name: true },
     });
@@ -675,8 +734,14 @@ export class UsersService {
 
     const data = users.map((u) => {
       const { promotionHistory, ...rest } = u;
-      const seasonEligibilities = (u as { seasonEligibilities?: { skillTier: string; allowedTierTypes: string[] }[] })
-        .seasonEligibilities;
+      const seasonEligibilities = (
+        u as {
+          seasonEligibilities?: {
+            skillTier: string;
+            allowedTierTypes: string[];
+          }[];
+        }
+      ).seasonEligibilities;
       const nextSeasonEligibility =
         nextSeason && seasonEligibilities?.length
           ? {
@@ -686,9 +751,12 @@ export class UsersService {
               allowedTierTypes: seasonEligibilities[0].allowedTierTypes,
             }
           : null;
-      const lastPromotionRelegation =
-        promotionHistory?.length ? (promotionHistory[0] as { type: string }).type : null;
-      const safeRest = omitSensitiveUserFields(rest as unknown as Record<string, unknown>);
+      const lastPromotionRelegation = promotionHistory?.length
+        ? (promotionHistory[0] as { type: string }).type
+        : null;
+      const safeRest = omitSensitiveUserFields(
+        rest as unknown as Record<string, unknown>,
+      );
       return {
         ...safeRest,
         skillTier: u.skillTier,
@@ -738,7 +806,10 @@ export class UsersService {
   }
 
   async setBulkUserSkillTier(adminId: string, dto: BulkSetUserSkillTierDto) {
-    const result = await this.rankingService.setBulkUserRankTier(dto.userIds, dto.skillTier);
+    const result = await this.rankingService.setBulkUserRankTier(
+      dto.userIds,
+      dto.skillTier,
+    );
 
     await this.clearSeasonEligibilityForOpenSeasons(dto.userIds);
 
@@ -809,7 +880,11 @@ export class UsersService {
     });
 
     // Send invitation email
-    await this.emailService.sendAdminInvitationEmail(dto.email, dto.firstName, token);
+    await this.emailService.sendAdminInvitationEmail(
+      dto.email,
+      dto.firstName,
+      token,
+    );
 
     // Log audit
     await this.audit.log({
@@ -823,7 +898,12 @@ export class UsersService {
     return { message: 'Invitation sent successfully' };
   }
 
-  async updateUser(adminId: string, adminRole: UserRole, userId: string, dto: UpdateUserDto) {
+  async updateUser(
+    adminId: string,
+    adminRole: UserRole,
+    userId: string,
+    dto: UpdateUserDto,
+  ) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
     });
@@ -841,16 +921,25 @@ export class UsersService {
 
     if (user.id !== adminId) {
       if (ROLE_ORDER[user.role] > ROLE_ORDER[adminRole]) {
-        throw new ForbiddenException('You cannot edit a user with a higher role');
+        throw new ForbiddenException(
+          'You cannot edit a user with a higher role',
+        );
       }
-      if (ROLE_ORDER[user.role] === ROLE_ORDER[adminRole] && adminRole !== UserRole.SUPER_ADMIN) {
-         throw new ForbiddenException('You cannot edit a user with the same role');
+      if (
+        ROLE_ORDER[user.role] === ROLE_ORDER[adminRole] &&
+        adminRole !== UserRole.SUPER_ADMIN
+      ) {
+        throw new ForbiddenException(
+          'You cannot edit a user with the same role',
+        );
       }
     }
 
     if (dto.role) {
       if (ROLE_ORDER[dto.role] > ROLE_ORDER[adminRole]) {
-        throw new ForbiddenException('You cannot promote a user to a role higher than yours');
+        throw new ForbiddenException(
+          'You cannot promote a user to a role higher than yours',
+        );
       }
     }
 
@@ -875,7 +964,12 @@ export class UsersService {
     return updatedUser;
   }
 
-  async setUsersDisabled(adminId: string, adminRole: UserRole, userIds: string[], disabled: boolean) {
+  async setUsersDisabled(
+    adminId: string,
+    adminRole: UserRole,
+    userIds: string[],
+    disabled: boolean,
+  ) {
     const ROLE_ORDER: Record<UserRole, number> = {
       [UserRole.USER]: 0,
       [UserRole.ADMIN]: 1,
@@ -893,7 +987,9 @@ export class UsersService {
         throw new ForbiddenException('You cannot disable your own account');
       }
       if (ROLE_ORDER[u.role] >= ROLE_ORDER[adminRole]) {
-        throw new ForbiddenException(`You cannot ${disabled ? 'disable' : 'enable'} a user with role ${u.role}`);
+        throw new ForbiddenException(
+          `You cannot ${disabled ? 'disable' : 'enable'} a user with role ${u.role}`,
+        );
       }
       const isCurrentlyDisabled = !!u.disabledAt;
       if (disabled && !isCurrentlyDisabled) {
@@ -943,7 +1039,9 @@ export class UsersService {
         throw new ForbiddenException('You cannot delete your own account');
       }
       if (ROLE_ORDER[u.role] >= ROLE_ORDER[adminRole]) {
-        throw new ForbiddenException(`You cannot delete a user with role ${u.role}`);
+        throw new ForbiddenException(
+          `You cannot delete a user with role ${u.role}`,
+        );
       }
       toDelete.push(u.id);
     }
@@ -969,4 +1067,3 @@ export class UsersService {
     return { deletedCount: toDelete.length };
   }
 }
-

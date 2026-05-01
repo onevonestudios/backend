@@ -19,7 +19,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Internal server error';
-    let errors: string[] | undefined;
+    let errors: unknown[] | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -28,9 +28,19 @@ export class HttpExceptionFilter implements ExceptionFilter {
       if (typeof exceptionResponse === 'string') {
         message = exceptionResponse;
       } else if (typeof exceptionResponse === 'object' && exceptionResponse !== null) {
-        const responseObj = exceptionResponse as any;
-        message = responseObj.message || message;
-        errors = Array.isArray(responseObj.message) ? responseObj.message : undefined;
+        const responseObj = exceptionResponse as Record<string, unknown>;
+        const rawMsg = responseObj.message;
+        if (Array.isArray(rawMsg)) {
+          const asStrings = rawMsg.filter((m): m is string => typeof m === 'string');
+          message = asStrings.length > 0 ? asStrings.join('; ') : message;
+          errors = asStrings.length > 0 ? asStrings : undefined;
+        } else if (typeof rawMsg === 'string') {
+          message = rawMsg;
+        }
+        const extra = responseObj.errors;
+        if (Array.isArray(extra) && extra.length > 0) {
+          errors = extra as unknown[];
+        }
       }
     } else if (exception instanceof Error) {
       message = exception.message;
@@ -47,7 +57,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       path: request.url,
       method: request.method,
       message,
-      ...(errors && { errors }),
+      ...(errors && errors.length > 0 ? { errors } : {}),
     };
 
     this.logger.error(
