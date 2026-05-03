@@ -3,11 +3,11 @@ import {
   Get,
   Post,
   Param,
-  Query,
+  Headers,
   UseGuards,
   BadRequestException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -42,14 +42,18 @@ export class MatchRoomOverlayController {
   @Get('overlay/data')
   @ApiOperation({
     summary:
-      'Public: verification code for OBS overlay (requires overlay JWT as query token)',
+      'Public: verification code for OBS overlay (Bearer overlay JWT; no token in URL)',
   })
-  @ApiQuery({ name: 'token', required: true })
-  async getOverlayData(@Query('token') token: string | undefined) {
-    if (!token?.trim()) {
-      throw new BadRequestException('token query parameter is required');
+  @ApiBearerAuth('JWT-auth')
+  async getOverlayData(@Headers('authorization') authorization?: string) {
+    const raw =
+      authorization?.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+    if (!raw) {
+      throw new BadRequestException(
+        'Authorization Bearer token is required (overlay JWT from POST …/overlay-token)',
+      );
     }
-    const { roomCode, sub } = this.overlayService.verifyOverlayToken(token.trim());
+    const { roomCode, sub } = this.overlayService.verifyOverlayToken(raw);
     const room = await this.prisma.matchRoom.findUnique({
       where: { roomCode },
       include: {

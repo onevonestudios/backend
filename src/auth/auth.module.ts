@@ -13,6 +13,7 @@ import { PSNOAuthService } from './oauth/psn-oauth.service';
 import { SteamOAuthService } from './oauth/steam-oauth.service';
 import { YoutubeOAuthService } from './oauth/youtube-oauth.service';
 import { OAuthStateStore } from './oauth-state.store';
+import { OAuthTokenExchangeStore } from './oauth-token-exchange.store';
 import { ConfigModule } from '../config/config.module';
 import { ConfigService } from '../config/config.service';
 import { DatabaseModule } from '../database/database.module';
@@ -49,6 +50,7 @@ import { EmailModule } from '../common/email/email.module';
   controllers: [AuthController],
   providers: [
     OAuthStateStore,
+    OAuthTokenExchangeStore,
     AuthService,
     JwtStrategy,
     JwtRefreshStrategy,

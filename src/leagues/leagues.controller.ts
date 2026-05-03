@@ -11,6 +11,8 @@ import {
   Header,
   DefaultValuePipe,
   ParseIntPipe,
+  BadRequestException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { LeaguesService } from './leagues.service';
@@ -104,38 +106,36 @@ export class LeaguesController {
     return response(result, 'My leagues retrieved successfully');
   }
 
+  @SkipThrottle()
+  @Public()
+  @Get('me/calendar/subscribe')
+  @Header('Content-Type', 'text/calendar; charset=utf-8')
+  @ApiOperation({
+    summary: 'Subscribe to my matches iCal (opaque key query param, not a JWT)',
+  })
+  @ApiResponse({ status: 200, description: 'iCal file' })
+  async getMyCalendarSubscribe(@Query('key') key?: string): Promise<string> {
+    if (!key?.trim()) {
+      throw new BadRequestException('key query parameter is required');
+    }
+    const userId = await this.leaguesService.getUserIdForIcalFeedToken(key.trim());
+    if (!userId) {
+      throw new UnauthorizedException('Invalid calendar subscription key');
+    }
+    return this.leaguesService.buildICalendarForUser(userId);
+  }
+
+  @SkipThrottle()
   @Get('me/calendar')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
   @Header('Content-Type', 'text/calendar; charset=utf-8')
-  @ApiOperation({ summary: 'Get my matches as iCal (calendar export)' })
+  @ApiOperation({
+    summary: 'Get my matches as iCal (authenticated; use GET .../calendar/subscribe?key= for apps)',
+  })
   @ApiResponse({ status: 200, description: 'iCal file' })
   async getMyCalendar(@CurrentUser() user: any): Promise<string> {
-    const matches = await this.leaguesService.getMyMatchesForCalendar(user.id);
-    const lines: string[] = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//oneVoneStudios//EN',
-      'CALSCALE:GREGORIAN',
-    ];
-    for (const m of matches) {
-      const start = new Date(m.scheduledDate);
-      const end = new Date(start.getTime() + 90 * 60 * 1000);
-      const formatUtc = (d: Date) =>
-        d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-      const summary = `League: ${m.leagueName} vs ${m.opponentName}`.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,');
-      lines.push(
-        'BEGIN:VEVENT',
-        `UID:match-${m.id}@onevone.play`,
-        `DTSTAMP:${formatUtc(new Date())}`,
-        `DTSTART:${formatUtc(start)}`,
-        `DTEND:${formatUtc(end)}`,
-        `SUMMARY:${summary}`,
-        'END:VEVENT',
-      );
-    }
-    lines.push('END:VCALENDAR');
-    return lines.join('\r\n');
+    return this.leaguesService.buildICalendarForUser(user.id);
   }
 
   @Get('registrations-due-refund')

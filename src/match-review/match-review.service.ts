@@ -235,30 +235,46 @@ export class MatchReviewService {
     player1Score?: number,
     player2Score?: number,
   ) {
-    const review = await this.prisma.matchReview.findUnique({
-      where: { matchRoomId },
-      include: {
-        matchRoom: {
-          select: {
-            matchId: true,
-            roomCode: true,
-            livePlayer1Score: true,
-            livePlayer2Score: true,
-            match: {
-              select: {
-                id: true,
-                leagueId: true,
-                seasonId: true,
-                player1Id: true,
-                player2Id: true,
-              },
+    const reviewInclude = {
+      matchRoom: {
+        select: {
+          matchId: true,
+          roomCode: true,
+          livePlayer1Score: true,
+          livePlayer2Score: true,
+          match: {
+            select: {
+              id: true,
+              leagueId: true,
+              seasonId: true,
+              player1Id: true,
+              player2Id: true,
             },
           },
         },
       },
+    } as const;
+
+    let review = await this.prisma.matchReview.findUnique({
+      where: { matchRoomId },
+      include: reviewInclude,
     });
 
-    if (!review) throw new NotFoundException('Review entry not found');
+    if (!review) {
+      if (decision !== ReviewDecision.APPROVED) {
+        throw new BadRequestException(
+          'No review entry exists for this match room. Record an official result by approving with scores, or wait until the match enters the review queue for other decisions.',
+        );
+      }
+      await this.createReviewEntry(matchRoomId);
+      review = await this.prisma.matchReview.findUnique({
+        where: { matchRoomId },
+        include: reviewInclude,
+      });
+      if (!review) {
+        throw new NotFoundException('Review entry could not be created');
+      }
+    }
 
     const redecidable: ReviewDecision[] = [
       ReviewDecision.PENDING,

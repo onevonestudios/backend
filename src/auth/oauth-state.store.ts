@@ -3,7 +3,8 @@ import { Injectable } from '@nestjs/common';
 const TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 export interface OAuthStatePayload {
-  linkToken?: string;
+  /** When set, OAuth links this provider to the existing account */
+  linkUserId?: string;
   redirect?: string;
 }
 

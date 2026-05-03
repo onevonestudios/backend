@@ -169,8 +169,8 @@ These endpoints handle the OAuth callback and:
 4. User authorizes on provider's site
 5. Provider redirects to backend callback: `GET /api/v1/auth/{provider}/callback?code=<auth_code>`
 6. Backend exchanges code for tokens, creates/updates user, generates JWT
-7. Backend redirects to frontend: `<frontend_callback_url>?token=<jwt>&refreshToken=<refresh_token>`
-8. Frontend callback page stores tokens and redirects to dashboard
+7. Backend redirects to frontend: `<frontend_callback_url>?code=<one_time_exchange_code>` (no JWT in the URL)
+8. Frontend callback page calls `POST /api/v1/auth/oauth/exchange` with `{ code }`, stores returned tokens, then redirects to the dashboard
 
 ### Frontend Components
 

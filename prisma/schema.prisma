@@ -293,6 +293,8 @@ model User {
   emailVerificationToken String?
   passwordResetToken     String?
   passwordResetExpires   DateTime?
+  /** Opaque secret for iCal subscription URLs (not a JWT). */
+  icalFeedToken          String?   @unique
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
