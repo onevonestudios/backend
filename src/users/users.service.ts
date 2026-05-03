@@ -36,6 +36,7 @@ const SENSITIVE_USER_KEYS = [
   'emailVerificationToken',
   'passwordResetToken',
   'passwordResetExpires',
+  'icalFeedToken',
 ] as const;
 
 function omitSensitiveUserFields<T extends Record<string, unknown>>(
@@ -1065,5 +1066,33 @@ export class UsersService {
     }
 
     return { deletedCount: toDelete.length };
+  }
+
+  /** Ensure user has an opaque iCal feed token (calendar apps cannot send Bearer tokens). */
+  async ensureIcalFeedToken(userId: string): Promise<string> {
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { icalFeedToken: true } as Prisma.UserSelect,
+    });
+    const stored = existing as { icalFeedToken?: string | null } | null;
+    if (stored?.icalFeedToken) {
+      return stored.icalFeedToken;
+    }
+    const token = crypto.randomBytes(32).toString('hex');
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { icalFeedToken: token } as Prisma.UserUpdateInput,
+    });
+    return token;
+  }
+
+  /** Invalidate existing calendar subscription URLs and issue a new feed token. */
+  async rotateIcalFeedToken(userId: string): Promise<string> {
+    const token = crypto.randomBytes(32).toString('hex');
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { icalFeedToken: token } as Prisma.UserUpdateInput,
+    });
+    return token;
   }
 }

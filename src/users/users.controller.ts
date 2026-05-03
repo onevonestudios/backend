@@ -7,10 +7,12 @@ import {
   Body,
   Param,
   Query,
+  Req,
   UseGuards,
   UseInterceptors,
   UploadedFile,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
@@ -34,6 +36,18 @@ import { UserRole } from '@prisma/client';
 import { RolePermissions } from '../common/permissions/role-permissions';
 import { response } from '../common/utils/response.util';
 import { ApiResponse as ApiResponseInterface } from '../common/interfaces/api-response.interface';
+
+function apiPublicBase(req: Request): string {
+  const xfProto = req.headers['x-forwarded-proto'];
+  const proto =
+    typeof xfProto === 'string' ? xfProto.split(',')[0]!.trim() : 'http';
+  const xfHost = req.headers['x-forwarded-host'];
+  const host =
+    (typeof xfHost === 'string' ? xfHost.split(',')[0]!.trim() : null) ||
+    req.headers.host ||
+    'localhost:3000';
+  return `${proto}://${host}`;
+}
 
 @ApiTags('Users')
 @Controller('users')
@@ -294,6 +308,68 @@ export class UsersController {
   ): Promise<ApiResponseInterface<{ deletedCount: number }>> {
     const result = await this.usersService.deleteUsers(admin.id, admin.role, dto.userIds);
     return response(result, 'Users deleted');
+  }
+
+  @Get('me/calendar-feed')
+  @ApiOperation({
+    summary: 'Get calendar subscription URLs (opaque feed key, not a session JWT)',
+  })
+  @ApiResponse({ status: 200, description: 'Subscription URLs' })
+  async getMyCalendarFeed(
+    @CurrentUser() user: { id: string },
+    @Req() req: Request,
+  ): Promise<
+    ApiResponseInterface<{
+      subscribeUrl: string;
+      webcalUrl: string;
+      googleCalendarUrl: string;
+      outlookUrl: string;
+      downloadUrl: string;
+    }>
+  > {
+    const token = await this.usersService.ensureIcalFeedToken(user.id);
+    const base = apiPublicBase(req);
+    const subscribeUrl = `${base}/api/v1/leagues/me/calendar/subscribe?key=${encodeURIComponent(token)}`;
+    return response(
+      {
+        subscribeUrl,
+        webcalUrl: subscribeUrl.replace(/^https?:\/\//i, 'webcal://'),
+        googleCalendarUrl: `https://calendar.google.com/calendar/render?cid=${encodeURIComponent(subscribeUrl)}`,
+        outlookUrl: `https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(subscribeUrl)}&name=OneVOne`,
+        downloadUrl: subscribeUrl,
+      },
+      'Calendar feed URLs',
+    );
+  }
+
+  @Post('me/calendar-feed/rotate')
+  @ApiOperation({ summary: 'Rotate calendar feed key (invalidates old subscription URLs)' })
+  @ApiResponse({ status: 200, description: 'New subscription URLs' })
+  async rotateMyCalendarFeed(
+    @CurrentUser() user: { id: string },
+    @Req() req: Request,
+  ): Promise<
+    ApiResponseInterface<{
+      subscribeUrl: string;
+      webcalUrl: string;
+      googleCalendarUrl: string;
+      outlookUrl: string;
+      downloadUrl: string;
+    }>
+  > {
+    const token = await this.usersService.rotateIcalFeedToken(user.id);
+    const base = apiPublicBase(req);
+    const subscribeUrl = `${base}/api/v1/leagues/me/calendar/subscribe?key=${encodeURIComponent(token)}`;
+    return response(
+      {
+        subscribeUrl,
+        webcalUrl: subscribeUrl.replace(/^https?:\/\//i, 'webcal://'),
+        googleCalendarUrl: `https://calendar.google.com/calendar/render?cid=${encodeURIComponent(subscribeUrl)}`,
+        outlookUrl: `https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(subscribeUrl)}&name=OneVOne`,
+        downloadUrl: subscribeUrl,
+      },
+      'Calendar feed key rotated',
+    );
   }
 }
 

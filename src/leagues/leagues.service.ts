@@ -1810,6 +1810,52 @@ export class LeaguesService {
     });
   }
 
+  /** Full iCal document for a user's matches. */
+  async buildICalendarForUser(userId: string): Promise<string> {
+    const matches = await this.getMyMatchesForCalendar(userId);
+    const lines: string[] = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//oneVoneStudios//EN',
+      'CALSCALE:GREGORIAN',
+    ];
+    for (const m of matches) {
+      const start = new Date(m.scheduledDate);
+      const end = new Date(start.getTime() + 90 * 60 * 1000);
+      const formatUtc = (d: Date) =>
+        d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+      const summary = `League: ${m.leagueName} vs ${m.opponentName}`
+        .replace(/\\/g, '\\\\')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,');
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:match-${m.id}@onevone.play`,
+        `DTSTAMP:${formatUtc(new Date())}`,
+        `DTSTART:${formatUtc(start)}`,
+        `DTEND:${formatUtc(end)}`,
+        `SUMMARY:${summary}`,
+        'END:VEVENT',
+      );
+    }
+    lines.push('END:VCALENDAR');
+    return lines.join('\r\n');
+  }
+
+  /** Resolve user id for calendar subscription URL (opaque token). */
+  async getUserIdForIcalFeedToken(token: string): Promise<string | null> {
+    const trimmed = token?.trim();
+    if (!trimmed) return null;
+    const user = await this.prisma.user.findFirst({
+      where: { icalFeedToken: trimmed } as Prisma.UserWhereInput,
+      select: { id: true, disabledAt: true, deletedAt: true },
+    });
+    if (!user || user.disabledAt || user.deletedAt) {
+      return null;
+    }
+    return user.id;
+  }
+
   async getLeagueById(leagueId: string) {
     const league = await this.prisma.league.findUnique({
       where: { id: leagueId },

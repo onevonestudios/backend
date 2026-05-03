@@ -7,14 +7,22 @@ import {
   HttpCode,
   HttpStatus,
   HttpException,
+  UnauthorizedException,
   UseGuards,
-  UsePipes,
   Res,
   Redirect,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse as SwaggerApiResponse, ApiBearerAuth, ApiQuery, ApiBody, ApiConsumes } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse as SwaggerApiResponse,
+  ApiBearerAuth,
+  ApiQuery,
+  ApiBody,
+  ApiConsumes,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
-import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service';
 import { ConfigService } from '../config/config.service';
 import { TwitchOAuthService } from './oauth/twitch-oauth.service';
@@ -24,6 +32,15 @@ import { PSNOAuthService } from './oauth/psn-oauth.service';
 import { SteamOAuthService } from './oauth/steam-oauth.service';
 import { YoutubeOAuthService } from './oauth/youtube-oauth.service';
 import { OAuthStateStore } from './oauth-state.store';
+import { OAuthTokenExchangeStore } from './oauth-token-exchange.store';
+import {
+  OAuthExchangeDto,
+  oauthExchangeSchema,
+} from './dto/oauth-exchange.dto';
+import {
+  OAuthLinkSessionDto,
+  oauthLinkSessionSchema,
+} from './dto/oauth-link-session.dto';
 import { RegisterDto, registerSchema } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -56,6 +73,7 @@ import { randomBytes } from 'crypto';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ApiResponse } from '../common/interfaces/api-response.interface';
 import { response } from '../common/utils/response.util';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -69,9 +87,54 @@ export class AuthController {
     private readonly psnOAuthService: PSNOAuthService,
     private readonly steamOAuthService: SteamOAuthService,
     private readonly youtubeOAuthService: YoutubeOAuthService,
-    private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly oauthTokenExchangeStore: OAuthTokenExchangeStore,
   ) { }
+
+  /**
+   * Build redirect URL with one-time exchange code (no JWT in query).
+   */
+  private buildOAuthLoginRedirectUrl(
+    callbackBaseUrl: string,
+    accessToken: string,
+    refreshToken: string,
+    extras?: { twitchLogin?: string },
+  ): string {
+    const code = this.oauthTokenExchangeStore.create({
+      accessToken,
+      refreshToken,
+      twitchLogin: extras?.twitchLogin,
+    });
+    const url = new URL(callbackBaseUrl);
+    url.searchParams.set('code', code);
+    return url.toString();
+  }
+
+  private getProviderAuthorizationUrl(
+    provider:
+      | 'twitch'
+      | 'youtube'
+      | 'discord'
+      | 'ea'
+      | 'psn'
+      | 'steam',
+    state: string,
+  ): string {
+    switch (provider) {
+      case 'twitch':
+        return this.twitchOAuthService.getAuthorizationUrl(state);
+      case 'youtube':
+        return this.youtubeOAuthService.getAuthorizationUrl(state);
+      case 'discord':
+        return this.discordOAuthService.getAuthorizationUrl(state);
+      case 'ea':
+        return this.eaOAuthService.getAuthorizationUrl(state);
+      case 'psn':
+        return this.psnOAuthService.getAuthorizationUrl(state);
+      case 'steam':
+        return this.steamOAuthService.getAuthorizationUrl(state);
+    }
+  }
 
   /**
    * Creates a new user account.
@@ -128,6 +191,62 @@ export class AuthController {
   async refresh(@Body() request: RefreshTokenDto): Promise<ApiResponse<{ accessToken: string; refreshToken: string }>> {
     const result = await this.authService.refreshToken(request.refreshToken);
     return response(result, 'Token refreshed successfully');
+  }
+
+  @Public()
+  @Post('oauth/exchange')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @ApiOperation({ summary: 'Exchange one-time OAuth callback code for tokens' })
+  @ApiBody({ type: OAuthExchangeDto })
+  @SwaggerApiResponse({ status: 200, description: 'Tokens returned' })
+  @SwaggerApiResponse({ status: 401, description: 'Invalid or expired code' })
+  async oauthExchange(
+    @Body(new ZodValidationPipe(oauthExchangeSchema)) dto: OAuthExchangeDto,
+  ): Promise<
+    ApiResponse<{
+      accessToken: string;
+      refreshToken: string;
+      twitchLogin?: string;
+    }>
+  > {
+    const payload = this.oauthTokenExchangeStore.consume(dto.code);
+    if (!payload) {
+      throw new UnauthorizedException('Invalid or expired OAuth code');
+    }
+    return response(
+      {
+        accessToken: payload.accessToken,
+        refreshToken: payload.refreshToken,
+        twitchLogin: payload.twitchLogin,
+      },
+      'Tokens issued',
+    );
+  }
+
+  @Post('oauth/link-session')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Start account linking OAuth (returns provider authorization URL)',
+  })
+  @ApiBody({ type: OAuthLinkSessionDto })
+  @SwaggerApiResponse({ status: 200, description: 'Authorization URL' })
+  async oauthLinkSession(
+    @CurrentUser() user: { id: string },
+    @Body(new ZodValidationPipe(oauthLinkSessionSchema)) dto: OAuthLinkSessionDto,
+  ): Promise<ApiResponse<{ authorizationUrl: string }>> {
+    const state = randomBytes(32).toString('hex');
+    this.oauthStateStore.set(state, {
+      linkUserId: user.id,
+      redirect: dto.redirect,
+    });
+    const authorizationUrl = this.getProviderAuthorizationUrl(
+      dto.provider,
+      state,
+    );
+    return response({ authorizationUrl }, 'Open authorization URL in the browser');
   }
 
   /**
@@ -243,17 +362,13 @@ export class AuthController {
   @Get('twitch')
   @ApiOperation({ summary: 'Initiate Twitch OAuth login' })
   @SwaggerApiResponse({ status: 302, description: 'Redirects to Twitch authorization' })
-  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
-  @ApiQuery({ name: 'linkToken', required: false, description: 'JWT for linking to current user' })
-  getTwitchAuth(
-    @Query('redirect') redirect?: string,
-    @Query('linkToken') linkToken?: string,
-    @Res() res?: Response,
-  ) {
+  @ApiQuery({
+    name: 'redirect',
+    required: false,
+    description: 'Ignored; use POST /auth/oauth/link-session to link accounts',
+  })
+  getTwitchAuth(@Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
-    if (linkToken && redirect) {
-      this.oauthStateStore.set(state, { linkToken, redirect });
-    }
     const authUrl = this.twitchOAuthService.getAuthorizationUrl(state);
     return res?.redirect(authUrl);
   }
@@ -287,18 +402,11 @@ export class AuthController {
     let redirect = defaultProfileUrl;
     if (state) {
       const payload = this.oauthStateStore.getAndDelete(state);
-      if (payload?.linkToken) {
-        try {
-          const jwtPayload = this.jwtService.verify(payload.linkToken, {
-            secret: this.configService.jwt.secret,
-          });
-          linkUserId = jwtPayload.sub;
-        } catch {
-          // Invalid token; proceed as login
-        }
-        if (payload.redirect) {
-          redirect = payload.redirect;
-        }
+      if (payload?.linkUserId) {
+        linkUserId = payload.linkUserId;
+      }
+      if (payload?.redirect) {
+        redirect = payload.redirect;
       }
     }
 
@@ -317,7 +425,9 @@ export class AuthController {
       }
       const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
       return res?.redirect(
-        `${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}&twitchLogin=${encodeURIComponent(result.twitchLogin)}`,
+        this.buildOAuthLoginRedirectUrl(frontendUrl, result.accessToken, result.refreshToken, {
+          twitchLogin: result.twitchLogin,
+        }),
       );
     } catch (error) {
       let message = error?.message || 'Twitch authentication failed';
@@ -337,17 +447,13 @@ export class AuthController {
   @Get('youtube')
   @ApiOperation({ summary: 'Initiate YouTube (Google) OAuth for channel linking or login' })
   @SwaggerApiResponse({ status: 302, description: 'Redirects to Google authorization' })
-  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
-  @ApiQuery({ name: 'linkToken', required: false, description: 'JWT for linking to current user' })
-  getYoutubeAuth(
-    @Query('redirect') redirect?: string,
-    @Query('linkToken') linkToken?: string,
-    @Res() res?: Response,
-  ) {
+  @ApiQuery({
+    name: 'redirect',
+    required: false,
+    description: 'Ignored; use POST /auth/oauth/link-session to link accounts',
+  })
+  getYoutubeAuth(@Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
-    if (linkToken && redirect) {
-      this.oauthStateStore.set(state, { linkToken, redirect });
-    }
     const authUrl = this.youtubeOAuthService.getAuthorizationUrl(state);
     return res?.redirect(authUrl);
   }
@@ -372,18 +478,11 @@ export class AuthController {
     let redirect = defaultProfileUrl;
     if (state) {
       const payload = this.oauthStateStore.getAndDelete(state);
-      if (payload?.linkToken) {
-        try {
-          const jwtPayload = this.jwtService.verify(payload.linkToken, {
-            secret: this.configService.jwt.secret,
-          });
-          linkUserId = jwtPayload.sub;
-        } catch {
-          /* login flow */
-        }
-        if (payload.redirect) {
-          redirect = payload.redirect;
-        }
+      if (payload?.linkUserId) {
+        linkUserId = payload.linkUserId;
+      }
+      if (payload?.redirect) {
+        redirect = payload.redirect;
       }
     }
 
@@ -402,7 +501,13 @@ export class AuthController {
         return res?.redirect(`${redirect}?linked=success&provider=youtube`);
       }
       const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
-      return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
+      return res?.redirect(
+        this.buildOAuthLoginRedirectUrl(
+          frontendUrl,
+          result.accessToken,
+          result.refreshToken,
+        ),
+      );
     } catch (error) {
       let message = oauthRedirectErrorMessage(error, 'YouTube authentication failed');
       if (
@@ -433,15 +538,17 @@ export class AuthController {
   @Get('discord')
   @ApiOperation({ summary: 'Initiate Discord OAuth login' })
   @SwaggerApiResponse({ status: 302, description: 'Redirects to Discord authorization' })
-  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
+  @ApiQuery({
+    name: 'redirect',
+    required: false,
+    description: 'Optional post-login frontend URL (stored in OAuth state)',
+  })
   getDiscordAuth(@Query('redirect') redirect?: string, @Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
-    const authUrl = this.discordOAuthService.getAuthorizationUrl(state);
-
     if (redirect) {
-      return res?.redirect(`${authUrl}&redirect=${encodeURIComponent(redirect)}`);
+      this.oauthStateStore.set(state, { redirect });
     }
-
+    const authUrl = this.discordOAuthService.getAuthorizationUrl(state);
     return res?.redirect(authUrl);
   }
 
@@ -458,57 +565,59 @@ export class AuthController {
   @Get('discord/callback')
   @ApiOperation({ summary: 'Discord OAuth callback' })
   @ApiQuery({ name: 'code', description: 'Authorization code from Discord' })
-  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
-  @ApiQuery({ name: 'linkToken', required: false, description: 'JWT token for linking accounts' })
+  @ApiQuery({ name: 'state', required: false, description: 'OAuth state' })
   @SwaggerApiResponse({ status: 302, description: 'Redirects to frontend' })
   async discordCallback(
     @Query('code') code: string,
-    @Query('redirect') redirect?: string,
-    @Query('linkToken') linkToken?: string,
+    @Query('state') state?: string,
     @Query('error') providerError?: string,
     @Res() res?: Response,
   ) {
+    const defaultProfileUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/profile`;
+    const defaultCallbackUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
     const defaultErrorUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
 
+    let linkUserId: string | undefined;
+    let redirect: string | undefined;
+    if (state) {
+      const payload = this.oauthStateStore.getAndDelete(state);
+      if (payload?.linkUserId) {
+        linkUserId = payload.linkUserId;
+      }
+      if (payload?.redirect) {
+        redirect = payload.redirect;
+      }
+    }
+
     if (providerError) {
-      const friendlyMessage = providerError === 'access_denied' ? 'Authorization was cancelled.' : `Sign in was not completed: ${providerError}.`;
-      const target = redirect || defaultErrorUrl;
+      const friendlyMessage =
+        providerError === 'access_denied'
+          ? 'Authorization was cancelled.'
+          : `Sign in was not completed: ${providerError}.`;
+      const target = linkUserId ? (redirect || defaultProfileUrl) : defaultErrorUrl;
       return res?.redirect(`${target}?error=${encodeURIComponent(friendlyMessage)}`);
     }
 
     try {
-      let userId: string | undefined;
-
-      // If linkToken is provided, verify it to get the user ID
-      if (linkToken) {
-        try {
-          const payload = this.jwtService.verify(linkToken, {
-            secret: this.configService.jwt.secret,
-          });
-          userId = payload.sub;
-        } catch (error) {
-          // If token is invalid, we ignore it and proceed with normal login/signup
-          console.error('Invalid link token:', error.message);
-        }
-      }
-
-      const result = await this.discordOAuthService.handleCallback(code, userId);
-
-      // If we were linking (userId exists), we don't need to return new tokens in the URL
-      // just redirect back to profile with a success flag
-      if (userId) {
-        const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/profile`;
+      const result = await this.discordOAuthService.handleCallback(code, linkUserId);
+      if (linkUserId) {
+        const frontendUrl = redirect || defaultProfileUrl;
         return res?.redirect(`${frontendUrl}?linked=success&provider=discord`);
       }
-
-      const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/callback`;
-      return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
+      const frontendUrl = redirect || defaultCallbackUrl;
+      return res?.redirect(
+        this.buildOAuthLoginRedirectUrl(
+          frontendUrl,
+          result.accessToken,
+          result.refreshToken,
+        ),
+      );
     } catch (error) {
       let message = error?.message || 'Discord authentication failed';
       if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {
         message = 'Authorization was cancelled.';
       }
-      const frontendUrl = redirect || `${process.env.FRONTEND_URL || 'http://localhost:3001'}/auth/error`;
+      const frontendUrl = redirect || defaultErrorUrl;
       return res?.redirect(`${frontendUrl}?error=${encodeURIComponent(message)}`);
     }
   }
@@ -525,17 +634,13 @@ export class AuthController {
   @Get('ea')
   @ApiOperation({ summary: 'Initiate EA OAuth login' })
   @SwaggerApiResponse({ status: 302, description: 'Redirects to EA authorization' })
-  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
-  @ApiQuery({ name: 'linkToken', required: false, description: 'JWT for linking to current user' })
-  getEAAuth(
-    @Query('redirect') redirect?: string,
-    @Query('linkToken') linkToken?: string,
-    @Res() res?: Response,
-  ) {
+  @ApiQuery({
+    name: 'redirect',
+    required: false,
+    description: 'Ignored; use POST /auth/oauth/link-session to link accounts',
+  })
+  getEAAuth(@Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
-    if (linkToken && redirect) {
-      this.oauthStateStore.set(state, { linkToken, redirect });
-    }
     const authUrl = this.eaOAuthService.getAuthorizationUrl(state);
     return res?.redirect(authUrl);
   }
@@ -569,18 +674,11 @@ export class AuthController {
     let redirect = defaultProfileUrl;
     if (state) {
       const payload = this.oauthStateStore.getAndDelete(state);
-      if (payload?.linkToken) {
-        try {
-          const jwtPayload = this.jwtService.verify(payload.linkToken, {
-            secret: this.configService.jwt.secret,
-          });
-          linkUserId = jwtPayload.sub;
-        } catch {
-          // Invalid token; proceed as login
-        }
-        if (payload.redirect) {
-          redirect = payload.redirect;
-        }
+      if (payload?.linkUserId) {
+        linkUserId = payload.linkUserId;
+      }
+      if (payload?.redirect) {
+        redirect = payload.redirect;
       }
     }
 
@@ -596,7 +694,13 @@ export class AuthController {
         return res?.redirect(`${redirect}?linked=success&provider=ea`);
       }
       const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
-      return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
+      return res?.redirect(
+        this.buildOAuthLoginRedirectUrl(
+          frontendUrl,
+          result.accessToken,
+          result.refreshToken,
+        ),
+      );
     } catch (error) {
       let message = error?.message || 'EA authentication failed';
       if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {
@@ -622,17 +726,13 @@ export class AuthController {
   @Get('psn')
   @ApiOperation({ summary: 'Initiate PlayStation Network OAuth login' })
   @SwaggerApiResponse({ status: 302, description: 'Redirects to PlayStation Network authorization' })
-  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
-  @ApiQuery({ name: 'linkToken', required: false, description: 'JWT for linking to current user' })
-  getPSNAuth(
-    @Query('redirect') redirect?: string,
-    @Query('linkToken') linkToken?: string,
-    @Res() res?: Response,
-  ) {
+  @ApiQuery({
+    name: 'redirect',
+    required: false,
+    description: 'Ignored; use POST /auth/oauth/link-session to link accounts',
+  })
+  getPSNAuth(@Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
-    if (linkToken && redirect) {
-      this.oauthStateStore.set(state, { linkToken, redirect });
-    }
     const authUrl = this.psnOAuthService.getAuthorizationUrl(state);
     return res?.redirect(authUrl);
   }
@@ -666,18 +766,11 @@ export class AuthController {
     let redirect = defaultProfileUrl;
     if (state) {
       const payload = this.oauthStateStore.getAndDelete(state);
-      if (payload?.linkToken) {
-        try {
-          const jwtPayload = this.jwtService.verify(payload.linkToken, {
-            secret: this.configService.jwt.secret,
-          });
-          linkUserId = jwtPayload.sub;
-        } catch {
-          // Invalid token; proceed as login
-        }
-        if (payload.redirect) {
-          redirect = payload.redirect;
-        }
+      if (payload?.linkUserId) {
+        linkUserId = payload.linkUserId;
+      }
+      if (payload?.redirect) {
+        redirect = payload.redirect;
       }
     }
 
@@ -693,7 +786,13 @@ export class AuthController {
         return res?.redirect(`${redirect}?linked=success&provider=psn`);
       }
       const frontendUrl = redirect !== defaultProfileUrl ? redirect : defaultCallbackUrl;
-      return res?.redirect(`${frontendUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
+      return res?.redirect(
+        this.buildOAuthLoginRedirectUrl(
+          frontendUrl,
+          result.accessToken,
+          result.refreshToken,
+        ),
+      );
     } catch (error) {
       let message = error?.message || 'PSN authentication failed';
       if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {
@@ -718,17 +817,13 @@ export class AuthController {
   @Get('steam')
   @ApiOperation({ summary: 'Initiate Steam OpenID login' })
   @SwaggerApiResponse({ status: 302, description: 'Redirects to Steam authorization' })
-  @ApiQuery({ name: 'redirect', required: false, description: 'Frontend redirect URL' })
-  @ApiQuery({ name: 'linkToken', required: false, description: 'JWT for linking to current user' })
-  getSteamAuth(
-    @Query('redirect') redirect?: string,
-    @Query('linkToken') linkToken?: string,
-    @Res() res?: Response,
-  ) {
+  @ApiQuery({
+    name: 'redirect',
+    required: false,
+    description: 'Ignored; use POST /auth/oauth/link-session to link accounts',
+  })
+  getSteamAuth(@Res() res?: Response) {
     const state = randomBytes(32).toString('hex');
-    if (linkToken && redirect) {
-      this.oauthStateStore.set(state, { linkToken, redirect });
-    }
     const authUrl = this.steamOAuthService.getAuthorizationUrl(state);
     return res?.redirect(authUrl);
   }
@@ -760,18 +855,11 @@ export class AuthController {
     let redirect = defaultProfileUrl;
     if (state) {
       const payload = this.oauthStateStore.getAndDelete(state);
-      if (payload?.linkToken) {
-        try {
-          const jwtPayload = this.jwtService.verify(payload.linkToken, {
-            secret: this.configService.jwt.secret,
-          });
-          linkUserId = jwtPayload.sub;
-        } catch {
-          // Invalid token; proceed as login
-        }
-        if (payload.redirect) {
-          redirect = payload.redirect;
-        }
+      if (payload?.linkUserId) {
+        linkUserId = payload.linkUserId;
+      }
+      if (payload?.redirect) {
+        redirect = payload.redirect;
       }
     }
 
@@ -786,7 +874,13 @@ export class AuthController {
       if (linkUserId) {
         return res?.redirect(`${redirect}?linked=success&provider=steam`);
       }
-      return res?.redirect(`${defaultCallbackUrl}?token=${result.accessToken}&refreshToken=${result.refreshToken}`);
+      return res?.redirect(
+        this.buildOAuthLoginRedirectUrl(
+          defaultCallbackUrl,
+          result.accessToken,
+          result.refreshToken,
+        ),
+      );
     } catch (error) {
       let message = error?.message || 'Steam authentication failed';
       if (typeof message === 'string' && (message.includes('status code 400') || message.includes('400'))) {

@@ -7,7 +7,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { ExtractJwt } from 'passport-jwt';
 
 /**
- * Runs JWT validation only when a token is present (header or `?token=`).
+ * Runs JWT validation only when a token is present (Authorization header).
  * Lets the request through with no `req.user` when there is no token.
  * Invalid or expired tokens still yield 401 (same semantics as JwtAuthGuard).
  */
@@ -15,10 +15,7 @@ import { ExtractJwt } from 'passport-jwt';
 export class OptionalJwtAuthGuard extends AuthGuard('jwt') {
   private hasJwtInRequest(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest();
-    return (
-      !!ExtractJwt.fromAuthHeaderAsBearerToken()(req) ||
-      !!ExtractJwt.fromUrlQueryParameter('token')(req)
-    );
+    return !!ExtractJwt.fromAuthHeaderAsBearerToken()(req);
   }
 
   canActivate(context: ExecutionContext): boolean | Promise<boolean> {
