@@ -137,7 +137,11 @@ export function performMatchWindowTemporalValidation(
   return undefined;
 }
 
-/** Coarse interval overlap for picking a VOD/archive (not identical to validation rules). */
+/**
+ * Coarse interval overlap for picking a VOD/archive (not identical to validation rules).
+ * Archives must extend past nominal kickoff; otherwise unrelated earlier broadcasts inside the
+ * pre-kick buffer (e.g. a 2h segment ending 1h before the match) would still intersect.
+ */
 export function streamMetadataOverlapsMatchWindow(
   m: TemporalStreamInput & { isLive?: boolean },
   matchStartedAt: Date,
@@ -146,7 +150,8 @@ export function streamMetadataOverlapsMatchWindow(
 ): boolean {
   const preMs = buffers?.preMs ?? 3 * 60 * 60 * 1000;
   const postMs = buffers?.postMs ?? 5 * 60 * 1000;
-  const winStart = matchStartedAt.getTime() - preMs;
+  const matchStart = matchStartedAt.getTime();
+  const winStart = matchStart - preMs;
   const winEnd = matchEndedAt.getTime() + postMs;
   if (!m.startedAt) return false;
   const s = m.startedAt.getTime();
@@ -160,5 +165,6 @@ export function streamMetadataOverlapsMatchWindow(
     durationSec: m.durationSec,
   });
   if (endMs == null) return false;
-  return s < winEnd && endMs > winStart;
+  if (!(s < winEnd && endMs > winStart)) return false;
+  return endMs > matchStart;
 }

@@ -132,4 +132,18 @@ describe('streamMetadataOverlapsMatchWindow', () => {
       ),
     ).toBe(false);
   });
+
+  it('returns true when archive started long before kickoff but still runs past match start', () => {
+    expect(
+      streamMetadataOverlapsMatchWindow(
+        {
+          isLive: false,
+          startedAt: new Date('2026-04-16T09:30:00.000Z'),
+          endedAt: new Date('2026-04-16T12:20:00.000Z'),
+        },
+        ms,
+        me,
+      ),
+    ).toBe(true);
+  });
 });

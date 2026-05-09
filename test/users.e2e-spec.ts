@@ -29,7 +29,7 @@ describe('Users (e2e)', () => {
     const login = await createVerifiedUserAndLogin(appInstance.app, appInstance.prisma, {
       email,
       password,
-      displayName: 'Original Name',
+      displayName: 'Original_Name',
     });
 
     const authHeader = { Authorization: `Bearer ${login.accessToken}` };
@@ -40,12 +40,12 @@ describe('Users (e2e)', () => {
       .expect(200);
 
     expect(meRes.body.status).toBe(true);
-    expect(meRes.body.data.profile.displayName).toBe('Original Name');
+    expect(meRes.body.data.profile.displayName).toBe('Original_Name');
 
     const updateRes = await request(appInstance.app.getHttpServer())
       .put('/api/v1/users/me/profile')
       .set(authHeader)
-      .send({ displayName: 'Updated Name' })
+      .send({ displayName: 'Updated_Name' })
       .expect(200);
 
     expect(updateRes.body.status).toBe(true);
