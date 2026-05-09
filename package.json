@@ -62,7 +62,7 @@
     "@nestjs/throttler": "^6.5.0",
     "@nestjs/websockets": "^11.1.17",
     "@prisma/client": "^6.15.0",
-    "@sentry/nestjs": "^10.49.0",
+    "@sentry/nestjs": "^10.52.0",
     "@sentry/node": "^10.49.0",
     "@types/bcrypt": "^6.0.0",
     "@types/handlebars": "^4.0.0",

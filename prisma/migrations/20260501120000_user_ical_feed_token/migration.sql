@@ -1,5 +1,5 @@
 -- AlterTable
-ALTER TABLE "User" ADD COLUMN "icalFeedToken" TEXT;
+ALTER TABLE "users" ADD COLUMN "icalFeedToken" TEXT;
 
 -- CreateIndex
-CREATE UNIQUE INDEX "User_icalFeedToken_key" ON "User"("icalFeedToken");
+CREATE UNIQUE INDEX "users_icalFeedToken_key" ON "users"("icalFeedToken");

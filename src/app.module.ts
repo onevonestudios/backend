@@ -41,9 +41,13 @@ import { PilotModule } from './pilot/pilot.module';
 import { ContactModule } from './contact/contact.module';
 import { AppController } from './app.controller';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { SentryModule } from '@sentry/nestjs/setup';
+import { APP_FILTER } from '@nestjs/core';
+import { SentryGlobalFilter } from '@sentry/nestjs/setup';
 
 @Module({
   imports: [
+    SentryModule.forRoot(),
     ConfigModule,
     AnalyticsModule,
     DatabaseModule,
@@ -85,6 +89,10 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
   ],
   controllers: [AppController],
   providers: [
+    {
+      provide: APP_FILTER,
+      useClass: SentryGlobalFilter,
+    },
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
