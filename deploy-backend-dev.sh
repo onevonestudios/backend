@@ -22,13 +22,19 @@ fi
 bun install
 
 cd "$SCRIPT_DIR"
-echo ">>> Running e2e tests..."
+# E2E gate intentionally disabled on the deploy path for now.
+# Re-enable by uncommenting the body of cleanup_test_db() and the two
+# `bun run` lines below; the trap/untrap dance ensures the test DB is
+# reset even if jest exits non-zero. Bash needs a non-empty function
+# body, so the `:` no-op keeps the script parseable while disabled.
+echo ">>> Skipping e2e tests (disabled in deploy script)..."
 cleanup_test_db() {
-  bun run db:test:reset || true
+  :
+  # bun run db:test:reset || true
 }
 trap cleanup_test_db EXIT
 
-bun run db:test:reset
+# bun run db:test:reset
 # bun run test:e2e:ci
 trap - EXIT
 cleanup_test_db
@@ -38,6 +44,13 @@ echo ">>> Deploying backend-dev..."
 # docker compose build --no-cache backend-dev
 docker compose build backend-dev
 docker compose up -d backend-dev
+
+echo ""
+echo ">>> Applying pending Prisma migrations..."
+# Must run before the seed: the generated client expects the latest schema, so a
+# missing column (e.g. users.icalFeedToken) makes even findUnique() throw P2022.
+# `migrate deploy` is idempotent and non-destructive.
+docker compose exec -T backend-dev bunx prisma migrate deploy
 
 echo ""
 echo ">>> Running deploy-dev DB seed (admin, divisions, plus-alias users)..."
