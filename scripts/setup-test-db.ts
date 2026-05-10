@@ -1,9 +1,15 @@
 /**
- * Creates the test database (if missing) and runs migrations.
- * Run: npm run db:test:setup
- * Run: npm run db:test:reset  (drops, recreates, and migrates - use if schema is stuck)
+ * Creates the canonical TEMPLATE test database (if missing) and runs migrations.
  *
- * Loads .env.test (or .env) and uses DATABASE_URL from it.
+ *   bun run db:test:setup         # idempotent: creates + migrates if needed
+ *   bun run db:test:reset         # drops, recreates, and migrates
+ *
+ * Loads `.env.test` (or `.env`) and uses `DATABASE_URL` from it.
+ *
+ * The e2e suite isolates workers by cloning this template into per-worker
+ * databases (`<template>_w1`, `<template>_w2`, …) at `globalSetup` time — see
+ * `test/global-setup.ts`. Override the worker count with `TEST_WORKER_COUNT=N`
+ * (also drives `maxWorkers` in `test/jest-e2e.config.cjs`).
  */
 import { config } from 'dotenv';
 import { existsSync } from 'fs';

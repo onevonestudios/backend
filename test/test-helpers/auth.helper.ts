@@ -11,6 +11,16 @@ const TIER_FLOORS: Record<SkillTier, number> = {
   ELITE: 1501,
 };
 
+/**
+ * In tests we use the minimum bcrypt cost (4 rounds). The hash is still salted
+ * and irreversible, but each ~250 ms `bcrypt.hash(_, 12)` call would otherwise
+ * dominate the e2e wall time when every spec creates 5–10 users.
+ *
+ * Production code paths still use the configured cost (12) — this constant is
+ * only consumed by test helpers.
+ */
+const TEST_BCRYPT_ROUNDS = 4;
+
 export async function createVerifiedUserAndLogin(
   app: INestApplication,
   prisma: PrismaService,
@@ -18,7 +28,7 @@ export async function createVerifiedUserAndLogin(
 ) {
   const { email, password, displayName, role } = params;
 
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await bcrypt.hash(password, TEST_BCRYPT_ROUNDS);
 
   const user = await prisma.user.create({
     data: {
@@ -56,7 +66,7 @@ export async function createUserWithSkillTier(
 ) {
   const { email, password, displayName, skillTier, gameVersion } = params;
 
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await bcrypt.hash(password, TEST_BCRYPT_ROUNDS);
   const user = await prisma.user.create({
     data: {
       email,

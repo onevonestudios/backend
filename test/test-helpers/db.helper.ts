@@ -9,6 +9,9 @@ const TIER_FLOORS: Record<SkillTier, number> = {
   ELITE: 1501,
 };
 
+/** Mirror of `auth.helper.ts#TEST_BCRYPT_ROUNDS`. See that file for rationale. */
+const TEST_BCRYPT_ROUNDS = 4;
+
 function futureDate(daysFromNow: number) {
   return new Date(Date.now() + daysFromNow * 24 * 60 * 60 * 1000);
 }
@@ -117,7 +120,7 @@ export async function createUsersWithSkillTier(
   prisma: PrismaService,
   params: { email: string; displayName: string; password: string; skillTier: SkillTier }[],
 ) {
-  const passwordHash = (pwd: string) => bcrypt.hash(pwd, 12);
+  const passwordHash = (pwd: string) => bcrypt.hash(pwd, TEST_BCRYPT_ROUNDS);
 
   const created = [];
   for (const u of params) {

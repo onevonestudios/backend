@@ -54,6 +54,19 @@ function resolveNestWebSockets() {
   }
 }
 
+/**
+ * Worker count is resolved here so jest, globalSetup, and per-worker setup
+ * agree on the same N. Override at the call site with TEST_WORKER_COUNT=N.
+ */
+const WORKER_COUNT = (() => {
+  const raw = process.env.TEST_WORKER_COUNT;
+  if (!raw) return 4;
+  const n = parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < 1) return 4;
+  return Math.min(n, 16);
+})();
+process.env.TEST_WORKER_COUNT = String(WORKER_COUNT);
+
 module.exports = {
   rootDir: backendRoot,
   roots: [backendRoot],
@@ -61,7 +74,11 @@ module.exports = {
   testEnvironment: 'node',
   testMatch: [path.join(backendRoot, 'test', '**', '*.e2e-spec.ts')],
   setupFiles: [path.join(backendRoot, 'test', 'setup-env.ts')],
-  maxWorkers: 1,
+  globalSetup: path.join(backendRoot, 'test', 'global-setup.ts'),
+  // Per-worker Postgres database isolation is provided by global-setup.ts +
+  // setup-env.ts (DATABASE_URL is rewritten to <template>_w<workerId>). Keep
+  // maxWorkers in sync with TEST_WORKER_COUNT.
+  maxWorkers: WORKER_COUNT,
   testTimeout: 30000,
   moduleDirectories: [nodeModules, 'node_modules'],
   moduleNameMapper: {
