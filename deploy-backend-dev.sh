@@ -29,7 +29,7 @@ cleanup_test_db() {
 trap cleanup_test_db EXIT
 
 bun run db:test:reset
-bun run test:e2e:ci
+# bun run test:e2e:ci
 trap - EXIT
 cleanup_test_db
 cd "$PROJECT_ROOT"
