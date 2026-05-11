@@ -19,7 +19,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: { sub: string; email: string }) {
+  async validate(payload: { sub: string; email: string; fam?: string }) {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
       include: { profile: true },
@@ -39,6 +39,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Account has been deleted');
     }
 
-    return user;
+    return {
+      ...user,
+      refreshFamilyId: payload.fam ?? null,
+    };
   }
 }

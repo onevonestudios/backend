@@ -3,6 +3,7 @@ import { JwtModule, JwtModuleOptions } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
+import { RefreshSessionService } from './refresh-session.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
@@ -51,6 +52,7 @@ import { EmailModule } from '../common/email/email.module';
   providers: [
     OAuthStateStore,
     OAuthTokenExchangeStore,
+    RefreshSessionService,
     AuthService,
     JwtStrategy,
     JwtRefreshStrategy,

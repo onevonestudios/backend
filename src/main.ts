@@ -26,6 +26,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import * as express from 'express';
+import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 import { ConfigService } from './config/config.service';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
@@ -51,6 +52,8 @@ async function bootstrap() {
   const uploadDest = configService.fileUpload.uploadDest;
   const uploadsPath = path.join(process.cwd(), uploadDest);
   app.use('/uploads', express.static(uploadsPath));
+
+  app.use(cookieParser());
 
   // Enable CORS for frontend API access (all origins allowed)
   app.enableCors({

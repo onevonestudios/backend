@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { ProfileDisplayNameService } from '../../database/profile-display-name.service';
-import { JwtService } from '@nestjs/jwt';
+import { RefreshSessionService } from '../refresh-session.service';
 import axios from 'axios';
 
 interface GoogleTokenResponse {
@@ -94,7 +94,7 @@ export class YoutubeOAuthService {
   constructor(
     private configService: ConfigService,
     private prisma: PrismaService,
-    private jwtService: JwtService,
+    private refreshSessionService: RefreshSessionService,
     private profileDisplayName: ProfileDisplayNameService,
   ) {}
 
@@ -338,7 +338,7 @@ export class YoutubeOAuthService {
       throw new UnauthorizedException('Account has been deleted');
     }
 
-    const tokens = await this.generateTokens(
+    const tokens = await this.refreshSessionService.issueNewSession(
       user.id,
       user.email || googleUser.email || '',
     );
@@ -374,22 +374,5 @@ export class YoutubeOAuthService {
 
     if (accessToken) await revoke(accessToken);
     else if (refreshToken) await revoke(refreshToken);
-  }
-
-  private async generateTokens(userId: string, email: string) {
-    const payload = { sub: userId, email };
-
-    const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(payload, {
-        secret: this.configService.jwt.secret,
-        expiresIn: this.configService.jwt.expiration as any,
-      }),
-      this.jwtService.signAsync(payload, {
-        secret: this.configService.jwt.refreshSecret,
-        expiresIn: this.configService.jwt.refreshExpiration as any,
-      }),
-    ]);
-
-    return { accessToken, refreshToken };
   }
 }

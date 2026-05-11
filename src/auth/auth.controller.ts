@@ -10,6 +10,7 @@ import {
   UnauthorizedException,
   UseGuards,
   Res,
+  Req,
   Redirect,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -22,8 +23,10 @@ import {
   ApiBody,
   ApiConsumes,
 } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+import { User } from '@prisma/client';
 import { AuthService } from './auth.service';
+import { RefreshSessionService } from './refresh-session.service';
 import { ConfigService } from '../config/config.service';
 import { TwitchOAuthService } from './oauth/twitch-oauth.service';
 import { DiscordOAuthService } from './oauth/discord-oauth.service';
@@ -68,12 +71,16 @@ function oauthRedirectErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { AuthGuard } from '@nestjs/passport';
 import { randomBytes } from 'crypto';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ApiResponse } from '../common/interfaces/api-response.interface';
 import { response } from '../common/utils/response.util';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import {
+  REFRESH_TOKEN_COOKIE_NAME,
+  setRefreshTokenCookie,
+  clearRefreshTokenCookie,
+} from './auth-cookies.util';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -89,6 +96,7 @@ export class AuthController {
     private readonly youtubeOAuthService: YoutubeOAuthService,
     private readonly configService: ConfigService,
     private readonly oauthTokenExchangeStore: OAuthTokenExchangeStore,
+    private readonly refreshSessionService: RefreshSessionService,
   ) { }
 
   /**
@@ -160,7 +168,7 @@ export class AuthController {
    *
    * @function login
    * @param {LoginDto} request - The request object containing email and password.
-   * @returns {Promise<ApiResponse<{accessToken: string, refreshToken: string, user: Object}>>} A promise resolving to an object containing access token, refresh token, and user data.
+   * @returns {Promise<ApiResponse<{accessToken: string, user: Object}>>} Access token in body; refresh token only in HttpOnly cookie.
    */
   @Public()
   @Post('login')
@@ -169,9 +177,16 @@ export class AuthController {
   @ApiBody({ type: LoginDto })
   @SwaggerApiResponse({ status: 200, description: 'Login successful' })
   @SwaggerApiResponse({ status: 401, description: 'Invalid credentials' })
-  async login(@Body() request: LoginDto): Promise<ApiResponse<{ accessToken: string; refreshToken: string; user: any }>> {
+  async login(
+    @Body() request: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResponse<{ accessToken: string; user: any }>> {
     const result = await this.authService.login(request);
-    return response(result, 'Login successful');
+    setRefreshTokenCookie(res, result.refreshToken, this.configService);
+    return response(
+      { accessToken: result.accessToken, user: result.user },
+      'Login successful',
+    );
   }
 
   /**
@@ -179,18 +194,80 @@ export class AuthController {
    *
    * @function refresh
    * @param {RefreshTokenDto} request - The request object containing the refresh token.
-   * @returns {Promise<ApiResponse<{accessToken: string, refreshToken: string}>>} A promise resolving to an object containing new access and refresh tokens.
+   * @returns {Promise<ApiResponse<{accessToken: string}>>} New access token; rotated refresh token only in HttpOnly cookie.
    */
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Refresh access token' })
-  @ApiBody({ type: RefreshTokenDto })
+  @ApiOperation({ summary: 'Refresh access token (refresh JWT from HttpOnly cookie or body)' })
+  @ApiBody({ type: RefreshTokenDto, required: false })
   @SwaggerApiResponse({ status: 200, description: 'Token refreshed successfully' })
   @SwaggerApiResponse({ status: 401, description: 'Invalid refresh token' })
-  async refresh(@Body() request: RefreshTokenDto): Promise<ApiResponse<{ accessToken: string; refreshToken: string }>> {
-    const result = await this.authService.refreshToken(request.refreshToken);
-    return response(result, 'Token refreshed successfully');
+  async refresh(
+    @Body() request: RefreshTokenDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResponse<{ accessToken: string }>> {
+    const fromCookie = req.cookies?.[REFRESH_TOKEN_COOKIE_NAME];
+    const refreshToken = fromCookie ?? request.refreshToken;
+    if (!refreshToken) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+    const result = await this.authService.refreshToken(refreshToken);
+    setRefreshTokenCookie(res, result.refreshToken, this.configService);
+    return response({ accessToken: result.accessToken }, 'Token refreshed successfully');
+  }
+
+  /**
+   * Clears HttpOnly refresh cookie and revokes the session using only that cookie (no access token).
+   * Used when the client clears state without a Bearer token but the refresh cookie remains.
+   */
+  @Public()
+  @Post('logout-session')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'End session using refresh cookie only (clear cookie + revoke chain)' })
+  @SwaggerApiResponse({ status: 200, description: 'Session cleared' })
+  async logoutSession(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<ApiResponse<null>> {
+    const raw = req.cookies?.[REFRESH_TOKEN_COOKIE_NAME];
+    clearRefreshTokenCookie(res, this.configService);
+    if (raw) {
+      await this.refreshSessionService.revokeByRefreshTokenString(raw);
+    }
+    return response(null, 'Session cleared');
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Log out current session (revoke refresh chain)' })
+  @SwaggerApiResponse({ status: 200, description: 'Logged out' })
+  @SwaggerApiResponse({ status: 401, description: 'Unauthorized' })
+  async logout(
+    @CurrentUser() user: User & { refreshFamilyId?: string | null },
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResponse<null>> {
+    if (user.refreshFamilyId) {
+      await this.refreshSessionService.revokeFamily(user.id, user.refreshFamilyId);
+    }
+    clearRefreshTokenCookie(res, this.configService);
+    return response(null, 'Logged out successfully');
+  }
+
+  @Post('logout-all')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Log out all sessions for this user' })
+  @SwaggerApiResponse({ status: 200, description: 'All sessions revoked' })
+  @SwaggerApiResponse({ status: 401, description: 'Unauthorized' })
+  async logoutAll(
+    @CurrentUser() user: User,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResponse<null>> {
+    await this.refreshSessionService.revokeAllForUser(user.id);
+    clearRefreshTokenCookie(res, this.configService);
+    return response(null, 'All sessions logged out successfully');
   }
 
   @Public()
@@ -203,10 +280,10 @@ export class AuthController {
   @SwaggerApiResponse({ status: 401, description: 'Invalid or expired code' })
   async oauthExchange(
     @Body(new ZodValidationPipe(oauthExchangeSchema)) dto: OAuthExchangeDto,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<
     ApiResponse<{
       accessToken: string;
-      refreshToken: string;
       twitchLogin?: string;
     }>
   > {
@@ -214,10 +291,10 @@ export class AuthController {
     if (!payload) {
       throw new UnauthorizedException('Invalid or expired OAuth code');
     }
+    setRefreshTokenCookie(res, payload.refreshToken, this.configService);
     return response(
       {
         accessToken: payload.accessToken,
-        refreshToken: payload.refreshToken,
         twitchLogin: payload.twitchLogin,
       },
       'Tokens issued',
@@ -330,9 +407,16 @@ export class AuthController {
   @ApiOperation({ summary: 'Complete account setup' })
   @ApiBody({ type: CompleteSetupDto })
   @SwaggerApiResponse({ status: 200, description: 'Setup completed successfully' })
-  async completeSetup(@Body() request: CompleteSetupDto): Promise<ApiResponse<{ accessToken: string; refreshToken: string; user: any }>> {
+  async completeSetup(
+    @Body() request: CompleteSetupDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResponse<{ accessToken: string; user: any }>> {
     const result = await this.authService.completeSetup(request);
-    return response(result, 'Account setup completed successfully');
+    setRefreshTokenCookie(res, result.refreshToken, this.configService);
+    return response(
+      { accessToken: result.accessToken, user: result.user },
+      'Account setup completed successfully',
+    );
   }
 
   @Post('set-password')

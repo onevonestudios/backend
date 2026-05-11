@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { ProfileDisplayNameService } from '../../database/profile-display-name.service';
-import { JwtService } from '@nestjs/jwt';
+import { RefreshSessionService } from '../refresh-session.service';
 import axios from 'axios';
 
 interface SteamPlayerSummary {
@@ -34,7 +34,7 @@ export class SteamOAuthService {
     constructor(
         private configService: ConfigService,
         private prisma: PrismaService,
-        private jwtService: JwtService,
+        private refreshSessionService: RefreshSessionService,
         private profileDisplayName: ProfileDisplayNameService,
     ) { }
 
@@ -234,8 +234,7 @@ export class SteamOAuthService {
             throw new UnauthorizedException('Account has been deleted');
         }
 
-        // Generate JWT tokens
-        const tokens = await this.generateTokens(user.id, user.email || `steam_${steamId}@placeholder.local`);
+        const tokens = await this.refreshSessionService.issueNewSession(user.id, user.email || `steam_${steamId}@placeholder.local`);
 
         return {
             accessToken: tokens.accessToken,
@@ -248,23 +247,6 @@ export class SteamOAuthService {
                 emailVerified: user.emailVerified,
             },
         };
-    }
-
-    private async generateTokens(userId: string, email: string) {
-        const payload = { sub: userId, email };
-
-        const [accessToken, refreshToken] = await Promise.all([
-            this.jwtService.signAsync(payload, {
-                secret: this.configService.jwt.secret,
-                expiresIn: this.configService.jwt.expiration as any,
-            }),
-            this.jwtService.signAsync(payload, {
-                secret: this.configService.jwt.refreshSecret,
-                expiresIn: this.configService.jwt.refreshExpiration as any,
-            }),
-        ]);
-
-        return { accessToken, refreshToken };
     }
 }
 

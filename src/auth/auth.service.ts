@@ -18,7 +18,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 // DTOs
 import { CompleteSetupDto } from './dto/complete-setup.dto';
 import { SetPasswordDto } from './dto/set-password.dto';
-import { randomBytes, createHash } from 'crypto';
+import { randomBytes, createHash, randomUUID } from 'crypto';
 import {
   UserCreatedEvent,
   PasswordResetRequestedEvent,
@@ -26,6 +26,7 @@ import {
 import { hashOtp, verifyOtp } from '../common/utils/otp.util';
 import { emailWhereInsensitive, normalizeAuthEmail } from './auth-email.util';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { RefreshSessionService } from './refresh-session.service';
 
 @Injectable()
 export class AuthService {
@@ -36,6 +37,7 @@ export class AuthService {
     private eventEmitter: EventEmitter2,
     private profileDisplayName: ProfileDisplayNameService,
     private analytics: AnalyticsService,
+    private refreshSessionService: RefreshSessionService,
   ) {}
 
   /**
@@ -170,7 +172,7 @@ export class AuthService {
       throw new UnauthorizedException('Account has been deleted');
     }
 
-    const tokens = await this.generateTokens(user.id, user.email || '');
+    const tokens = await this.refreshSessionService.issueNewSession(user.id, user.email || '');
 
     this.analytics.capture(user.id, 'User Logged In', {
       method: 'email',
@@ -302,37 +304,68 @@ export class AuthService {
    * @throws {UnauthorizedException} If refresh token is invalid or expired
    */
   async refreshToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+    let payload: { sub: string; email?: string; jti?: string; fam?: string };
     try {
-      const payload = await this.jwtService.verifyAsync(refreshToken, {
+      payload = await this.jwtService.verifyAsync(refreshToken, {
         secret: this.configService.jwt.refreshSecret,
       });
-
-      const user = await this.prisma.user.findUnique({
-        where: { id: payload.sub },
-      });
-
-      if (!user) {
-        throw new UnauthorizedException('User not found');
-      }
-
-      if (user.disabledAt) {
-        throw new UnauthorizedException('Account is disabled');
-      }
-
-      const deletedAt = (user as { deletedAt?: Date | null }).deletedAt;
-      if (deletedAt) {
-        throw new UnauthorizedException('Account has been deleted');
-      }
-
-      const tokens = await this.generateTokens(user.id, user.email || '');
-
-      return {
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-      };
-    } catch (error) {
+    } catch {
       throw new UnauthorizedException('Invalid refresh token');
     }
+
+    if (!payload.sub || !payload.jti || !payload.fam) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    if (user.disabledAt) {
+      throw new UnauthorizedException('Account is disabled');
+    }
+
+    const deletedAt = (user as { deletedAt?: Date | null }).deletedAt;
+    if (deletedAt) {
+      throw new UnauthorizedException('Account has been deleted');
+    }
+
+    const email = user.email || '';
+    const fam = payload.fam;
+    const jti = payload.jti;
+    const revokedAt = new Date();
+
+    const rotated = await this.prisma.$transaction(async (tx) => {
+      const family = await tx.refreshTokenFamily.findFirst({
+        where: { id: fam, userId: payload.sub },
+      });
+
+      if (!family || family.revokedAt) {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      if (family.currentJti !== jti) {
+        await tx.refreshTokenFamily.update({
+          where: { id: family.id },
+          data: { revokedAt },
+        });
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      const newJti = randomUUID();
+      await tx.refreshTokenFamily.update({
+        where: { id: family.id },
+        data: { currentJti: newJti },
+      });
+
+      return { familyId: family.id, newJti, email };
+    });
+
+    return this.refreshSessionService.signPair(payload.sub, rotated.email, rotated.familyId, rotated.newJti);
   }
 
   /**
@@ -443,7 +476,7 @@ export class AuthService {
       include: { profile: true },
     });
 
-    const tokens = await this.generateTokens(updatedUser.id, updatedUser.email || '');
+    const tokens = await this.refreshSessionService.issueNewSession(updatedUser.id, updatedUser.email || '');
 
     return {
       accessToken: tokens.accessToken,
@@ -483,23 +516,6 @@ export class AuthService {
       where: { id: userId },
       data: { password: passwordHash },
     });
-  }
-
-  private async generateTokens(userId: string, email: string) {
-    const payload = { sub: userId, email };
-
-    const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(payload, {
-        secret: this.configService.jwt.secret,
-        expiresIn: this.configService.jwt.expiration as any,
-      }),
-      this.jwtService.signAsync(payload, {
-        secret: this.configService.jwt.refreshSecret,
-        expiresIn: this.configService.jwt.refreshExpiration as any,
-      }),
-    ]);
-
-    return { accessToken, refreshToken };
   }
 }
 

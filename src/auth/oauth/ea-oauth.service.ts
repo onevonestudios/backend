@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/
 import { ConfigService } from '../../config/config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { ProfileDisplayNameService } from '../../database/profile-display-name.service';
-import { JwtService } from '@nestjs/jwt';
+import { RefreshSessionService } from '../refresh-session.service';
 import axios from 'axios';
 
 interface EATokenResponse {
@@ -36,7 +36,7 @@ export class EAOAuthService {
     private configService: ConfigService,
     private prisma: PrismaService,
     private profileDisplayName: ProfileDisplayNameService,
-    private jwtService: JwtService,
+    private refreshSessionService: RefreshSessionService,
   ) {}
 
   getAuthorizationUrl(state: string): string {
@@ -208,8 +208,7 @@ export class EAOAuthService {
       throw new UnauthorizedException('Account has been deleted');
     }
 
-    // Generate JWT tokens
-    const tokens = await this.generateTokens(user.id, user.email || email || '');
+    const tokens = await this.refreshSessionService.issueNewSession(user.id, user.email || email || '');
 
     return {
       accessToken: tokens.accessToken,
@@ -222,23 +221,6 @@ export class EAOAuthService {
         emailVerified: user.emailVerified,
       },
     };
-  }
-
-  private async generateTokens(userId: string, email: string) {
-    const payload = { sub: userId, email };
-
-    const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(payload, {
-        secret: this.configService.jwt.secret,
-        expiresIn: this.configService.jwt.expiration as any,
-      }),
-      this.jwtService.signAsync(payload, {
-        secret: this.configService.jwt.refreshSecret,
-        expiresIn: this.configService.jwt.refreshExpiration as any,
-      }),
-    ]);
-
-    return { accessToken, refreshToken };
   }
 }
 
