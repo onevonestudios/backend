@@ -38,6 +38,7 @@ import {
 import { AnalyticsService } from '../analytics/analytics.service';
 import { ConfigService } from '../config/config.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { MatchRoomFeedbackService } from '../match-room-feedback/match-room-feedback.service';
 
 const ROOM_EXPIRY_MINUTES = 30;
 
@@ -155,6 +156,7 @@ export class MatchRoomService {
     private readonly analytics: AnalyticsService,
     private readonly configService: ConfigService,
     private readonly notifications: NotificationsService,
+    private readonly matchRoomFeedbackService: MatchRoomFeedbackService,
   ) {}
 
   private replayUrlFromStream(stream: MatchRoomStreamRow): string | null {
@@ -1519,7 +1521,18 @@ export class MatchRoomService {
       bypassCache: !!room.matchEndedAt,
     });
     if (viewerUserId) {
-      return this.attachTeamDetectionConfirmSuggestion(enriched, viewerUserId);
+      const withTeam = await this.attachTeamDetectionConfirmSuggestion(
+        enriched,
+        viewerUserId,
+      );
+      if (this.configService.get('MATCH_ROOM_FEEDBACK_ENABLED')) {
+        const matchRoomFeedback = await this.matchRoomFeedbackService.computeForRoomPayload(
+          withTeam,
+          viewerUserId,
+        );
+        return { ...withTeam, matchRoomFeedback };
+      }
+      return withTeam;
     }
     return enriched;
   }

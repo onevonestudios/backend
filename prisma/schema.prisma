@@ -342,6 +342,7 @@ model User {
   promotionalCardOwnershipEventsFrom PromotionalCardOwnershipEvent[] @relation("PromotionalCardOwnershipFrom")
   promotionalCardOwnershipEventsTo   PromotionalCardOwnershipEvent[] @relation("PromotionalCardOwnershipTo")
   matchProofs             MatchProof[]
+  matchRoomFeedbacks      MatchRoomFeedback[]
   matchStreams            MatchStream[]
   proofChallenges         ProofChallenge[]
   playerReputation        PlayerReputation?
@@ -811,6 +812,7 @@ model Match {
   rescheduleRequests   MatchRescheduleRequest[]
   spectatorChatMessages MatchSpectatorChatMessage[]
   spectatorPollVotes    MatchSpectatorPollVote[]
+  matchRoomFeedbacks    MatchRoomFeedback[]
 
   @@index([leagueId])
   @@index([seasonId])
@@ -1591,11 +1593,35 @@ model MatchRoom {
   review          MatchReview?
   vodAnalysisJobs VodAnalysisJob[]
   teamDetectionResults TeamDetectionResult[]
+  matchRoomFeedbacks   MatchRoomFeedback[]
 
   @@index([roomCode])
   @@index([status])
   @@index([expiresAt])
   @@map("match_rooms")
+}
+
+/// Optional pilot / post-match survey tied to a room; one row per player per room.
+model MatchRoomFeedback {
+  id               String   @id @default(cuid())
+  matchRoomId      String
+  playerId         String
+  matchId          String
+  overallRating    Int
+  wouldRecommend   Int
+  whatWorked       String?  @db.Text
+  whatToImprove    String?  @db.Text
+  quickTags        String[] @default([])
+  createdAt        DateTime @default(now())
+
+  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+  player    User      @relation(fields: [playerId], references: [id])
+  match     Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchRoomId, playerId])
+  @@index([matchId])
+  @@index([playerId])
+  @@map("match_room_feedback")
 }
 
 model MatchProof {

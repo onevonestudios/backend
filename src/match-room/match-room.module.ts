@@ -14,12 +14,14 @@ import { MatchProofModule } from '../match-proof/match-proof.module';
 import { ConfigModule } from '../config/config.module';
 import { ConfigService } from '../config/config.service';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { MatchRoomFeedbackModule } from '../match-room-feedback/match-room-feedback.module';
 
 @Module({
   imports: [
     DatabaseModule,
     GatewayModule,
     MatchProofModule,
+    MatchRoomFeedbackModule,
     ConfigModule,
     NotificationsModule,
     JwtModule.registerAsync({

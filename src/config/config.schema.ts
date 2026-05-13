@@ -414,6 +414,12 @@ export const configSchema = z.object({
   WITHDRAWAL_DAILY_LIMIT_VERIFIED_CENTS: z.string().optional(),
   WITHDRAWAL_SINGLE_MAX_CENTS: z.string().optional(),
   WITHDRAWAL_EXTRA_VERIFICATION_THRESHOLD_CENTS: z.string().optional(),
+
+  /** When true, match participants may submit optional post-proof feedback; room payload includes `matchRoomFeedback`. */
+  MATCH_ROOM_FEEDBACK_ENABLED: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
 });
 
 export type ConfigSchema = z.infer<typeof configSchema>;
