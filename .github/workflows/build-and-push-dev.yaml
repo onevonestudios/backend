@@ -3,9 +3,12 @@ name: Build & push backend image (dev)
 on:
   push:
     branches: [dev]
-    paths:
-      - 'backend/**'
-      - '.github/workflows/build-and-push-dev.yaml'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.editorconfig'
 
 concurrency:
   group: build-dev
@@ -42,8 +45,8 @@ jobs:
       - name: Build & push
         uses: docker/build-push-action@v6
         with:
-          context: ./backend
-          file: ./backend/Dockerfile
+          context: .
+          file: ./Dockerfile
           push: true
           platforms: linux/amd64
           tags: |
