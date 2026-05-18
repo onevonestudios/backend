@@ -64,12 +64,9 @@ jobs:
           cd /tmp/deployment
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          # Update the dev overlay's kustomize image tag, commit, and push.
-          # Requires `kustomize` to be on PATH or use the kubectl built-in (`kubectl kustomize edit` does not exist;
-          # use `kustomize edit set image`).
           curl -sLo /tmp/kustomize.tar.gz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz
           tar -xzf /tmp/kustomize.tar.gz -C /tmp
-          cd onevonestudios/backend/dev
+          cd onevonestudios/backend/overlays/dev
           /tmp/kustomize edit set image 545937174627.dkr.ecr.us-east-1.amazonaws.com/onevonestudios-backend="545937174627.dkr.ecr.us-east-1.amazonaws.com/onevonestudios-backend:${NEW_TAG}"
           cd /tmp/deployment
           if git diff --quiet; then

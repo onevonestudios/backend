@@ -1,0 +1,77 @@
+name: Build & push backend image (prod)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.editorconfig'
+
+concurrency:
+  group: build-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: onevonestudios-backend
+
+jobs:
+  build:
+    name: Build & push (prod)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build & push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:prod-latest
+          cache-from: type=gha,scope=prod
+          cache-to: type=gha,scope=prod,mode=max
+
+      - name: Bump prod image tag in deployment repo
+        env:
+          GH_TOKEN: ${{ secrets.DEPLOYMENT_REPO_PAT }}
+          NEW_TAG: ${{ github.sha }}
+        run: |
+          git clone https://x-access-token:${GH_TOKEN}@github.com/onevonestudios/deployment.git /tmp/deployment
+          cd /tmp/deployment
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          curl -sLo /tmp/kustomize.tar.gz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz
+          tar -xzf /tmp/kustomize.tar.gz -C /tmp
+          cd onevonestudios/backend/overlays/prod
+          /tmp/kustomize edit set image 545937174627.dkr.ecr.us-east-1.amazonaws.com/onevonestudios-backend="545937174627.dkr.ecr.us-east-1.amazonaws.com/onevonestudios-backend:${NEW_TAG}"
+          cd /tmp/deployment
+          if git diff --quiet; then
+            echo 'No image tag change'
+            exit 0
+          fi
+          git commit -am "chore(deploy): bump prod backend image to ${NEW_TAG}"
+          git push origin main
