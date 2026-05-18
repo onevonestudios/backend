@@ -70,7 +70,7 @@ jobs:
           curl -sLo /tmp/kustomize.tar.gz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz
           tar -xzf /tmp/kustomize.tar.gz -C /tmp
           cd onevonestudios/backend/dev
-          /tmp/kustomize edit set image 545937174627.dkr.ecr.us-east-2.amazonaws.com/onevonestudios-backend="545937174627.dkr.ecr.us-east-2.amazonaws.com/onevonestudios-backend:${NEW_TAG}"
+          /tmp/kustomize edit set image 545937174627.dkr.ecr.us-east-1.amazonaws.com/onevonestudios-backend="545937174627.dkr.ecr.us-east-1.amazonaws.com/onevonestudios-backend:${NEW_TAG}"
           cd /tmp/deployment
           if git diff --quiet; then
             echo 'No image tag change'
