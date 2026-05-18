@@ -55,7 +55,6 @@ async function bootstrap() {
 
   app.use(cookieParser());
 
-  // Enable CORS for frontend API access (all origins allowed)
   app.enableCors({
     origin: true,
     credentials: true,
