@@ -47,9 +47,7 @@ docker compose up -d backend-dev
 
 echo ""
 echo ">>> Applying pending Prisma migrations..."
-# Must run before the seed: the generated client expects the latest schema, so a
-# missing column (e.g. users.icalFeedToken) makes even findUnique() throw P2022.
-# `migrate deploy` is idempotent and non-destructive.
+
 docker compose exec -T backend-dev bunx prisma migrate deploy
 
 echo ""
