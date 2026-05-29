@@ -314,8 +314,7 @@ export class AuthController {
     @CurrentUser() user: { id: string },
     @Body(new ZodValidationPipe(oauthLinkSessionSchema)) dto: OAuthLinkSessionDto,
   ): Promise<ApiResponse<{ authorizationUrl: string }>> {
-    const state = randomBytes(32).toString('hex');
-    this.oauthStateStore.set(state, {
+    const state = this.oauthStateStore.create({
       linkUserId: user.id,
       redirect: dto.redirect,
     });
@@ -485,12 +484,22 @@ export class AuthController {
     let linkUserId: string | undefined;
     let redirect = defaultProfileUrl;
     if (state) {
-      const payload = this.oauthStateStore.getAndDelete(state);
+      const payload = this.oauthStateStore.verify(state);
       if (payload?.linkUserId) {
         linkUserId = payload.linkUserId;
       }
       if (payload?.redirect) {
         redirect = payload.redirect;
+      }
+      // A JWT-shaped state that fails verification is an expired/tampered account-link
+      // attempt. Never fall back to login/new-user creation in that case — only opaque
+      // (non-signed) state belongs to a genuine social sign-in.
+      if (!payload && this.oauthStateStore.isSignedStateShape(state)) {
+        return res?.redirect(
+          `${defaultProfileUrl}?error=${encodeURIComponent(
+            'Your linking session expired. Please try connecting the account again.',
+          )}`,
+        );
       }
     }
 
@@ -561,12 +570,22 @@ export class AuthController {
     let linkUserId: string | undefined;
     let redirect = defaultProfileUrl;
     if (state) {
-      const payload = this.oauthStateStore.getAndDelete(state);
+      const payload = this.oauthStateStore.verify(state);
       if (payload?.linkUserId) {
         linkUserId = payload.linkUserId;
       }
       if (payload?.redirect) {
         redirect = payload.redirect;
+      }
+      // A JWT-shaped state that fails verification is an expired/tampered account-link
+      // attempt. Never fall back to login/new-user creation in that case — only opaque
+      // (non-signed) state belongs to a genuine social sign-in.
+      if (!payload && this.oauthStateStore.isSignedStateShape(state)) {
+        return res?.redirect(
+          `${defaultProfileUrl}?error=${encodeURIComponent(
+            'Your linking session expired. Please try connecting the account again.',
+          )}`,
+        );
       }
     }
 
@@ -628,10 +647,9 @@ export class AuthController {
     description: 'Optional post-login frontend URL (stored in OAuth state)',
   })
   getDiscordAuth(@Query('redirect') redirect?: string, @Res() res?: Response) {
-    const state = randomBytes(32).toString('hex');
-    if (redirect) {
-      this.oauthStateStore.set(state, { redirect });
-    }
+    const state = redirect
+      ? this.oauthStateStore.create({ redirect })
+      : randomBytes(32).toString('hex');
     const authUrl = this.discordOAuthService.getAuthorizationUrl(state);
     return res?.redirect(authUrl);
   }
@@ -664,12 +682,22 @@ export class AuthController {
     let linkUserId: string | undefined;
     let redirect: string | undefined;
     if (state) {
-      const payload = this.oauthStateStore.getAndDelete(state);
+      const payload = this.oauthStateStore.verify(state);
       if (payload?.linkUserId) {
         linkUserId = payload.linkUserId;
       }
       if (payload?.redirect) {
         redirect = payload.redirect;
+      }
+      // A JWT-shaped state that fails verification is an expired/tampered account-link
+      // attempt. Never fall back to login/new-user creation in that case — only opaque
+      // (non-signed) state belongs to a genuine social sign-in.
+      if (!payload && this.oauthStateStore.isSignedStateShape(state)) {
+        return res?.redirect(
+          `${defaultProfileUrl}?error=${encodeURIComponent(
+            'Your linking session expired. Please try connecting the account again.',
+          )}`,
+        );
       }
     }
 
@@ -757,12 +785,22 @@ export class AuthController {
     let linkUserId: string | undefined;
     let redirect = defaultProfileUrl;
     if (state) {
-      const payload = this.oauthStateStore.getAndDelete(state);
+      const payload = this.oauthStateStore.verify(state);
       if (payload?.linkUserId) {
         linkUserId = payload.linkUserId;
       }
       if (payload?.redirect) {
         redirect = payload.redirect;
+      }
+      // A JWT-shaped state that fails verification is an expired/tampered account-link
+      // attempt. Never fall back to login/new-user creation in that case — only opaque
+      // (non-signed) state belongs to a genuine social sign-in.
+      if (!payload && this.oauthStateStore.isSignedStateShape(state)) {
+        return res?.redirect(
+          `${defaultProfileUrl}?error=${encodeURIComponent(
+            'Your linking session expired. Please try connecting the account again.',
+          )}`,
+        );
       }
     }
 
@@ -849,12 +887,22 @@ export class AuthController {
     let linkUserId: string | undefined;
     let redirect = defaultProfileUrl;
     if (state) {
-      const payload = this.oauthStateStore.getAndDelete(state);
+      const payload = this.oauthStateStore.verify(state);
       if (payload?.linkUserId) {
         linkUserId = payload.linkUserId;
       }
       if (payload?.redirect) {
         redirect = payload.redirect;
+      }
+      // A JWT-shaped state that fails verification is an expired/tampered account-link
+      // attempt. Never fall back to login/new-user creation in that case — only opaque
+      // (non-signed) state belongs to a genuine social sign-in.
+      if (!payload && this.oauthStateStore.isSignedStateShape(state)) {
+        return res?.redirect(
+          `${defaultProfileUrl}?error=${encodeURIComponent(
+            'Your linking session expired. Please try connecting the account again.',
+          )}`,
+        );
       }
     }
 
@@ -938,12 +986,22 @@ export class AuthController {
     let linkUserId: string | undefined;
     let redirect = defaultProfileUrl;
     if (state) {
-      const payload = this.oauthStateStore.getAndDelete(state);
+      const payload = this.oauthStateStore.verify(state);
       if (payload?.linkUserId) {
         linkUserId = payload.linkUserId;
       }
       if (payload?.redirect) {
         redirect = payload.redirect;
+      }
+      // A JWT-shaped state that fails verification is an expired/tampered account-link
+      // attempt. Never fall back to login/new-user creation in that case — only opaque
+      // (non-signed) state belongs to a genuine social sign-in.
+      if (!payload && this.oauthStateStore.isSignedStateShape(state)) {
+        return res?.redirect(
+          `${defaultProfileUrl}?error=${encodeURIComponent(
+            'Your linking session expired. Please try connecting the account again.',
+          )}`,
+        );
       }
     }
 
