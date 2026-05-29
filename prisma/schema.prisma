@@ -351,6 +351,7 @@ model User {
   teamDetectionResults    TeamDetectionResult[]
   confirmedTeamSelections ConfirmedTeamSelection[]
   refreshTokenFamilies    RefreshTokenFamily[]
+  matchRoomChatMessages   MatchRoomChatMessage[]   @relation("MatchRoomChatSender")
 
   @@index([email])
   @@index([emailVerified])
@@ -1594,11 +1595,30 @@ model MatchRoom {
   vodAnalysisJobs VodAnalysisJob[]
   teamDetectionResults TeamDetectionResult[]
   matchRoomFeedbacks   MatchRoomFeedback[]
+  chatMessages         MatchRoomChatMessage[]
 
   @@index([roomCode])
   @@index([status])
   @@index([expiresAt])
   @@map("match_rooms")
+}
+
+/// Private chat between the two match players and admins, scoped to a single match room.
+model MatchRoomChatMessage {
+  id          String   @id @default(cuid())
+  matchRoomId String
+  senderId    String
+  /// Snapshot of the sender's role at send time so the UI can flag admin messages without an extra lookup.
+  senderRole  UserRole
+  text        String   @db.VarChar(2000)
+  createdAt   DateTime @default(now())
+
+  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+  sender    User      @relation("MatchRoomChatSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([matchRoomId, createdAt])
+  @@index([senderId])
+  @@map("match_room_chat_messages")
 }
 
 /// Optional pilot / post-match survey tied to a room; one row per player per room.
