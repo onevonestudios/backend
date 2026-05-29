@@ -780,12 +780,18 @@ model SupportMessage {
   senderId       String
   body           String   @db.Text
   createdAt      DateTime @default(now())
+  /// When the recipient (the other party in the conversation) first read this message. Null = unread.
+  readAt         DateTime?
+  /// When the "message still unread after 5 minutes" email notification was sent. Used to avoid sending it twice.
+  unreadEmailSentAt DateTime?
 
   conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender       User                 @relation("SupportMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([conversationId])
   @@index([createdAt])
+  @@index([readAt])
+  @@index([unreadEmailSentAt])
   @@map("support_messages")
 }
 
@@ -973,6 +979,7 @@ model MatchRescheduleRequest {
   respondedById          String?
   respondedAt            DateTime?
   rejectionReason        String?                  @db.Text
+  lastReminderSentAt     DateTime?
   createdAt              DateTime                 @default(now())
   updatedAt              DateTime                 @updatedAt
 

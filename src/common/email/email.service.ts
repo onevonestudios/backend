@@ -8,6 +8,14 @@ import { TemplateService } from './services/template.service';
 
 type EmailProvider = 'smtp' | 'aws-ses' | 'resend';
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 type EmailConfig = {
   provider?: 'smtp' | 'aws-ses' | 'resend';
   from?: string;
@@ -286,6 +294,29 @@ export class EmailService {
     await this.sendEmail(email, subject, html);
   }
 
+  async sendRescheduleRequestEmail(
+    email: string,
+    options: {
+      requesterName: string;
+      leagueName: string;
+      currentDate: string;
+      proposedDate: string;
+      leagueUrl: string;
+      isReminder?: boolean;
+    },
+  ): Promise<void> {
+    const subject = options.isReminder
+      ? 'Reminder: a reschedule request needs your response — oneVone'
+      : 'Reschedule request for your match — oneVone';
+
+    const html = this.templateService.renderTemplate('match-reschedule-request', {
+      title: subject,
+      ...options,
+    });
+
+    await this.sendEmail(email, subject, html);
+  }
+
   async sendMatchForfeitEmail(
     email: string,
     options: {
@@ -302,6 +333,48 @@ export class EmailService {
     });
 
     await this.sendEmail(email, subject, html);
+  }
+
+  /**
+   * Sent to the support inbox when a user's message has gone unread by staff for
+   * a while (see SupportNotificationService).
+   */
+  async sendSupportUnreadStaffNotification(
+    to: string,
+    options: {
+      userName: string;
+      messagePreview: string;
+      minutesUnread: number;
+    },
+  ): Promise<void> {
+    const supportUrl = `${this.configService.app.frontendUrl}/admin/support`;
+    const subject = `Unread support message from ${options.userName} — oneVone`;
+    const html = `
+      <p>A support message from <strong>${escapeHtml(options.userName)}</strong> has been waiting for a reply for ${options.minutesUnread} minutes.</p>
+      <blockquote style="margin:16px 0;padding:8px 16px;border-left:3px solid #ccc;color:#555">${escapeHtml(options.messagePreview)}</blockquote>
+      <p><a href="${supportUrl}">Open the support inbox</a> to reply.</p>
+    `;
+    await this.sendEmail(to, subject, html);
+  }
+
+  /**
+   * Sent to the end user when a staff reply has gone unread by them for a while.
+   */
+  async sendSupportUnreadUserNotification(
+    to: string,
+    options: {
+      messagePreview: string;
+      minutesUnread: number;
+    },
+  ): Promise<void> {
+    const supportUrl = `${this.configService.app.frontendUrl}/support`;
+    const subject = 'You have a new reply from oneVone Support';
+    const html = `
+      <p>Our support team replied to you ${options.minutesUnread} minutes ago and you haven't seen it yet:</p>
+      <blockquote style="margin:16px 0;padding:8px 16px;border-left:3px solid #ccc;color:#555">${escapeHtml(options.messagePreview)}</blockquote>
+      <p><a href="${supportUrl}">Open support chat</a> to read the full reply and respond.</p>
+    `;
+    await this.sendEmail(to, subject, html);
   }
 
   async sendPilotApplicationConfirmationEmail(

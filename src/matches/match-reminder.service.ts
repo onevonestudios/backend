@@ -5,7 +5,12 @@ import { EmailService } from '../common/email/email.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Cron } from '@nestjs/schedule';
 import { CronSchedule } from '../common/constants/cron-schedule';
-import { MatchStatus, MatchReminderType, NotificationType } from '@prisma/client';
+import {
+  MatchStatus,
+  MatchReminderType,
+  NotificationType,
+  RescheduleRequestStatus,
+} from '@prisma/client';
 import { formatDateTimeForTimezone } from '../common/utils/timezone.util';
 
 const TWENTY_FOUR_HOUR_MS = 24 * 60 * 60 * 1000;
@@ -152,6 +157,106 @@ export class MatchReminderService {
       } catch (err: unknown) {
         this.logger.error(
           `Failed to send match reminder for match ${match.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Sends an hourly nudge to the opponent while a reschedule request is still
+   * PENDING. The first email goes out at request creation; this cron follows up
+   * every hour (based on createdAt, then lastReminderSentAt) until the opponent
+   * approves/rejects, the original kick-off passes, or the proposed time lapses.
+   */
+  @Cron(CronSchedule.EVERY_HOUR)
+  async sendRescheduleResponseReminders() {
+    const now = new Date();
+    const dueBefore = new Date(now.getTime() - ONE_HOUR_MS);
+    const frontendUrl = this.configService.app.frontendUrl ?? '';
+
+    const requests = await this.prisma.matchRescheduleRequest.findMany({
+      where: {
+        status: RescheduleRequestStatus.PENDING,
+        matchId: { not: null },
+        proposedScheduledDate: { gt: now },
+        match: {
+          status: MatchStatus.SCHEDULED,
+          scheduledDate: { gt: now },
+        },
+        OR: [
+          { lastReminderSentAt: null, createdAt: { lte: dueBefore } },
+          { lastReminderSentAt: { lte: dueBefore } },
+        ],
+      },
+      include: {
+        match: {
+          include: {
+            player1: { include: { profile: true } },
+            player2: { include: { profile: true } },
+            league: true,
+          },
+        },
+        requestedBy: { include: { profile: true } },
+      },
+    });
+
+    for (const request of requests) {
+      const match = request.match;
+      if (!match) {
+        continue;
+      }
+
+      try {
+        // The opponent is the participant who did NOT raise the request.
+        const opponent =
+          match.player1Id === request.requestedById ? match.player2 : match.player1;
+        const requesterName =
+          request.requestedBy.profile?.displayName ??
+          request.requestedBy.email ??
+          'Your opponent';
+        // Deep link straight to the exact fixture on the league's Matches tab.
+        const leagueUrl = `${frontendUrl}/league/${match.leagueId}?tab=matches&matchId=${match.id}`;
+        const leagueName = match.league.name;
+        const currentDate = formatDateTimeForTimezone(
+          match.scheduledDate,
+          opponent.profile?.timezone,
+        );
+        const proposedDate = formatDateTimeForTimezone(
+          request.proposedScheduledDate,
+          opponent.profile?.timezone,
+        );
+
+        if (opponent.email) {
+          await this.emailService.sendRescheduleRequestEmail(opponent.email, {
+            requesterName,
+            leagueName,
+            currentDate,
+            proposedDate,
+            leagueUrl,
+            isReminder: true,
+          });
+        }
+
+        await this.notificationsService.create({
+          userId: opponent.id,
+          type: NotificationType.MATCH_RESCHEDULE_REQUESTED,
+          title: 'Reschedule request awaiting your response',
+          body: `${requesterName} is still waiting for you to approve or reject the new time (${proposedDate}).`,
+          linkUrl: leagueUrl,
+          metadata: { matchId: match.id, requestId: request.id, reminder: true },
+        });
+
+        await this.prisma.matchRescheduleRequest.update({
+          where: { id: request.id },
+          data: { lastReminderSentAt: now },
+        });
+
+        this.logger.log(
+          `Reschedule response reminder sent for request ${request.id} (match ${match.id})`,
+        );
+      } catch (err: unknown) {
+        this.logger.error(
+          `Failed to send reschedule reminder for request ${request.id}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }

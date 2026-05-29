@@ -54,6 +54,16 @@ export class SupportController {
     return response(data, 'Message sent');
   }
 
+  @Post('conversation/read')
+  @ApiOperation({ summary: 'Mark all staff replies in my conversation as read' })
+  @ApiResponse({ status: 200, description: 'Updated conversation (or null)' })
+  async markMyConversationRead(
+    @CurrentUser() user: { id: string },
+  ): Promise<ApiResponseInterface<unknown>> {
+    const data = await this.supportService.markConversationReadByUser(user.id);
+    return response(data, 'Conversation marked as read');
+  }
+
   @Get('conversations')
   @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
@@ -104,5 +114,18 @@ export class SupportController {
     const dto = sendMessageSchema.parse(body) as SendMessageDto;
     const data = await this.supportService.replyAsAdmin(id, user.id, dto.body);
     return response(data, 'Reply sent');
+  }
+
+  @Post('conversations/:id/read')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_SUPPORT)
+  @ApiOperation({ summary: 'Mark the user messages in a conversation as read (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Updated conversation' })
+  async markConversationRead(
+    @Param('id') id: string,
+  ): Promise<ApiResponseInterface<unknown>> {
+    const data = await this.supportService.markConversationReadByStaff(id);
+    return response(data, 'Conversation marked as read');
   }
 }
