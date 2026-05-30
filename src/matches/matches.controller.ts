@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Controller,
   Get,
   Post,
@@ -202,14 +201,8 @@ export class MatchesController {
     @CurrentUser() user: any,
     @Query() query: ListChatMessagesDto,
   ) {
-    const room = await this.matchRoomService.ensureRoomForMatch(matchId, user.id);
-    if (!room) {
-      // Outside the room join window and no room exists yet.
-      return response({ messages: [], hasMore: false }, 'Chat messages');
-    }
-
-    const data = await this.matchRoomChatService.listMessages(
-      room.roomCode,
+    const data = await this.matchRoomChatService.listMessagesByMatch(
+      matchId,
       { id: user.id, role: user.role },
       { limit: query.limit, before: query.before },
     );
@@ -224,15 +217,8 @@ export class MatchesController {
     @CurrentUser() user: any,
     @Body() dto: SendChatMessageDto,
   ) {
-    const room = await this.matchRoomService.ensureRoomForMatch(matchId, user.id);
-    if (!room) {
-      throw new BadRequestException(
-        'Chat is not available yet for this fixture. It opens when the match room is available.',
-      );
-    }
-
-    const data = await this.matchRoomChatService.sendMessage(
-      room.roomCode,
+    const data = await this.matchRoomChatService.sendMessageByMatch(
+      matchId,
       { id: user.id, role: user.role },
       dto.text,
     );

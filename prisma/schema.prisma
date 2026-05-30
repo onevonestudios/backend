@@ -820,6 +820,7 @@ model Match {
   spectatorChatMessages MatchSpectatorChatMessage[]
   spectatorPollVotes    MatchSpectatorPollVote[]
   matchRoomFeedbacks    MatchRoomFeedback[]
+  chatMessages          MatchRoomChatMessage[]
 
   @@index([leagueId])
   @@index([seasonId])
@@ -1610,19 +1611,24 @@ model MatchRoom {
   @@map("match_rooms")
 }
 
-/// Private chat between the two match players and admins, scoped to a single match room.
+/// Private chat between the two match players and admins, scoped to a single match.
+/// `matchRoomId` is optional: pre-room messages are allowed and the same thread
+/// continues once a room exists.
 model MatchRoomChatMessage {
   id          String   @id @default(cuid())
-  matchRoomId String
+  matchId     String
+  matchRoomId String?
   senderId    String
   /// Snapshot of the sender's role at send time so the UI can flag admin messages without an extra lookup.
   senderRole  UserRole
   text        String   @db.VarChar(2000)
   createdAt   DateTime @default(now())
 
-  matchRoom MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
-  sender    User      @relation("MatchRoomChatSender", fields: [senderId], references: [id], onDelete: Cascade)
+  match     Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  matchRoom MatchRoom? @relation(fields: [matchRoomId], references: [id], onDelete: SetNull)
+  sender    User       @relation("MatchRoomChatSender", fields: [senderId], references: [id], onDelete: Cascade)
 
+  @@index([matchId, createdAt])
   @@index([matchRoomId, createdAt])
   @@index([senderId])
   @@map("match_room_chat_messages")

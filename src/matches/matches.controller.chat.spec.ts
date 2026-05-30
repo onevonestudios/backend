@@ -1,19 +1,14 @@
-import { BadRequestException } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { MatchesController } from './matches.controller';
 
 describe('MatchesController chat endpoints', () => {
   const user = { id: 'user-1', role: UserRole.USER };
-  const room = { roomCode: 'ROOM12' };
-
   function makeController() {
     const matchesService: any = {};
-    const matchRoomService: any = {
-      ensureRoomForMatch: jest.fn(),
-    };
+    const matchRoomService: any = {};
     const matchRoomChatService: any = {
-      listMessages: jest.fn(),
-      sendMessage: jest.fn(),
+      listMessagesByMatch: jest.fn(),
+      sendMessageByMatch: jest.fn(),
     };
 
     const controller = new MatchesController(
@@ -21,13 +16,12 @@ describe('MatchesController chat endpoints', () => {
       matchRoomService,
       matchRoomChatService,
     );
-    return { controller, matchRoomService, matchRoomChatService };
+    return { controller, matchRoomChatService };
   }
 
-  it('lists fixture chat via room chat service when room exists', async () => {
-    const { controller, matchRoomService, matchRoomChatService } = makeController();
-    matchRoomService.ensureRoomForMatch.mockResolvedValue(room);
-    matchRoomChatService.listMessages.mockResolvedValue({ messages: [], hasMore: false });
+  it('lists fixture chat via match-id chat service', async () => {
+    const { controller, matchRoomChatService } = makeController();
+    matchRoomChatService.listMessagesByMatch.mockResolvedValue({ messages: [], hasMore: false });
 
     const result = await controller.listMatchChatMessages(
       'match-1',
@@ -35,23 +29,30 @@ describe('MatchesController chat endpoints', () => {
       { limit: 50 } as any,
     );
 
-    expect(matchRoomService.ensureRoomForMatch).toHaveBeenCalledWith('match-1', user.id);
-    expect(matchRoomChatService.listMessages).toHaveBeenCalledWith(
-      'ROOM12',
+    expect(matchRoomChatService.listMessagesByMatch).toHaveBeenCalledWith(
+      'match-1',
       { id: user.id, role: user.role },
       { limit: 50, before: undefined },
     );
     expect(result.data).toEqual({ messages: [], hasMore: false });
   });
 
-  it('throws when sending fixture chat before room is available', async () => {
-    const { controller, matchRoomService, matchRoomChatService } = makeController();
-    matchRoomService.ensureRoomForMatch.mockResolvedValue(null);
+  it('sends fixture chat via match-id chat service', async () => {
+    const { controller, matchRoomChatService } = makeController();
+    matchRoomChatService.sendMessageByMatch.mockResolvedValue({ id: 'm1', text: 'hi' });
 
-    await expect(
-      controller.sendMatchChatMessage('match-1', user, { text: 'hi' } as any),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    expect(matchRoomChatService.sendMessage).not.toHaveBeenCalled();
+    const result = await controller.sendMatchChatMessage(
+      'match-1',
+      user,
+      { text: 'hi' } as any,
+    );
+
+    expect(matchRoomChatService.sendMessageByMatch).toHaveBeenCalledWith(
+      'match-1',
+      { id: user.id, role: user.role },
+      'hi',
+    );
+    expect(result.data).toEqual({ id: 'm1', text: 'hi' });
   });
 });
 
