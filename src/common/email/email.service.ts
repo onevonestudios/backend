@@ -377,6 +377,34 @@ export class EmailService {
     await this.sendEmail(to, subject, html);
   }
 
+  /**
+   * Sent to a match participant when a chat message addressed to them has gone
+   * unread for the configured delay (see `MatchChatNotificationService`).
+   *
+   * `leagueFixtureUrl` should deep-link to the fixture card in the league
+   * page (e.g. `/league/<id>/<slug>?tab=matches&matchId=<matchId>`), which the
+   * league page is already wired to scroll to and auto-open chat for.
+   */
+  async sendMatchChatUnreadNotification(
+    to: string,
+    options: {
+      senderName: string;
+      opponentName: string;
+      leagueName: string;
+      messagePreview: string;
+      minutesUnread: number;
+      leagueFixtureUrl: string;
+    },
+  ): Promise<void> {
+    const subject = `New chat from ${options.senderName} for your ${options.leagueName} match — oneVoneStudios`;
+    const html = `
+      <p><strong>${escapeHtml(options.senderName)}</strong> sent you a message about your <strong>${escapeHtml(options.leagueName)}</strong> match against ${escapeHtml(options.opponentName)} ${options.minutesUnread} minutes ago and you haven't read it yet:</p>
+      <blockquote style="margin:16px 0;padding:8px 16px;border-left:3px solid #ccc;color:#555">${escapeHtml(options.messagePreview)}</blockquote>
+      <p><a href="${options.leagueFixtureUrl}">Open the fixture</a> to read and reply.</p>
+    `;
+    await this.sendEmail(to, subject, html);
+  }
+
   async sendPilotApplicationConfirmationEmail(
     email: string,
     options: {

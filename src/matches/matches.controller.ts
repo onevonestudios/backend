@@ -16,7 +16,11 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody
 import { MatchesService } from './matches.service';
 import { MatchRoomService } from '../match-room/match-room.service';
 import { MatchRoomChatService } from '../match-room-chat/match-room-chat.service';
-import { SendChatMessageDto } from '../match-room-chat/dto/send-chat-message.dto';
+import {
+  SendChatImageDto,
+  SendChatMessageDto,
+} from '../match-room-chat/dto/send-chat-message.dto';
+import { BadRequestException } from '@nestjs/common';
 import { ListChatMessagesDto } from '../match-room-chat/dto/list-chat-messages.dto';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
@@ -193,6 +197,16 @@ export class MatchesController {
     return response(data, 'Match tracking retrieved');
   }
 
+  @Get('me/chat-unread-counts')
+  @ApiOperation({
+    summary: "Get the current user's unread chat counts grouped by matchId (for fixture-card badges)",
+  })
+  @ApiResponse({ status: 200, description: 'Unread chat counts retrieved successfully' })
+  async getMyChatUnreadCounts(@CurrentUser() user: any) {
+    const counts = await this.matchRoomChatService.getUnreadChatCountsForUser(user.id);
+    return response({ counts }, 'Unread chat counts');
+  }
+
   @Get(':matchId/chat')
   @ApiOperation({ summary: 'List private chat messages for a fixture (players + admins only)' })
   @ApiResponse({ status: 200, description: 'Chat messages retrieved successfully' })
@@ -223,6 +237,48 @@ export class MatchesController {
       dto.text,
     );
     return response(data, 'Message sent');
+  }
+
+  @Post(':matchId/chat/read')
+  @ApiOperation({
+    summary: 'Mark all messages from other senders in this match chat as read by the current user',
+  })
+  @ApiResponse({ status: 200, description: 'Chat marked as read' })
+  async markMatchChatRead(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+  ) {
+    const data = await this.matchRoomChatService.markChatReadByMatch(matchId, {
+      id: user.id,
+      role: user.role,
+    });
+    return response(data, 'Chat marked as read');
+  }
+
+  @Post(':matchId/chat/image')
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Send an image attachment in this fixture chat (with an optional caption)',
+  })
+  @ApiResponse({ status: 201, description: 'Image sent successfully' })
+  async sendMatchChatImage(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: SendChatImageDto,
+  ) {
+    if (!file) {
+      throw new BadRequestException('An image file is required');
+    }
+    const data = await this.matchRoomChatService.sendImageMessageByMatch(
+      matchId,
+      { id: user.id, role: user.role },
+      file,
+      dto.text,
+    );
+    return response(data, 'Image sent');
   }
 
   @Get('leagues/:leagueId')
