@@ -11,6 +11,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { ScoreScannerModule } from '../score-scanner/score-scanner.module';
 import { StatisticsModule } from '../statistics/statistics.module';
 import { MatchRoomModule } from '../match-room/match-room.module';
+import { MatchRoomChatModule } from '../match-room-chat/match-room-chat.module';
 import { RiskScoringModule } from '../risk-scoring/risk-scoring.module';
 
 @Module({
@@ -24,6 +25,7 @@ import { RiskScoringModule } from '../risk-scoring/risk-scoring.module';
     StatisticsModule,
     RiskScoringModule,
     forwardRef(() => MatchRoomModule),
+    MatchRoomChatModule,
   ],
   controllers: [MatchesController],
   providers: [MatchesService, MatchLifecycleService, MatchReminderService],

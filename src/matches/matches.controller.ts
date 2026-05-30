@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -15,6 +16,9 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { MatchesService } from './matches.service';
 import { MatchRoomService } from '../match-room/match-room.service';
+import { MatchRoomChatService } from '../match-room-chat/match-room-chat.service';
+import { SendChatMessageDto } from '../match-room-chat/dto/send-chat-message.dto';
+import { ListChatMessagesDto } from '../match-room-chat/dto/list-chat-messages.dto';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
 import { resolveDisputeSchema } from './dto/resolve-dispute.dto';
@@ -42,6 +46,7 @@ export class MatchesController {
   constructor(
     private readonly matchesService: MatchesService,
     private readonly matchRoomService: MatchRoomService,
+    private readonly matchRoomChatService: MatchRoomChatService,
   ) {}
 
   @Post('submit-result')
@@ -187,6 +192,51 @@ export class MatchesController {
   async getAdminMatchTracking(@Param('matchId') matchId: string) {
     const data = await this.matchRoomService.getAdminMatchTrackingDetail(matchId);
     return response(data, 'Match tracking retrieved');
+  }
+
+  @Get(':matchId/chat')
+  @ApiOperation({ summary: 'List private chat messages for a fixture (players + admins only)' })
+  @ApiResponse({ status: 200, description: 'Chat messages retrieved successfully' })
+  async listMatchChatMessages(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+    @Query() query: ListChatMessagesDto,
+  ) {
+    const room = await this.matchRoomService.ensureRoomForMatch(matchId, user.id);
+    if (!room) {
+      // Outside the room join window and no room exists yet.
+      return response({ messages: [], hasMore: false }, 'Chat messages');
+    }
+
+    const data = await this.matchRoomChatService.listMessages(
+      room.roomCode,
+      { id: user.id, role: user.role },
+      { limit: query.limit, before: query.before },
+    );
+    return response(data, 'Chat messages');
+  }
+
+  @Post(':matchId/chat')
+  @ApiOperation({ summary: 'Send a private chat message for a fixture (players + admins only)' })
+  @ApiResponse({ status: 201, description: 'Chat message sent successfully' })
+  async sendMatchChatMessage(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+    @Body() dto: SendChatMessageDto,
+  ) {
+    const room = await this.matchRoomService.ensureRoomForMatch(matchId, user.id);
+    if (!room) {
+      throw new BadRequestException(
+        'Chat is not available yet for this fixture. It opens when the match room is available.',
+      );
+    }
+
+    const data = await this.matchRoomChatService.sendMessage(
+      room.roomCode,
+      { id: user.id, role: user.role },
+      dto.text,
+    );
+    return response(data, 'Message sent');
   }
 
   @Get('leagues/:leagueId')
