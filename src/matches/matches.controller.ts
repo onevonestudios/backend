@@ -178,6 +178,17 @@ export class MatchesController {
     return response(data, 'Forfeit detail retrieved');
   }
 
+  @Get('admin/:matchId/tracking')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_MATCH_REVIEWS)
+  @ApiOperation({ summary: 'Admin fixture + match room tracking summary' })
+  @ApiResponse({ status: 200, description: 'Tracking detail retrieved' })
+  async getAdminMatchTracking(@Param('matchId') matchId: string) {
+    const data = await this.matchRoomService.getAdminMatchTrackingDetail(matchId);
+    return response(data, 'Match tracking retrieved');
+  }
+
   @Get('leagues/:leagueId')
   @ApiOperation({ summary: 'Get all matches for a league' })
   @ApiResponse({ status: 200, description: 'Matches retrieved successfully' })

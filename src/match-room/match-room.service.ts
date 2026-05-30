@@ -58,10 +58,10 @@ export function hasAnyAdminMatchRoomSearchFilter(
   if (!f) return false;
   return Boolean(
     f.hasStream ||
-      f.matchEnded ||
-      f.matchStatus ||
-      f.roomStatus ||
-      f.reviewDecision,
+    f.matchEnded ||
+    f.matchStatus ||
+    f.roomStatus ||
+    f.reviewDecision,
   );
 }
 
@@ -157,7 +157,7 @@ export class MatchRoomService {
     private readonly configService: ConfigService,
     private readonly notifications: NotificationsService,
     private readonly matchRoomFeedbackService: MatchRoomFeedbackService,
-  ) {}
+  ) { }
 
   private replayUrlFromStream(stream: MatchRoomStreamRow): string | null {
     if (stream.platform === StreamPlatform.TWITCH) {
@@ -599,7 +599,7 @@ export class MatchRoomService {
       room.matchStartedAt &&
       !room.matchEndedAt &&
       room.matchStartedAt.getTime() + MATCH_IN_PROGRESS_ROOM_MINUTES * 60 * 1000 >
-        Date.now();
+      Date.now();
 
     if (
       room.status === MatchRoomStatus.EXPIRED &&
@@ -660,9 +660,9 @@ export class MatchRoomService {
         ...updateData,
         ...(bothJoined
           ? {
-              status: MatchRoomStatus.ACTIVE,
-              streamSetupDeadlineAt,
-            }
+            status: MatchRoomStatus.ACTIVE,
+            streamSetupDeadlineAt,
+          }
           : {}),
       },
     });
@@ -742,8 +742,7 @@ export class MatchRoomService {
       }
     } catch (err: unknown) {
       this.logger.warn(
-        `Failed to nudge away opponent in match room ${roomCode}: ${
-          err instanceof Error ? err.message : String(err)
+        `Failed to nudge away opponent in match room ${roomCode}: ${err instanceof Error ? err.message : String(err)
         }`,
       );
     }
@@ -922,15 +921,15 @@ export class MatchRoomService {
     const isPlayer1 = match.player1Id === userId;
     const confirmData = isPlayer1
       ? {
-          player1ConfirmedP1Score: player1Score,
-          player1ConfirmedP2Score: player2Score,
-          player1ScoreConfirmedAt: now,
-        }
+        player1ConfirmedP1Score: player1Score,
+        player1ConfirmedP2Score: player2Score,
+        player1ScoreConfirmedAt: now,
+      }
       : {
-          player2ConfirmedP1Score: player1Score,
-          player2ConfirmedP2Score: player2Score,
-          player2ScoreConfirmedAt: now,
-        };
+        player2ConfirmedP1Score: player1Score,
+        player2ConfirmedP2Score: player2Score,
+        player2ScoreConfirmedAt: now,
+      };
 
     await this.prisma.matchRoom.update({
       where: { id: room.id },
@@ -962,15 +961,15 @@ export class MatchRoomService {
       // before refetch (same timestamps/values as the DB row).
       ...(isPlayer1
         ? {
-            player1ConfirmedP1Score: player1Score,
-            player1ConfirmedP2Score: player2Score,
-            player1ScoreConfirmedAt: now.toISOString(),
-          }
+          player1ConfirmedP1Score: player1Score,
+          player1ConfirmedP2Score: player2Score,
+          player1ScoreConfirmedAt: now.toISOString(),
+        }
         : {
-            player2ConfirmedP1Score: player1Score,
-            player2ConfirmedP2Score: player2Score,
-            player2ScoreConfirmedAt: now.toISOString(),
-          }),
+          player2ConfirmedP1Score: player1Score,
+          player2ConfirmedP2Score: player2Score,
+          player2ScoreConfirmedAt: now.toISOString(),
+        }),
     });
 
     this.gateway.broadcastToScoresFeed('scores:match-ended', {
@@ -1052,15 +1051,15 @@ export class MatchRoomService {
 
     const confirmData = isPlayer1
       ? {
-          player1ConfirmedP1Score: player1Score,
-          player1ConfirmedP2Score: player2Score,
-          player1ScoreConfirmedAt: now,
-        }
+        player1ConfirmedP1Score: player1Score,
+        player1ConfirmedP2Score: player2Score,
+        player1ScoreConfirmedAt: now,
+      }
       : {
-          player2ConfirmedP1Score: player1Score,
-          player2ConfirmedP2Score: player2Score,
-          player2ScoreConfirmedAt: now,
-        };
+        player2ConfirmedP1Score: player1Score,
+        player2ConfirmedP2Score: player2Score,
+        player2ScoreConfirmedAt: now,
+      };
 
     await this.prisma.matchRoom.update({
       where: { id: room.id },
@@ -1720,6 +1719,213 @@ export class MatchRoomService {
     return room;
   }
 
+  async getAdminMatchTrackingDetail(matchId: string) {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      select: {
+        id: true,
+        status: true,
+        scheduledDate: true,
+        player1Id: true,
+        player2Id: true,
+        player1: { select: { id: true, profile: { select: { displayName: true } } } },
+        player2: { select: { id: true, profile: { select: { displayName: true } } } },
+        league: { select: { id: true, name: true } },
+        season: { select: { id: true, name: true } },
+        result: {
+          select: {
+            id: true,
+            status: true,
+            player1Score: true,
+            player2Score: true,
+            submittedAt: true,
+            confirmedAt: true,
+            submittedBy: true,
+            confirmedBy: true,
+            screenshotUrl: true,
+            ocrDetectedScore: true,
+            ocrFailureReason: true,
+            dispute: {
+              select: { id: true, status: true, createdAt: true },
+            },
+          },
+        },
+        rescheduleRequests: {
+          where: { status: 'PENDING' },
+          select: {
+            id: true,
+            status: true,
+            proposedScheduledDate: true,
+            requestedBy: { select: { profile: { select: { displayName: true } } } },
+          },
+          take: 1,
+        },
+        matchRoom: {
+          select: {
+            id: true,
+            roomCode: true,
+            status: true,
+            createdAt: true,
+            expiresAt: true,
+            proofDeadline: true,
+            playerAJoinedAt: true,
+            playerBJoinedAt: true,
+            matchStartedAt: true,
+            matchEndedAt: true,
+            livePlayer1Score: true,
+            livePlayer2Score: true,
+            forfeitType: true,
+            forfeitResolvedAt: true,
+            forfeitWinnerId: true,
+            proofs: {
+              select: {
+                id: true,
+                playerId: true,
+                proofType: true,
+                validationStatus: true,
+                isLate: true,
+                submittedAt: true,
+                player: { select: { profile: { select: { displayName: true } } } },
+              },
+              orderBy: { submittedAt: 'asc' },
+            },
+            streams: {
+              select: {
+                id: true,
+                playerId: true,
+                platform: true,
+                validationStatus: true,
+                contentAnalysisStatus: true,
+                isLiveVerified: true,
+                vodAvailable: true,
+              },
+              orderBy: { createdAt: 'asc' },
+            },
+            review: {
+              select: {
+                decision: true,
+                reviewedAt: true,
+                notes: true,
+                reviewer: { select: { profile: { select: { displayName: true } } } },
+              },
+            },
+            riskAssessment: {
+              select: {
+                action: true,
+                normalizedScore: true,
+                totalScore: true,
+                assessedAt: true,
+              },
+            },
+            vodAnalysisJobs: {
+              orderBy: { updatedAt: 'desc' },
+              take: 1,
+              select: { status: true, lastError: true, updatedAt: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!match) throw new NotFoundException('Match not found');
+
+    const p1Name = match.player1.profile?.displayName ?? 'Player 1';
+    const p2Name = match.player2.profile?.displayName ?? 'Player 2';
+    const room = match.matchRoom;
+    const forfeitWinnerName =
+      room?.forfeitWinnerId === match.player1Id
+        ? p1Name
+        : room?.forfeitWinnerId === match.player2Id
+          ? p2Name
+          : null;
+
+    return {
+      matchId: match.id,
+      matchRoomId: room?.id ?? null,
+      fixture: {
+        status: match.status,
+        scheduledDate: match.scheduledDate,
+        leagueId: match.league.id,
+        leagueName: match.league.name,
+        seasonName: match.season.name,
+        player1: { id: match.player1Id, displayName: p1Name },
+        player2: { id: match.player2Id, displayName: p2Name },
+        result: match.result,
+        pendingDispute:
+          match.result?.dispute?.status === 'PENDING' ? match.result.dispute : null,
+        pendingReschedule: match.rescheduleRequests[0]
+          ? {
+            id: match.rescheduleRequests[0].id,
+            proposedScheduledDate: match.rescheduleRequests[0].proposedScheduledDate,
+            requestedByName:
+              match.rescheduleRequests[0].requestedBy.profile?.displayName ?? 'Unknown',
+          }
+          : null,
+      },
+      room: room
+        ? {
+          id: room.id,
+          roomCode: room.roomCode,
+          status: room.status,
+          createdAt: room.createdAt,
+          expiresAt: room.expiresAt,
+          proofDeadline: room.proofDeadline,
+          playerAJoinedAt: room.playerAJoinedAt,
+          playerBJoinedAt: room.playerBJoinedAt,
+          matchStartedAt: room.matchStartedAt,
+          matchEndedAt: room.matchEndedAt,
+          livePlayer1Score: room.livePlayer1Score,
+          livePlayer2Score: room.livePlayer2Score,
+          forfeitType: room.forfeitType,
+          forfeitResolvedAt: room.forfeitResolvedAt,
+          forfeitWinnerId: room.forfeitWinnerId,
+          forfeitWinnerName,
+        }
+        : null,
+      review: room?.review
+        ? {
+          decision: room.review.decision,
+          reviewedAt: room.review.reviewedAt,
+          reviewerName: room.review.reviewer?.profile?.displayName ?? null,
+          notes: room.review.notes,
+        }
+        : null,
+      proofs: (room?.proofs ?? []).map((p) => ({
+        id: p.id,
+        playerId: p.playerId,
+        playerName: p.player.profile?.displayName ?? p.playerId.slice(0, 8),
+        proofType: p.proofType,
+        validationStatus: p.validationStatus,
+        isLate: p.isLate,
+        submittedAt: p.submittedAt,
+      })),
+      streams: (room?.streams ?? []).map((s) => ({
+        id: s.id,
+        playerId: s.playerId,
+        platform: s.platform,
+        validationStatus: s.validationStatus,
+        contentAnalysisStatus: s.contentAnalysisStatus,
+        isLiveVerified: s.isLiveVerified,
+        vodAvailable: s.vodAvailable,
+      })),
+      risk: room?.riskAssessment
+        ? {
+          action: room.riskAssessment.action,
+          normalizedScore: room.riskAssessment.normalizedScore,
+          totalScore: room.riskAssessment.totalScore,
+          assessedAt: room.riskAssessment.assessedAt,
+        }
+        : null,
+      vodJob: room?.vodAnalysisJobs[0]
+        ? {
+          status: room.vodAnalysisJobs[0].status,
+          lastError: room.vodAnalysisJobs[0].lastError,
+          updatedAt: room.vodAnalysisJobs[0].updatedAt,
+        }
+        : null,
+    };
+  }
+
   async activateStreamForRoom(
     roomCode: string,
     userId: string,
@@ -2226,8 +2432,8 @@ export class MatchRoomService {
         leagueName: r.match.league?.name ?? null,
         hasStream: Boolean(
           r.player1StreamActivatedAt ||
-            r.player2StreamActivatedAt ||
-            r._count.streams > 0,
+          r.player2StreamActivatedAt ||
+          r._count.streams > 0,
         ),
       }));
 
