@@ -3,6 +3,7 @@ import { MatchesService } from './matches.service';
 import { MatchesController } from './matches.controller';
 import { MatchLifecycleService } from './match-lifecycle.service';
 import { MatchReminderService } from './match-reminder.service';
+import { MatchAvailabilityService } from './match-availability.service';
 import { DatabaseModule } from '../database/database.module';
 import { FileUploadModule } from '../common/file-upload/file-upload.module';
 import { EmailModule } from '../common/email/email.module';
@@ -28,8 +29,13 @@ import { RiskScoringModule } from '../risk-scoring/risk-scoring.module';
     MatchRoomChatModule,
   ],
   controllers: [MatchesController],
-  providers: [MatchesService, MatchLifecycleService, MatchReminderService],
-  exports: [MatchesService],
+  providers: [
+    MatchesService,
+    MatchLifecycleService,
+    MatchReminderService,
+    MatchAvailabilityService,
+  ],
+  exports: [MatchesService, MatchAvailabilityService],
 })
 export class MatchesModule {}
 

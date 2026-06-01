@@ -30,6 +30,9 @@ import { createRescheduleRequestSchema } from './dto/create-reschedule-request.d
 import type { CreateRescheduleRequestDto } from './dto/create-reschedule-request.dto';
 import { respondRescheduleSchema } from './dto/respond-reschedule.dto';
 import type { RespondRescheduleDto } from './dto/respond-reschedule.dto';
+import { setAvailabilitySchema } from './dto/set-availability.dto';
+import type { SetAvailabilityDto } from './dto/set-availability.dto';
+import { MatchAvailabilityService } from './match-availability.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -50,6 +53,7 @@ export class MatchesController {
     private readonly matchesService: MatchesService,
     private readonly matchRoomService: MatchRoomService,
     private readonly matchRoomChatService: MatchRoomChatService,
+    private readonly matchAvailabilityService: MatchAvailabilityService,
   ) {}
 
   @Post('submit-result')
@@ -324,6 +328,38 @@ export class MatchesController {
     const dto = respondRescheduleSchema.parse(body) as RespondRescheduleDto;
     const data = await this.matchesService.respondToRescheduleRequest(requestId, user.id, dto);
     return response(data, 'Reschedule response recorded');
+  }
+
+  @Put(':matchId/availability')
+  @ApiOperation({
+    summary:
+      'Self-report availability for an upcoming match (AVAILABLE / RUNNING_LATE / TENTATIVE / UNAVAILABLE).',
+    description:
+      'Idempotent — players can change their state right up to kickoff. Opponent gets an in-app notification only when the status is not AVAILABLE (avoids inbox spam for the happy path).',
+  })
+  @ApiResponse({ status: 200, description: 'Availability recorded' })
+  async setAvailability(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+    @Body() body: unknown,
+  ) {
+    const dto = setAvailabilitySchema.parse(body) as SetAvailabilityDto;
+    const data = await this.matchAvailabilityService.setConfirmation({
+      matchId,
+      userId: user.id,
+      status: dto.status,
+      note: dto.note ?? null,
+    });
+    return response(data, 'Availability recorded');
+  }
+
+  @Get(':matchId/availability')
+  @ApiOperation({
+    summary: 'Get both players’ availability confirmations for a match.',
+  })
+  async getAvailability(@Param('matchId') matchId: string) {
+    const data = await this.matchAvailabilityService.getForMatch(matchId);
+    return response(data, 'Availability retrieved');
   }
 
   @Get(':id')

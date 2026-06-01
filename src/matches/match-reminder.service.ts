@@ -281,6 +281,15 @@ export class MatchReminderService {
     }
   }
 
+  /**
+   * Build the canonical "open this match room" deep link. We use `matchId` not `roomCode`
+   * because the match-room page resolves rooms by `matchId` and auto-creates the room when
+   * inside the join window — so the link works whether or not the room row exists yet.
+   */
+  private buildMatchRoomDeepLink(frontendUrl: string, matchId: string): string {
+    return `${frontendUrl}/dashboard/match-room?matchId=${matchId}`;
+  }
+
   private async sendShortRemindersInWindow(
     windowStart: Date,
     windowEnd: Date,
@@ -310,7 +319,9 @@ export class MatchReminderService {
 
     for (const match of matches) {
       try {
-        const leagueUrl = `${frontendUrl}/league/${match.leagueId}`;
+        // Short reminders deep-link straight to the match room (room is open by 15m / 5m
+        // out, since `match-lifecycle.service` creates it within MATCH_ROOM_JOIN_WINDOW_MINUTES).
+        const leagueUrl = this.buildMatchRoomDeepLink(frontendUrl, match.id);
         const leagueName = match.league.name;
         const scheduledAtPlayer1 = formatDateTimeForTimezone(
           match.scheduledDate,
@@ -333,6 +344,7 @@ export class MatchReminderService {
             leagueUrl,
             isOneHour: false,
             minutesBefore,
+            isMatchRoomLink: true,
           });
         }
         if (match.player2.email) {
@@ -343,6 +355,7 @@ export class MatchReminderService {
             leagueUrl,
             isOneHour: false,
             minutesBefore,
+            isMatchRoomLink: true,
           });
         }
 
@@ -352,17 +365,17 @@ export class MatchReminderService {
           userId: match.player1Id,
           type: notifType,
           title,
-          body: `Your match vs ${opponentName1} in ${leagueName} kicks off at ${scheduledAtPlayer1}.`,
+          body: `Your match vs ${opponentName1} in ${leagueName} kicks off at ${scheduledAtPlayer1}. Open your match room to join.`,
           linkUrl: leagueUrl,
-          metadata: { matchId: match.id },
+          metadata: { matchId: match.id, deepLink: 'match-room' },
         });
         await this.notificationsService.create({
           userId: match.player2Id,
           type: notifType,
           title,
-          body: `Your match vs ${opponentName2} in ${leagueName} kicks off at ${scheduledAtPlayer2}.`,
+          body: `Your match vs ${opponentName2} in ${leagueName} kicks off at ${scheduledAtPlayer2}. Open your match room to join.`,
           linkUrl: leagueUrl,
-          metadata: { matchId: match.id },
+          metadata: { matchId: match.id, deepLink: 'match-room' },
         });
 
         await this.prisma.matchReminderSent.createMany({

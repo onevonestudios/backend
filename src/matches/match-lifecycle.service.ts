@@ -22,8 +22,14 @@ export class MatchLifecycleService {
    * Every minute: move match status by time.
    * - SCHEDULED + no room: create match room when kickoff is within MATCH_ROOM_JOIN_WINDOW_MINUTES
    *   (match stays SCHEDULED until scheduledDate; players can join early)
-   * - SCHEDULED → IN_PROGRESS when scheduledDate <= now
-   *   (also creates match rooms if missing)
+   * - At/after kickoff: ensure a room exists, but DO NOT auto-promote the match to IN_PROGRESS.
+   *   Matches transition to ROOM_ACTIVE only when both players join, and to IN_PROGRESS only when
+   *   {@link MatchRoomService.startMatch} runs (which requires both joined + stream gate passing).
+   *   Forfeit cron handles the kickoff-passed-but-no-one-joined case separately.
+   *
+   * Auto-promoting at kickoff caused "live match" badges/embeds to fire when no players had
+   * actually joined the room, leading to misleading streams-feed and "live" pills on the
+   * dashboard / league pages. Driving status from real player actions fixes that class of bug.
    *
    * Matches are not auto-marked COMPLETED from kickoff/expired-room heuristics; completion
    * comes from the match room flow (forfeit, endMatch / proof / review, etc.).
@@ -56,28 +62,22 @@ export class MatchLifecycleService {
       }
     }
 
-    const scheduledMatches = await this.prisma.match.findMany({
+    const scheduledMatchesAtKickoff = await this.prisma.match.findMany({
       where: {
         status: MatchStatus.SCHEDULED,
         scheduledDate: { lte: now },
+        matchRoom: null,
       },
-      select: { id: true, player1Id: true, player2Id: true },
+      select: { id: true },
     });
 
-    if (scheduledMatches.length > 0) {
-      await this.prisma.match.updateMany({
-        where: { id: { in: scheduledMatches.map((m) => m.id) } },
-        data: { status: MatchStatus.IN_PROGRESS },
-      });
-
-      for (const match of scheduledMatches) {
-        try {
-          await this.matchRoomService.createRoom(match.id);
-        } catch (err) {
-          this.logger.error(
-            `Failed to create room for match ${match.id}: ${(err as Error).message}`,
-          );
-        }
+    for (const match of scheduledMatchesAtKickoff) {
+      try {
+        await this.matchRoomService.createRoom(match.id);
+      } catch (err) {
+        this.logger.error(
+          `Failed to create room for match ${match.id}: ${(err as Error).message}`,
+        );
       }
     }
 
@@ -104,11 +104,11 @@ export class MatchLifecycleService {
 
     if (
       earlyRoomMatches.length > 0 ||
-      scheduledMatches.length > 0 ||
+      scheduledMatchesAtKickoff.length > 0 ||
       proofExpired.count > 0
     ) {
       this.logger.log(
-        `Match lifecycle: ${earlyRoomMatches.length} early rooms, ${scheduledMatches.length} → IN_PROGRESS (rooms created), ${proofExpired.count} → COMPLETED (proof grace expired)`,
+        `Match lifecycle: ${earlyRoomMatches.length} early rooms, ${scheduledMatchesAtKickoff.length} kickoff rooms (status untouched — driven by player actions), ${proofExpired.count} → COMPLETED (proof grace expired)`,
       );
     }
 

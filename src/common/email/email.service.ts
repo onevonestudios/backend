@@ -256,9 +256,16 @@ export class EmailService {
       leagueName: string;
       opponentName: string;
       scheduledAt: string;
+      /**
+       * Target URL for the email CTA. For 24h/1h reminders this is the league page;
+       * for 15m/5m reminders the caller passes a `/dashboard/match-room?matchId=…`
+       * deep link and also sets `isMatchRoomLink: true` so the button reads
+       * "OPEN MATCH ROOM" instead of "VIEW LEAGUE".
+       */
       leagueUrl: string;
       isOneHour: boolean;
       minutesBefore?: number;
+      isMatchRoomLink?: boolean;
     },
   ): Promise<void> {
     const subject = options.minutesBefore

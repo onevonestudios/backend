@@ -108,7 +108,22 @@ function matchRoomPresentationComplete(room: {
 }
 const PROOF_DEADLINE_MINUTES = 10;
 const ROOM_GRACE_MINUTES = 15;
-const STREAM_SETUP_MINUTES = 20;
+/**
+ * Time both players have, after joining the room, to activate their stream
+ * and clear the stream gate before kickoff. Env-overridable so we can tune
+ * per-environment (e.g. tighter in staging soak tests) without a redeploy.
+ * Default raised to 60 mins (was 20) to account for players who routinely
+ * troubleshoot OBS / Twitch settings live, instead of forfeiting them.
+ */
+const STREAM_SETUP_MINUTES = parseInt(
+  process.env.STREAM_SETUP_MINUTES ?? '60',
+  10,
+);
+/** If room is fully kickoff-ready but players don't click Start, auto-start after this delay. */
+const AUTO_START_READY_DELAY_MINUTES = parseInt(
+  process.env.AUTO_START_READY_DELAY_MINUTES ?? '2',
+  10,
+);
 /** Time (minutes) the opponent has to confirm the score before falling back to VOD analysis. */
 const SCORE_CONFIRMATION_WINDOW_MINUTES = 5;
 /** After stream setup deadline, still allow starting the match before bare room expiry (late go-live / delays). */
@@ -852,38 +867,138 @@ export class MatchRoomService {
     }
 
     const kickoffGate = await this.streamGate.assertKickoffAllowed(roomCode);
+    return this.startMatchInternal(
+      room,
+      kickoffGate.streamTitleHadRoomOrVerificationToken,
+    );
+  }
 
+  /**
+   * Shared start transition used by manual Start button and auto-start cron.
+   * Guarded with `updateMany(where: { matchStartedAt: null })` so racing calls
+   * (two clients click, or client + cron) only produce one authoritative start.
+   */
+  private async startMatchInternal(
+    room: {
+      id: string;
+      roomCode: string;
+      match: { id: string };
+    },
+    streamTitleHadRoomOrVerificationToken: boolean,
+  ): Promise<{ startedAt: Date }> {
     const now = new Date();
-    await this.prisma.matchRoom.update({
-      where: { id: room.id },
+    const started = await this.prisma.matchRoom.updateMany({
+      where: { id: room.id, matchStartedAt: null },
       data: {
         matchStartedAt: now,
-        kickoffStreamTitleHadToken:
-          kickoffGate.streamTitleHadRoomOrVerificationToken,
-      } as Prisma.MatchRoomUpdateInput,
+        kickoffStreamTitleHadToken: streamTitleHadRoomOrVerificationToken,
+      } as Prisma.MatchRoomUpdateManyMutationInput,
     });
+    if (started.count === 0) {
+      throw new BadRequestException('Match already started');
+    }
 
     await this.prisma.match.update({
-      where: { id: match.id },
+      where: { id: room.match.id },
       data: { status: MatchStatus.IN_PROGRESS },
     });
 
-    this.gateway.emitToRoom(roomCode, 'room:match-started', {
-      roomCode,
-      matchId: match.id,
+    this.gateway.emitToRoom(room.roomCode, 'room:match-started', {
+      roomCode: room.roomCode,
+      matchId: room.match.id,
       startedAt: now.toISOString(),
     });
 
     this.gateway.broadcastToScoresFeed('scores:match-started', {
-      matchId: match.id,
+      matchId: room.match.id,
     });
 
     this.eventEmitter.emit(
       'match.room.started',
-      new MatchRoomStartedEvent(match.id, roomCode),
+      new MatchRoomStartedEvent(room.match.id, room.roomCode),
     );
 
     return { startedAt: now };
+  }
+
+  /**
+   * Auto-start safety net: when both players have completed all backend-verifiable
+   * kickoff prerequisites (both joined, presentation complete, stream gate passes)
+   * but nobody clicks "Start Match", start automatically after a short delay.
+   *
+   * Delay anchor = latest of:
+   * - the second player's join timestamp
+   * - current stream live-since timestamp
+   *
+   * This avoids instant starts the moment readiness flips and gives both players
+   * a final grace window to click Start themselves.
+   */
+  @Cron('*/1 * * * *')
+  async autoStartReadyRooms() {
+    const now = new Date();
+    const delayMs = AUTO_START_READY_DELAY_MINUTES * 60 * 1000;
+
+    const candidates = await this.prisma.matchRoom.findMany({
+      where: {
+        status: MatchRoomStatus.ACTIVE,
+        matchStartedAt: null,
+        matchEndedAt: null,
+        playerAJoinedAt: { not: null },
+        playerBJoinedAt: { not: null },
+        match: {
+          status: MatchStatus.ROOM_ACTIVE,
+        },
+      },
+      select: {
+        id: true,
+        roomCode: true,
+        playerAJoinedAt: true,
+        playerBJoinedAt: true,
+        streamGateLiveSince: true,
+        streamSetupDeadlineAt: true,
+        player1Side: true,
+        player2Side: true,
+        player1KitColor: true,
+        player2KitColor: true,
+        match: { select: { id: true, status: true } },
+      },
+    });
+
+    for (const room of candidates) {
+      const latestJoinMs = Math.max(
+        room.playerAJoinedAt!.getTime(),
+        room.playerBJoinedAt!.getTime(),
+      );
+      const liveSinceMs = room.streamGateLiveSince?.getTime() ?? 0;
+      const readyAnchorMs = Math.max(latestJoinMs, liveSinceMs);
+
+      if (now.getTime() - readyAnchorMs < delayMs) {
+        continue;
+      }
+
+      if (!matchRoomPresentationComplete(room)) {
+        continue;
+      }
+
+      try {
+        const kickoffGate = await this.streamGate.assertKickoffAllowed(
+          room.roomCode,
+        );
+        await this.startMatchInternal(
+          room,
+          kickoffGate.streamTitleHadRoomOrVerificationToken,
+        );
+        this.logger.log(
+          `Auto-started room ${room.roomCode} for match ${room.match.id} after ${AUTO_START_READY_DELAY_MINUTES}m ready delay`,
+        );
+      } catch (err) {
+        // Expected when gate isn't fully ready yet (not live / unstable / deadline expired)
+        // or another actor started it concurrently between fetch and update.
+        this.logger.debug(
+          `Auto-start skipped for room ${room.roomCode}: ${(err as Error).message}`,
+        );
+      }
+    }
   }
 
   async endMatch(

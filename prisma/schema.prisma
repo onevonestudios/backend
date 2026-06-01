@@ -332,6 +332,7 @@ model User {
   championsLeagueMatchesWon ChampionsLeagueMatch[]       @relation("CLMatchWinner")
   rescheduleRequestsRequested MatchRescheduleRequest[]    @relation("RescheduleRequestedBy")
   rescheduleRequestsResponded  MatchRescheduleRequest[]   @relation("RescheduleRespondedBy")
+  availabilityConfirmations    MatchAvailabilityConfirmation[]
   supportDonations            SupportDonation[]
   supportConversation         SupportConversation?
   supportMessagesSent         SupportMessage[]       @relation("SupportMessageSender")
@@ -817,6 +818,7 @@ model Match {
   matchHistory MatchHistory[]
   reminderSent         MatchReminderSent[]
   rescheduleRequests   MatchRescheduleRequest[]
+  availabilityConfirmations MatchAvailabilityConfirmation[]
   spectatorChatMessages MatchSpectatorChatMessage[]
   spectatorPollVotes    MatchSpectatorPollVote[]
   matchRoomFeedbacks    MatchRoomFeedback[]
@@ -1234,6 +1236,28 @@ model MatchReminderSent {
   @@map("match_reminder_sent")
 }
 
+/// Per-(match, user) availability self-report so opponents and the match-room
+/// UI know whether a player has confirmed they will show up. Triggered from
+/// the 24h / 1h reminder CTAs and the match cards. We upsert by (matchId,
+/// userId) — there is exactly one current state per participant per match.
+model MatchAvailabilityConfirmation {
+  id        String                       @id @default(cuid())
+  matchId   String
+  userId    String
+  status    MatchAvailabilityStatus
+  note      String?                      @db.VarChar(280)
+  createdAt DateTime                     @default(now())
+  updatedAt DateTime                     @updatedAt
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, userId])
+  @@index([matchId])
+  @@index([userId])
+  @@map("match_availability_confirmations")
+}
+
 model ChampionsLeagueReminderSent {
   id                    String            @id @default(cuid())
   championsLeagueMatchId String
@@ -1279,10 +1303,43 @@ enum NotificationType {
   MATCH_ROOM_READY
   /// Other player joined the room while this user was not in the match socket room (e.g. left the page without leave).
   MATCH_ROOM_OPPONENT_JOINED
+  /// Sender (in match room) nudged opponent to come back / join. Rate-limited per (sender, room).
+  MATCH_ROOM_OPPONENT_NUDGE
   MATCH_REVIEW_COMPLETED
   MATCH_REVIEW_FLAGGED
   MATCH_FORFEIT_WIN
   MATCH_FORFEIT_MUTUAL
+  /// Opponent confirmed availability (or marked as running late) for an upcoming match.
+  MATCH_AVAILABILITY_OPPONENT_UPDATE
+  /// Cron escalation when one player hasn't confirmed close to kickoff.
+  MATCH_AVAILABILITY_NUDGE
+  /// A player reported a mid-match disconnect — notifies the opponent in-app.
+  MATCH_DISCONNECT_REPORTED
+}
+
+enum MatchAvailabilityStatus {
+  AVAILABLE
+  RUNNING_LATE
+  TENTATIVE
+  UNAVAILABLE
+}
+
+/// Resolution state for a mid-match disconnect report. Phase 5 of the player
+/// feedback plan: before {@link DISCONNECT_REGULATION_THRESHOLD_MINUTES} the
+/// platform offers replay / reschedule; after the threshold we commit to a
+/// VOD/OCD-derived score, falling back to manual review when automation isn't
+/// confident enough.
+enum DisconnectResolution {
+  /// Disconnect happened before regulation threshold; players agreed to replay.
+  PENDING_REPLAY
+  /// Disconnect happened after regulation threshold; VOD analysis is in flight.
+  PENDING_VOD_ANALYSIS
+  /// Final score was derived from VOD/OCD.
+  RESOLVED_BY_VOD
+  /// Final score was taken from a submitted proof screenshot.
+  RESOLVED_BY_PROOF
+  /// VOD analysis was inconclusive; an admin reviewed and decided.
+  RESOLVED_MANUAL_REVIEW
 }
 
 model Notification {
@@ -1590,6 +1647,23 @@ model MatchRoom {
   scoreAgreementStatus     ScoreAgreementStatus @default(PENDING)
   /// Deadline for the opponent to confirm the score before falling back to VOD analysis.
   scoreConfirmationDeadline DateTime?
+  /// When a player reported a disconnect mid-match. Null when no disconnect was reported.
+  disconnectReportedAt        DateTime?
+  /// Which player raised the disconnect report. Audited so we can spot abuse patterns.
+  disconnectReportedById      String?
+  /// Snapshotted minutes elapsed from `matchStartedAt` to the disconnect report time
+  /// — frozen at report time so the policy decision (replay vs VOD-derive) is auditable
+  /// even if downstream wall-clock drifts. Null when no disconnect was reported.
+  disconnectMinutesElapsed    Int?
+  /// Outcome of the disconnect policy gate (replay / VOD-derive / manual review).
+  /// Null when no disconnect was reported. PENDING_* are interim states until the
+  /// VOD job or admin review completes.
+  disconnectResolution        DisconnectResolution?
+  /// Free-form note explaining how the resolution was derived (e.g. "vod-analysis:high-confidence", "manual-review:admin-id").
+  disconnectResolutionSource  String?
+  /// Optional player-supplied reason ("controller died", "ISP outage", etc.).
+  /// Capped at 280 chars to keep dashboards tidy and prevent abuse.
+  disconnectReason            String?  @db.VarChar(280)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 
