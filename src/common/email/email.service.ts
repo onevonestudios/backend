@@ -8,6 +8,14 @@ import { TemplateService } from './services/template.service';
 
 type EmailProvider = 'smtp' | 'aws-ses' | 'resend';
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 type EmailConfig = {
   provider?: 'smtp' | 'aws-ses' | 'resend';
   from?: string;
@@ -100,7 +108,7 @@ export class EmailService {
   }
 
   async sendVerificationEmail(email: string, otp: string): Promise<void> {
-    const subject = 'Your oneVone verification code';
+    const subject = 'Your oneVoneStudios verification code';
     const html = this.templateService.renderTemplate('verification-email', {
       title: subject,
       otp,
@@ -111,7 +119,7 @@ export class EmailService {
   }
 
   async sendWithdrawalConfirmationEmail(email: string, otp: string): Promise<void> {
-    const subject = 'Confirm your wallet withdrawal — oneVone';
+    const subject = 'Confirm your wallet withdrawal — oneVoneStudios';
     const html = this.templateService.renderTemplate('withdrawal-confirmation-email', {
       title: subject,
       otp,
@@ -128,7 +136,7 @@ export class EmailService {
     priceCents: number,
   ): Promise<void> {
     const priceDollars = (priceCents / 100).toFixed(2);
-    const subject = 'Confirm your listing — oneVone marketplace';
+    const subject = 'Confirm your listing — oneVoneStudios marketplace';
     const html = this.templateService.renderTemplate('marketplace-listing-otp', {
       title: subject,
       otp,
@@ -147,7 +155,7 @@ export class EmailService {
     priceCents: number,
   ): Promise<void> {
     const priceDollars = (priceCents / 100).toFixed(2);
-    const subject = 'Confirm your purchase — oneVone marketplace';
+    const subject = 'Confirm your purchase — oneVoneStudios marketplace';
     const html = this.templateService.renderTemplate('marketplace-buy-otp', {
       title: subject,
       otp,
@@ -163,7 +171,7 @@ export class EmailService {
     const frontendUrl = this.configService.app.frontendUrl;
     const resetUrl = `${frontendUrl}/reset-password?token=${token}`;
 
-    const subject = 'Reset your password — oneVone';
+    const subject = 'Reset your password — oneVoneStudios';
     const html = this.templateService.renderTemplate('password-reset', {
       title: subject,
       resetUrl,
@@ -206,7 +214,7 @@ export class EmailService {
 
   async sendMatchResultConfirmationRequest(email: string, opponentName: string, score: string): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
-    const subject = 'Confirm your match result — oneVone';
+    const subject = 'Confirm your match result — oneVoneStudios';
     const html = this.templateService.renderTemplate('match-confirmation', {
       title: subject,
       opponentName,
@@ -248,16 +256,23 @@ export class EmailService {
       leagueName: string;
       opponentName: string;
       scheduledAt: string;
+      /**
+       * Target URL for the email CTA. For 24h/1h reminders this is the league page;
+       * for 15m/5m reminders the caller passes a `/dashboard/match-room?matchId=…`
+       * deep link and also sets `isMatchRoomLink: true` so the button reads
+       * "OPEN MATCH ROOM" instead of "VIEW LEAGUE".
+       */
       leagueUrl: string;
       isOneHour: boolean;
       minutesBefore?: number;
+      isMatchRoomLink?: boolean;
     },
   ): Promise<void> {
     const subject = options.minutesBefore
-      ? `Match in ${options.minutesBefore} minutes — oneVone`
+      ? `Match in ${options.minutesBefore} minutes — oneVoneStudios`
       : options.isOneHour
-        ? 'Match in 1 hour — oneVone'
-        : 'Match in 24 hours — oneVone';
+        ? 'Match in 1 hour — oneVoneStudios'
+        : 'Match in 24 hours — oneVoneStudios';
 
     const html = this.templateService.renderTemplate('match-reminder', {
       title: subject,
@@ -277,8 +292,31 @@ export class EmailService {
       leagueUrl: string;
     },
   ): Promise<void> {
-    const subject = 'Match time updated — oneVone';
+    const subject = 'Match time updated — oneVoneStudios';
     const html = this.templateService.renderTemplate('match-schedule-updated', {
+      title: subject,
+      ...options,
+    });
+
+    await this.sendEmail(email, subject, html);
+  }
+
+  async sendRescheduleRequestEmail(
+    email: string,
+    options: {
+      requesterName: string;
+      leagueName: string;
+      currentDate: string;
+      proposedDate: string;
+      leagueUrl: string;
+      isReminder?: boolean;
+    },
+  ): Promise<void> {
+    const subject = options.isReminder
+      ? 'Reminder: a reschedule request needs your response — oneVoneStudios'
+      : 'Reschedule request for your match — oneVoneStudios';
+
+    const html = this.templateService.renderTemplate('match-reschedule-request', {
       title: subject,
       ...options,
     });
@@ -296,12 +334,82 @@ export class EmailService {
       leagueUrl: string;
     },
   ): Promise<void> {
-    const subject = `Match forfeited — oneVone`;
+    const subject = `Match forfeited — oneVoneStudios`;
     const html = this.templateService.renderTemplate('match-forfeit', {
       ...options,
     });
 
     await this.sendEmail(email, subject, html);
+  }
+
+  /**
+   * Sent to the support inbox when a user's message has gone unread by staff for
+   * a while (see SupportNotificationService).
+   */
+  async sendSupportUnreadStaffNotification(
+    to: string,
+    options: {
+      userName: string;
+      messagePreview: string;
+      minutesUnread: number;
+    },
+  ): Promise<void> {
+    const supportUrl = `${this.configService.app.frontendUrl}/admin/support`;
+    const subject = `Unread support message from ${options.userName} — oneVoneStudios`;
+    const html = `
+      <p>A support message from <strong>${escapeHtml(options.userName)}</strong> has been waiting for a reply for ${options.minutesUnread} minutes.</p>
+      <blockquote style="margin:16px 0;padding:8px 16px;border-left:3px solid #ccc;color:#555">${escapeHtml(options.messagePreview)}</blockquote>
+      <p><a href="${supportUrl}">Open the support inbox</a> to reply.</p>
+    `;
+    await this.sendEmail(to, subject, html);
+  }
+
+  /**
+   * Sent to the end user when a staff reply has gone unread by them for a while.
+   */
+  async sendSupportUnreadUserNotification(
+    to: string,
+    options: {
+      messagePreview: string;
+      minutesUnread: number;
+    },
+  ): Promise<void> {
+    const supportUrl = `${this.configService.app.frontendUrl}/support`;
+    const subject = 'You have a new reply from oneVoneStudios Support';
+    const html = `
+      <p>Our support team replied to you ${options.minutesUnread} minutes ago and you haven't seen it yet:</p>
+      <blockquote style="margin:16px 0;padding:8px 16px;border-left:3px solid #ccc;color:#555">${escapeHtml(options.messagePreview)}</blockquote>
+      <p><a href="${supportUrl}">Open support chat</a> to read the full reply and respond.</p>
+    `;
+    await this.sendEmail(to, subject, html);
+  }
+
+  /**
+   * Sent to a match participant when a chat message addressed to them has gone
+   * unread for the configured delay (see `MatchChatNotificationService`).
+   *
+   * `leagueFixtureUrl` should deep-link to the fixture card in the league
+   * page (e.g. `/league/<id>/<slug>?tab=matches&matchId=<matchId>`), which the
+   * league page is already wired to scroll to and auto-open chat for.
+   */
+  async sendMatchChatUnreadNotification(
+    to: string,
+    options: {
+      senderName: string;
+      opponentName: string;
+      leagueName: string;
+      messagePreview: string;
+      minutesUnread: number;
+      leagueFixtureUrl: string;
+    },
+  ): Promise<void> {
+    const subject = `New chat from ${options.senderName} for your ${options.leagueName} match — oneVoneStudios`;
+    const html = `
+      <p><strong>${escapeHtml(options.senderName)}</strong> sent you a message about your <strong>${escapeHtml(options.leagueName)}</strong> match against ${escapeHtml(options.opponentName)} ${options.minutesUnread} minutes ago and you haven't read it yet:</p>
+      <blockquote style="margin:16px 0;padding:8px 16px;border-left:3px solid #ccc;color:#555">${escapeHtml(options.messagePreview)}</blockquote>
+      <p><a href="${options.leagueFixtureUrl}">Open the fixture</a> to read and reply.</p>
+    `;
+    await this.sendEmail(to, subject, html);
   }
 
   async sendPilotApplicationConfirmationEmail(

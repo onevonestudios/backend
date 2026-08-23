@@ -14,6 +14,8 @@ import { OptionalJwtAuthGuard } from '../common/guards/optional-jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { MatchRoomService } from './match-room.service';
+import { MatchRoomNudgeService } from './match-room-nudge.service';
+import { MatchRoomDisconnectService } from './match-room-disconnect.service';
 import { JoinRoomDto } from './dto/join-room.dto';
 import { EndMatchDto } from './dto/end-match.dto';
 import { ConfirmScoreDto } from './dto/confirm-score.dto';
@@ -28,7 +30,11 @@ import { response } from '../common/utils/response.util';
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('JWT-auth')
 export class MatchRoomController {
-  constructor(private readonly matchRoomService: MatchRoomService) {}
+  constructor(
+    private readonly matchRoomService: MatchRoomService,
+    private readonly matchRoomNudgeService: MatchRoomNudgeService,
+    private readonly matchRoomDisconnectService: MatchRoomDisconnectService,
+  ) {}
 
   @Post('join')
   @ApiOperation({ summary: 'Join a match room by room code' })
@@ -221,6 +227,44 @@ export class MatchRoomController {
       dto.streamUrl,
     );
     return response(result, 'Stream submitted');
+  }
+
+  @Post(':roomCode/nudge')
+  @ApiOperation({
+    summary:
+      'Nudge the opponent (in-app notification + realtime push). Rate-limited per sender + room.',
+    description:
+      'When the response includes `sent: false` the caller is in cooldown — `retryAfterSeconds` is the wait time. UI should disable the button for that many seconds.',
+  })
+  async nudgeOpponent(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+  ) {
+    const result = await this.matchRoomNudgeService.nudgeOpponent(
+      roomCode,
+      user.id,
+    );
+    return response(result, result.sent ? 'Opponent nudged' : 'Nudge on cooldown');
+  }
+
+  @Post(':roomCode/report-disconnect')
+  @ApiOperation({
+    summary:
+      'Report a mid-match disconnect. Returns the platform policy decision (replay vs VOD-derive) along with the next-action set the room UI should render.',
+    description:
+      'Before 70 minutes of wall-clock elapsed from kickoff, players are offered replay, reschedule, or manual review. At or after 70 minutes, VOD analysis is automatically enqueued and the platform commits to a derived final score (with manual review fallback when the VOD score isn’t confident enough). Idempotent — re-reporting returns the existing decision without double-counting.',
+  })
+  async reportDisconnect(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+    @Body() body: { reason?: string | null } = {},
+  ) {
+    const result = await this.matchRoomDisconnectService.reportDisconnect(
+      roomCode,
+      user.id,
+      body.reason ?? null,
+    );
+    return response(result, 'Disconnect reported');
   }
 
   @Get(':roomCode')

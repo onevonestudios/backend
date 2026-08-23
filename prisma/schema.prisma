@@ -332,6 +332,7 @@ model User {
   championsLeagueMatchesWon ChampionsLeagueMatch[]       @relation("CLMatchWinner")
   rescheduleRequestsRequested MatchRescheduleRequest[]    @relation("RescheduleRequestedBy")
   rescheduleRequestsResponded  MatchRescheduleRequest[]   @relation("RescheduleRespondedBy")
+  availabilityConfirmations    MatchAvailabilityConfirmation[]
   supportDonations            SupportDonation[]
   supportConversation         SupportConversation?
   supportMessagesSent         SupportMessage[]       @relation("SupportMessageSender")
@@ -351,6 +352,7 @@ model User {
   teamDetectionResults    TeamDetectionResult[]
   confirmedTeamSelections ConfirmedTeamSelection[]
   refreshTokenFamilies    RefreshTokenFamily[]
+  matchRoomChatMessages   MatchRoomChatMessage[]   @relation("MatchRoomChatSender")
 
   @@index([email])
   @@index([emailVerified])
@@ -779,12 +781,18 @@ model SupportMessage {
   senderId       String
   body           String   @db.Text
   createdAt      DateTime @default(now())
+  /// When the recipient (the other party in the conversation) first read this message. Null = unread.
+  readAt         DateTime?
+  /// When the "message still unread after 5 minutes" email notification was sent. Used to avoid sending it twice.
+  unreadEmailSentAt DateTime?
 
   conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender       User                 @relation("SupportMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([conversationId])
   @@index([createdAt])
+  @@index([readAt])
+  @@index([unreadEmailSentAt])
   @@map("support_messages")
 }
 
@@ -810,9 +818,11 @@ model Match {
   matchHistory MatchHistory[]
   reminderSent         MatchReminderSent[]
   rescheduleRequests   MatchRescheduleRequest[]
+  availabilityConfirmations MatchAvailabilityConfirmation[]
   spectatorChatMessages MatchSpectatorChatMessage[]
   spectatorPollVotes    MatchSpectatorPollVote[]
   matchRoomFeedbacks    MatchRoomFeedback[]
+  chatMessages          MatchRoomChatMessage[]
 
   @@index([leagueId])
   @@index([seasonId])
@@ -972,6 +982,7 @@ model MatchRescheduleRequest {
   respondedById          String?
   respondedAt            DateTime?
   rejectionReason        String?                  @db.Text
+  lastReminderSentAt     DateTime?
   createdAt              DateTime                 @default(now())
   updatedAt              DateTime                 @updatedAt
 
@@ -1225,6 +1236,28 @@ model MatchReminderSent {
   @@map("match_reminder_sent")
 }
 
+/// Per-(match, user) availability self-report so opponents and the match-room
+/// UI know whether a player has confirmed they will show up. Triggered from
+/// the 24h / 1h reminder CTAs and the match cards. We upsert by (matchId,
+/// userId) — there is exactly one current state per participant per match.
+model MatchAvailabilityConfirmation {
+  id        String                       @id @default(cuid())
+  matchId   String
+  userId    String
+  status    MatchAvailabilityStatus
+  note      String?                      @db.VarChar(280)
+  createdAt DateTime                     @default(now())
+  updatedAt DateTime                     @updatedAt
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, userId])
+  @@index([matchId])
+  @@index([userId])
+  @@map("match_availability_confirmations")
+}
+
 model ChampionsLeagueReminderSent {
   id                    String            @id @default(cuid())
   championsLeagueMatchId String
@@ -1270,10 +1303,43 @@ enum NotificationType {
   MATCH_ROOM_READY
   /// Other player joined the room while this user was not in the match socket room (e.g. left the page without leave).
   MATCH_ROOM_OPPONENT_JOINED
+  /// Sender (in match room) nudged opponent to come back / join. Rate-limited per (sender, room).
+  MATCH_ROOM_OPPONENT_NUDGE
   MATCH_REVIEW_COMPLETED
   MATCH_REVIEW_FLAGGED
   MATCH_FORFEIT_WIN
   MATCH_FORFEIT_MUTUAL
+  /// Opponent confirmed availability (or marked as running late) for an upcoming match.
+  MATCH_AVAILABILITY_OPPONENT_UPDATE
+  /// Cron escalation when one player hasn't confirmed close to kickoff.
+  MATCH_AVAILABILITY_NUDGE
+  /// A player reported a mid-match disconnect — notifies the opponent in-app.
+  MATCH_DISCONNECT_REPORTED
+}
+
+enum MatchAvailabilityStatus {
+  AVAILABLE
+  RUNNING_LATE
+  TENTATIVE
+  UNAVAILABLE
+}
+
+/// Resolution state for a mid-match disconnect report. Phase 5 of the player
+/// feedback plan: before {@link DISCONNECT_REGULATION_THRESHOLD_MINUTES} the
+/// platform offers replay / reschedule; after the threshold we commit to a
+/// VOD/OCD-derived score, falling back to manual review when automation isn't
+/// confident enough.
+enum DisconnectResolution {
+  /// Disconnect happened before regulation threshold; players agreed to replay.
+  PENDING_REPLAY
+  /// Disconnect happened after regulation threshold; VOD analysis is in flight.
+  PENDING_VOD_ANALYSIS
+  /// Final score was derived from VOD/OCD.
+  RESOLVED_BY_VOD
+  /// Final score was taken from a submitted proof screenshot.
+  RESOLVED_BY_PROOF
+  /// VOD analysis was inconclusive; an admin reviewed and decided.
+  RESOLVED_MANUAL_REVIEW
 }
 
 model Notification {
@@ -1581,6 +1647,23 @@ model MatchRoom {
   scoreAgreementStatus     ScoreAgreementStatus @default(PENDING)
   /// Deadline for the opponent to confirm the score before falling back to VOD analysis.
   scoreConfirmationDeadline DateTime?
+  /// When a player reported a disconnect mid-match. Null when no disconnect was reported.
+  disconnectReportedAt        DateTime?
+  /// Which player raised the disconnect report. Audited so we can spot abuse patterns.
+  disconnectReportedById      String?
+  /// Snapshotted minutes elapsed from `matchStartedAt` to the disconnect report time
+  /// — frozen at report time so the policy decision (replay vs VOD-derive) is auditable
+  /// even if downstream wall-clock drifts. Null when no disconnect was reported.
+  disconnectMinutesElapsed    Int?
+  /// Outcome of the disconnect policy gate (replay / VOD-derive / manual review).
+  /// Null when no disconnect was reported. PENDING_* are interim states until the
+  /// VOD job or admin review completes.
+  disconnectResolution        DisconnectResolution?
+  /// Free-form note explaining how the resolution was derived (e.g. "vod-analysis:high-confidence", "manual-review:admin-id").
+  disconnectResolutionSource  String?
+  /// Optional player-supplied reason ("controller died", "ISP outage", etc.).
+  /// Capped at 280 chars to keep dashboards tidy and prevent abuse.
+  disconnectReason            String?  @db.VarChar(280)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 
@@ -1594,11 +1677,46 @@ model MatchRoom {
   vodAnalysisJobs VodAnalysisJob[]
   teamDetectionResults TeamDetectionResult[]
   matchRoomFeedbacks   MatchRoomFeedback[]
+  chatMessages         MatchRoomChatMessage[]
 
   @@index([roomCode])
   @@index([status])
   @@index([expiresAt])
   @@map("match_rooms")
+}
+
+/// Private chat between the two match players and admins, scoped to a single match.
+/// `matchRoomId` is optional: pre-room messages are allowed and the same thread
+/// continues once a room exists.
+model MatchRoomChatMessage {
+  id          String   @id @default(cuid())
+  matchId     String
+  matchRoomId String?
+  senderId    String
+  /// Snapshot of the sender's role at send time so the UI can flag admin messages without an extra lookup.
+  senderRole  UserRole
+  /// Optional text body. Null for image-only messages — at least one of `text`/`imageUrl` must be set (enforced in service layer).
+  text        String?  @db.VarChar(2000)
+  /// Optional inline image attachment, stored alongside match proofs via FileUploadService (S3 under `${env}/uploads/`).
+  imageUrl    String?
+  createdAt   DateTime @default(now())
+  /// When any non-sender player first read this message. Null = unread. Used for
+  /// the per-fixture unread badge and to gate the unread-email escalation.
+  readAt            DateTime?
+  /// When the "message still unread after 2 minutes" email notification was sent.
+  /// Idempotency flag for `MatchChatNotificationService` — never emails twice.
+  unreadEmailSentAt DateTime?
+
+  match     Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  matchRoom MatchRoom? @relation(fields: [matchRoomId], references: [id], onDelete: SetNull)
+  sender    User       @relation("MatchRoomChatSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, createdAt])
+  @@index([matchRoomId, createdAt])
+  @@index([senderId])
+  @@index([readAt])
+  @@index([unreadEmailSentAt])
+  @@map("match_room_chat_messages")
 }
 
 /// Optional pilot / post-match survey tied to a room; one row per player per room.

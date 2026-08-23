@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MatchRoomService } from './match-room.service';
+import { MatchRoomNudgeService } from './match-room-nudge.service';
+import { MatchRoomDisconnectService } from './match-room-disconnect.service';
 import { MatchRoomController } from './match-room.controller';
 import { MatchRoomOverlayController } from './match-room-overlay.controller';
 import { MatchRoomOverlayService } from './match-room-overlay.service';
@@ -40,11 +42,19 @@ import { MatchRoomFeedbackModule } from '../match-room-feedback/match-room-feedb
   ],
   providers: [
     MatchRoomService,
+    MatchRoomNudgeService,
+    MatchRoomDisconnectService,
     MatchRoomStreamGateService,
     MatchRoomOverlayService,
     PublicStreamsService,
     OptionalJwtAuthGuard,
   ],
-  exports: [MatchRoomService, MatchRoomStreamGateService, PublicStreamsService],
+  exports: [
+    MatchRoomService,
+    MatchRoomNudgeService,
+    MatchRoomDisconnectService,
+    MatchRoomStreamGateService,
+    PublicStreamsService,
+  ],
 })
 export class MatchRoomModule {}

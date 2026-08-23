@@ -77,7 +77,11 @@ export class StreamValidationService {
    * Bearer token for Twitch Helix. Uses TWITCH_ACCESS_TOKEN if set; otherwise
    * obtains an app access token with client_id + client_secret (same creds as user OAuth).
    */
-  private async getTwitchHelixAuth(): Promise<{
+  /**
+   * Exposed publicly so other services (e.g. `StreamCheckService`) can talk to
+   * Twitch Helix without duplicating the app-token caching/refresh flow.
+   */
+  async getTwitchHelixAuth(): Promise<{
     clientId: string;
     accessToken: string;
   } | null> {

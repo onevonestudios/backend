@@ -1,61 +1,57 @@
-# Stage 1: Dependencies
+# Stage 1: Dependencies (full install for nest/prisma build)
 FROM oven/bun:1-alpine AS deps
 WORKDIR /app
 
-# Copy package files
 COPY package.json bun.lock ./
-
-# Install dependencies
-RUN bun install
+RUN bun install --frozen-lockfile
 
 # Stage 2: Build
 FROM oven/bun:1-alpine AS builder
 WORKDIR /app
 
-# Copy dependencies from deps stage
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Generate Prisma Client
 RUN bun prisma generate
-
-# Build the application
 RUN bun run build
 
-# Stage 3: Production
+# Stage 3: Production-only node_modules (keeps the runtime image off the full
+# jest/eslint/typescript tree that filled the builder layer).
+FROM oven/bun:1-alpine AS prod-deps
+WORKDIR /app
+
+COPY package.json bun.lock ./
+COPY prisma ./prisma
+RUN bun install --production --frozen-lockfile \
+  && bunx prisma generate
+
+# Stage 4: Production
 FROM oven/bun:1-alpine AS runner
 WORKDIR /app
 
-# ffmpeg for VOD / stream processing (e.g. frame extraction)
-RUN apk add --no-cache ffmpeg
+ENV NODE_ENV=production
+# Default matches config.schema FFMPEG_PATH; override in compose if needed.
+ENV FFMPEG_PATH=/usr/local/bin/ffmpeg
 
-# Create non-root user
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nestjs
+# Static ffmpeg (~one binary). The Alpine ffmpeg package pulls OpenEXR
+# and other codec libs and often fills small Docker hosts on export.
+COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /usr/local/bin/ffmpeg
 
-# Copy necessary files
+RUN addgroup --system --gid 1001 nodejs \
+  && adduser --system --uid 1001 nestjs
+
+COPY --from=prod-deps --chown=nestjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nestjs:nodejs /app/dist ./dist
-COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nestjs:nodejs /app/package.json ./package.json
 COPY --from=builder --chown=nestjs:nodejs /app/prisma ./prisma
-
-# Copy email templates (nest build may not copy .hbs assets to dist)
 COPY --from=builder --chown=nestjs:nodejs /app/src/common/email/templates ./dist/common/email/templates
 
-# Copy and set up entrypoint for migrations
 COPY --chown=nestjs:nodejs docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh
 
-# Switch to non-root user
 USER nestjs
 
-# Expose port (matches the default `PORT` env (3000) read by `src/main.ts`
-# via `ConfigService.app.port`; align here so EXPOSE / containerPort / runtime agree)
 EXPOSE 3000
-
-# Health check
-# HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-#   CMD bun -e "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1))"
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["bun", "dist/main.js"]

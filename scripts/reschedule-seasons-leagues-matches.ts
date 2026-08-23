@@ -1,6 +1,6 @@
 /**
- * Dev/local utility: shift seasons, leagues, league_seasons, and matches into "today"
- * (in Africa/Lagos) with sensible statuses and match times.
+ * Dev/local utility: shift seasons, leagues, league_seasons, and matches so fixtures
+ * land 2 days from today (in Africa/Lagos) with sensible statuses and match times.
  *
  * Usage (from backend/ or Docker WORKDIR /app):
  *   bun run script:reschedule-seasons
@@ -13,13 +13,12 @@
  *
  *   Legacy: npx ts-node scripts/reschedule-seasons-leagues-matches.ts
  *
- * Updates:
- * - seasons: status ACTIVE, startDate = now, endDate = end of today (Africa/Lagos)
- * - leagues: status IN_PROGRESS, seasonStartDate = now, seasonEndDate = end of today (Lagos)
+ * Updates (target day = today + DAYS_AHEAD, in Africa/Lagos):
+ * - seasons: status ACTIVE, startDate = now, endDate = end of the target day (Africa/Lagos)
+ * - leagues: status IN_PROGRESS, seasonStartDate = now, seasonEndDate = end of the target day (Lagos)
  * - league_seasons: status IN_PROGRESS, same date range
- * - matches: status SCHEDULED
- *   - First match per league: exactly 5 minutes from run time (wall-clock instant).
- *   - Remaining matches: on :00/:15/:30/:45 in Africa/Lagos through (league end − 10m), floored to quarter.
+ * - matches: status SCHEDULED, spread on :00/:15/:30/:45 in Africa/Lagos across the target day
+ *   (from 00:00 through (league end − 10m), floored to quarter).
  *
  * Quarter hours are computed in Lagos (not UTC); Nigeria uses WAT (UTC+1) year-round.
  */
@@ -40,6 +39,9 @@ const prisma = new PrismaClient();
 const SCHEDULE_TZ = 'Africa/Lagos';
 
 const QUARTER_MS = 15 * 60 * 1000;
+
+/** Schedule fixtures this many Lagos days ahead of today. 0 = today, 2 = day after tomorrow. */
+const DAYS_AHEAD = 2;
 
 /**
  * Nigeria (Lagos) is WAT = UTC+1 with no DST. Maps Lagos wall time to UTC instant.
@@ -90,6 +92,17 @@ function endOfZonedDay(ref: Date): Date {
   return lagosWallToUtc(p.y, p.M, p.d, 23, 59, 59, 999);
 }
 
+/** Lagos 00:00:00.000 on the day `days` after `ref`'s Lagos day (Date.UTC normalizes overflow). */
+function lagosDayStartPlus(ref: Date, days: number): Date {
+  const p = getZonedParts(ref, SCHEDULE_TZ);
+  return lagosWallToUtc(p.y, p.M, p.d + days, 0, 0, 0, 0);
+}
+
+/** Lagos 23:59:59.999 on the day `days` after `ref`'s Lagos day. */
+function lagosDayEndPlus(ref: Date, days: number): Date {
+  return endOfZonedDay(lagosDayStartPlus(ref, days));
+}
+
 function addMinutes(d: Date, minutes: number): Date {
   return new Date(d.getTime() + minutes * 60 * 1000);
 }
@@ -127,37 +140,28 @@ function shuffleInPlace<T>(arr: T[]): void {
   }
 }
 
-/** Slots for one league: first kickoff = exactly +5m from `now`, then Lagos quarter hours until `latestSlot`. */
-function buildMatchSlotsForLeague(now: Date, leagueSeasonEnd: Date): Date[] {
-  const firstKickoff = addMinutes(now, 5);
+/** Quarter-hour kickoff slots across the target day: from `dayStart` (Lagos 00:00) through (league end − 10m). */
+function buildMatchSlotsForLeague(dayStart: Date, leagueSeasonEnd: Date): Date[] {
+  const firstSlot = ceilToQuarterHourZoned(dayStart);
   const latestBound = addMinutes(leagueSeasonEnd, -10);
   const latestSlot = floorToQuarterHourZoned(latestBound);
 
-  if (firstKickoff.getTime() > latestSlot.getTime()) {
+  if (firstSlot.getTime() > latestSlot.getTime()) {
     throw new Error(
-      `No slot window: firstKickoff ${firstKickoff.toISOString()} > latestSlot ${latestSlot.toISOString()} (seasonEnd ${leagueSeasonEnd.toISOString()})`,
+      `No slot window: firstSlot ${firstSlot.toISOString()} > latestSlot ${latestSlot.toISOString()} (seasonEnd ${leagueSeasonEnd.toISOString()})`,
     );
   }
 
-  let secondSlot = ceilToQuarterHourZoned(new Date(firstKickoff.getTime() + 1));
-  if (secondSlot.getTime() <= firstKickoff.getTime()) {
-    secondSlot = new Date(secondSlot.getTime() + QUARTER_MS);
-  }
-
-  const rest =
-    secondSlot.getTime() <= latestSlot.getTime()
-      ? quarterHourSlotsZoned(secondSlot, latestSlot)
-      : [];
-
-  return [firstKickoff, ...rest];
+  return quarterHourSlotsZoned(firstSlot, latestSlot);
 }
 
 async function main(): Promise<void> {
   const dryRun = process.env.DRY_RUN === '1' || process.argv.includes('--dry-run');
   const now = new Date();
-  const dayEnd = endOfZonedDay(now);
+  const targetDayStart = lagosDayStartPlus(now, DAYS_AHEAD);
+  const dayEnd = lagosDayEndPlus(now, DAYS_AHEAD);
 
-  const sampleSlots = buildMatchSlotsForLeague(now, dayEnd);
+  const sampleSlots = buildMatchSlotsForLeague(targetDayStart, dayEnd);
 
   const seasonCount = await prisma.season.count();
   const leagueCount = await prisma.league.count();
@@ -169,9 +173,11 @@ async function main(): Promise<void> {
       {
         dryRun,
         scheduleTimeZone: SCHEDULE_TZ,
+        daysAhead: DAYS_AHEAD,
         now: now.toISOString(),
+        targetDayStart: targetDayStart.toISOString(),
         dayEnd: dayEnd.toISOString(),
-        firstKickoffExample: sampleSlots[0]?.toISOString() ?? null,
+        firstSlotExample: sampleSlots[0]?.toISOString() ?? null,
         secondSlotExample: sampleSlots[1]?.toISOString() ?? null,
         slotCountExample: sampleSlots.length,
         seasonCount,
@@ -219,7 +225,7 @@ async function main(): Promise<void> {
     });
     const slotsByLeagueId = new Map<string, Date[]>();
     for (const L of leagues) {
-      slotsByLeagueId.set(L.id, buildMatchSlotsForLeague(now, L.seasonEndDate));
+      slotsByLeagueId.set(L.id, buildMatchSlotsForLeague(targetDayStart, L.seasonEndDate));
     }
 
     const matches = await tx.match.findMany({

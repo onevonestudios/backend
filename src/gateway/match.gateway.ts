@@ -207,6 +207,11 @@ export class MatchGateway
     this.server.to(`match-room:${code}`).emit(event, data);
   }
 
+  /** Broadcast a new private match-room chat message to everyone in the room (both players + any admins present). */
+  broadcastChatMessage(roomCode: string, payload: Record<string, unknown>) {
+    this.emitToRoom(roomCode, 'room:chat', payload);
+  }
+
   emitToUser(userId: string, event: string, data: Record<string, unknown>) {
     const sockets = this.connectedUsers.get(userId);
     if (sockets) {

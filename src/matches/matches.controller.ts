@@ -15,6 +15,13 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { MatchesService } from './matches.service';
 import { MatchRoomService } from '../match-room/match-room.service';
+import { MatchRoomChatService } from '../match-room-chat/match-room-chat.service';
+import {
+  SendChatImageDto,
+  SendChatMessageDto,
+} from '../match-room-chat/dto/send-chat-message.dto';
+import { BadRequestException } from '@nestjs/common';
+import { ListChatMessagesDto } from '../match-room-chat/dto/list-chat-messages.dto';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { FileDisputeDto } from './dto/file-dispute.dto';
 import { resolveDisputeSchema } from './dto/resolve-dispute.dto';
@@ -23,6 +30,9 @@ import { createRescheduleRequestSchema } from './dto/create-reschedule-request.d
 import type { CreateRescheduleRequestDto } from './dto/create-reschedule-request.dto';
 import { respondRescheduleSchema } from './dto/respond-reschedule.dto';
 import type { RespondRescheduleDto } from './dto/respond-reschedule.dto';
+import { setAvailabilitySchema } from './dto/set-availability.dto';
+import type { SetAvailabilityDto } from './dto/set-availability.dto';
+import { MatchAvailabilityService } from './match-availability.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -42,6 +52,8 @@ export class MatchesController {
   constructor(
     private readonly matchesService: MatchesService,
     private readonly matchRoomService: MatchRoomService,
+    private readonly matchRoomChatService: MatchRoomChatService,
+    private readonly matchAvailabilityService: MatchAvailabilityService,
   ) {}
 
   @Post('submit-result')
@@ -178,6 +190,101 @@ export class MatchesController {
     return response(data, 'Forfeit detail retrieved');
   }
 
+  @Get('admin/:matchId/tracking')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermissions(Permission.VIEW_MATCH_REVIEWS)
+  @ApiOperation({ summary: 'Admin fixture + match room tracking summary' })
+  @ApiResponse({ status: 200, description: 'Tracking detail retrieved' })
+  async getAdminMatchTracking(@Param('matchId') matchId: string) {
+    const data = await this.matchRoomService.getAdminMatchTrackingDetail(matchId);
+    return response(data, 'Match tracking retrieved');
+  }
+
+  @Get('me/chat-unread-counts')
+  @ApiOperation({
+    summary: "Get the current user's unread chat counts grouped by matchId (for fixture-card badges)",
+  })
+  @ApiResponse({ status: 200, description: 'Unread chat counts retrieved successfully' })
+  async getMyChatUnreadCounts(@CurrentUser() user: any) {
+    const counts = await this.matchRoomChatService.getUnreadChatCountsForUser(user.id);
+    return response({ counts }, 'Unread chat counts');
+  }
+
+  @Get(':matchId/chat')
+  @ApiOperation({ summary: 'List private chat messages for a fixture (players + admins only)' })
+  @ApiResponse({ status: 200, description: 'Chat messages retrieved successfully' })
+  async listMatchChatMessages(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+    @Query() query: ListChatMessagesDto,
+  ) {
+    const data = await this.matchRoomChatService.listMessagesByMatch(
+      matchId,
+      { id: user.id, role: user.role },
+      { limit: query.limit, before: query.before },
+    );
+    return response(data, 'Chat messages');
+  }
+
+  @Post(':matchId/chat')
+  @ApiOperation({ summary: 'Send a private chat message for a fixture (players + admins only)' })
+  @ApiResponse({ status: 201, description: 'Chat message sent successfully' })
+  async sendMatchChatMessage(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+    @Body() dto: SendChatMessageDto,
+  ) {
+    const data = await this.matchRoomChatService.sendMessageByMatch(
+      matchId,
+      { id: user.id, role: user.role },
+      dto.text,
+    );
+    return response(data, 'Message sent');
+  }
+
+  @Post(':matchId/chat/read')
+  @ApiOperation({
+    summary: 'Mark all messages from other senders in this match chat as read by the current user',
+  })
+  @ApiResponse({ status: 200, description: 'Chat marked as read' })
+  async markMatchChatRead(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+  ) {
+    const data = await this.matchRoomChatService.markChatReadByMatch(matchId, {
+      id: user.id,
+      role: user.role,
+    });
+    return response(data, 'Chat marked as read');
+  }
+
+  @Post(':matchId/chat/image')
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Send an image attachment in this fixture chat (with an optional caption)',
+  })
+  @ApiResponse({ status: 201, description: 'Image sent successfully' })
+  async sendMatchChatImage(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: SendChatImageDto,
+  ) {
+    if (!file) {
+      throw new BadRequestException('An image file is required');
+    }
+    const data = await this.matchRoomChatService.sendImageMessageByMatch(
+      matchId,
+      { id: user.id, role: user.role },
+      file,
+      dto.text,
+    );
+    return response(data, 'Image sent');
+  }
+
   @Get('leagues/:leagueId')
   @ApiOperation({ summary: 'Get all matches for a league' })
   @ApiResponse({ status: 200, description: 'Matches retrieved successfully' })
@@ -221,6 +328,38 @@ export class MatchesController {
     const dto = respondRescheduleSchema.parse(body) as RespondRescheduleDto;
     const data = await this.matchesService.respondToRescheduleRequest(requestId, user.id, dto);
     return response(data, 'Reschedule response recorded');
+  }
+
+  @Put(':matchId/availability')
+  @ApiOperation({
+    summary:
+      'Self-report availability for an upcoming match (AVAILABLE / RUNNING_LATE / TENTATIVE / UNAVAILABLE).',
+    description:
+      'Idempotent — players can change their state right up to kickoff. Opponent gets an in-app notification only when the status is not AVAILABLE (avoids inbox spam for the happy path).',
+  })
+  @ApiResponse({ status: 200, description: 'Availability recorded' })
+  async setAvailability(
+    @Param('matchId') matchId: string,
+    @CurrentUser() user: any,
+    @Body() body: unknown,
+  ) {
+    const dto = setAvailabilitySchema.parse(body) as SetAvailabilityDto;
+    const data = await this.matchAvailabilityService.setConfirmation({
+      matchId,
+      userId: user.id,
+      status: dto.status,
+      note: dto.note ?? null,
+    });
+    return response(data, 'Availability recorded');
+  }
+
+  @Get(':matchId/availability')
+  @ApiOperation({
+    summary: 'Get both players’ availability confirmations for a match.',
+  })
+  async getAvailability(@Param('matchId') matchId: string) {
+    const data = await this.matchAvailabilityService.getForMatch(matchId);
+    return response(data, 'Availability retrieved');
   }
 
   @Get(':id')

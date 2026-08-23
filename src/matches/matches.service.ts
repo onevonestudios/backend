@@ -10,6 +10,7 @@ import axios from 'axios';
 import { PrismaService } from '../database/prisma.service';
 import { FileUploadService } from '../common/file-upload/file-upload.service';
 import { ConfigService } from '../config/config.service';
+import { EmailService } from '../common/email/email.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ScoreScannerService } from '../score-scanner/score-scanner.service';
 import { SubmitResultDto } from './dto/submit-result.dto';
@@ -32,6 +33,7 @@ import { StatisticsRecalculationService } from '../statistics/statistics-recalcu
 import { RiskThresholdService } from '../risk-scoring/risk-threshold.service';
 import { MatchRoomService } from '../match-room/match-room.service';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES } from '../common/constants/match-room.constants';
+import { formatDateTimeForTimezone } from '../common/utils/timezone.util';
 const OCR_AUTO_DISPUTE_WINDOW_MS = 60 * 60 * 1000;
 const DEFAULT_AUTO_CONFIRM_DELAY_MS = 24 * 60 * 60 * 1000;
 
@@ -46,6 +48,7 @@ export class MatchesService {
     private eventEmitter: EventEmitter2,
     private audit: AuditService,
     private configService: ConfigService,
+    private emailService: EmailService,
     private notificationsService: NotificationsService,
     private statisticsRecalculationService: StatisticsRecalculationService,
     private riskThresholdService: RiskThresholdService,
@@ -1218,7 +1221,9 @@ export class MatchesService {
     });
 
     const frontendUrl = this.configService.app.frontendUrl ?? '';
-    const leagueUrl = `${frontendUrl}/league/${match.leagueId}`;
+    // Deep link straight to this match on the league's Matches tab so the
+    // opponent lands on the exact fixture awaiting their response.
+    const matchDeepLink = `${frontendUrl}/league/${match.leagueId}?tab=matches&matchId=${matchId}`;
     const proposedAt = proposedDate.toLocaleString('en-GB', {
       weekday: 'short',
       month: 'short',
@@ -1234,9 +1239,32 @@ export class MatchesService {
       type: NotificationType.MATCH_RESCHEDULE_REQUESTED,
       title: 'Match reschedule requested',
       body: `${requesterName} requested to reschedule your league match to ${proposedAt}. Open the league to approve or reject.`,
-      linkUrl: leagueUrl,
+      linkUrl: matchDeepLink,
       metadata: { matchId, requestId: request.id },
     });
+
+    const opponent = match.player1Id === userId ? match.player2 : match.player1;
+    if (opponent.email) {
+      try {
+        await this.emailService.sendRescheduleRequestEmail(opponent.email, {
+          requesterName,
+          leagueName: match.league?.name ?? 'your league',
+          currentDate: formatDateTimeForTimezone(
+            match.scheduledDate,
+            opponent.profile?.timezone,
+          ),
+          proposedDate: formatDateTimeForTimezone(
+            proposedDate,
+            opponent.profile?.timezone,
+          ),
+          leagueUrl: matchDeepLink,
+        });
+      } catch (err) {
+        this.logger.error(
+          `Failed to send reschedule request email for match ${matchId}: ${(err as Error).message}`,
+        );
+      }
+    }
 
     return request;
   }

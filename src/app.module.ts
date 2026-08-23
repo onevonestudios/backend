@@ -32,8 +32,10 @@ import { ListenersModule } from './common/listeners/listeners.module';
 import { PromotionalCardsModule } from './promotional-cards/promotional-cards.module';
 import { GatewayModule } from './gateway/gateway.module';
 import { MatchRoomModule } from './match-room/match-room.module';
+import { MatchRoomChatModule } from './match-room-chat/match-room-chat.module';
 import { MatchProofModule } from './match-proof/match-proof.module';
 import { MatchReviewModule } from './match-review/match-review.module';
+import { StreamCheckModule } from './stream-check/stream-check.module';
 import { RiskScoringModule } from './risk-scoring/risk-scoring.module';
 import { ReputationModule } from './reputation/reputation.module';
 import { AdminModule } from './admin/admin.module';
@@ -77,8 +79,10 @@ import { SentryGlobalFilter } from '@sentry/nestjs/setup';
     PromotionalCardsModule,
     GatewayModule,
     MatchRoomModule,
+    MatchRoomChatModule,
     MatchProofModule,
     MatchReviewModule,
+    StreamCheckModule,
     RiskScoringModule,
     ReputationModule,
     AdminModule,
