@@ -60,6 +60,7 @@ lerna-debug.log*
 .env.test.local
 .env.production
 .env.local
+.env.dev
 
 # temp directory
 .temp
