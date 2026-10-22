@@ -10,11 +10,13 @@ describe('MatchesController chat endpoints', () => {
       listMessagesByMatch: jest.fn(),
       sendMessageByMatch: jest.fn(),
     };
+    const matchAvailabilityService: any = {};
 
     const controller = new MatchesController(
       matchesService,
       matchRoomService,
       matchRoomChatService,
+      matchAvailabilityService,
     );
     return { controller, matchRoomChatService };
   }

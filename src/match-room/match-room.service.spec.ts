@@ -53,6 +53,7 @@ describe('MatchRoomService — joinRoom opponent nudge', () => {
     const notifications: any = {
       create: jest.fn().mockResolvedValue({ id: 'n1' }),
     };
+    const matchRoomFeedbackService: any = {};
 
     const service = new MatchRoomService(
       prisma,
@@ -64,6 +65,7 @@ describe('MatchRoomService — joinRoom opponent nudge', () => {
       analytics,
       configService,
       notifications,
+      matchRoomFeedbackService,
     );
 
     return { service, prisma, gateway, eventEmitter, analytics, notifications };
