@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import * as handlebars from 'handlebars';
+import handlebars from 'handlebars';
 import { readFileSync, existsSync } from 'fs';
 import { join, resolve } from 'path';
 
@@ -18,7 +18,7 @@ export class TemplateService {
     const prodPath = join(__dirname, '../templates');
     const devPath = join(__dirname, '../../../../src/common/email/templates');
     const cwdPath = resolve(process.cwd(), 'src/common/email/templates');
-    
+
     // Try production path first (when running compiled code)
     if (existsSync(prodPath)) {
       this.templatesPath = prodPath;
@@ -34,9 +34,11 @@ export class TemplateService {
     } else {
       // Will throw error with better message in loadLayoutTemplate
       this.templatesPath = prodPath;
-      this.logger.warn(`Template path not found. Tried: ${prodPath}, ${devPath}, ${cwdPath}`);
+      this.logger.warn(
+        `Template path not found. Tried: ${prodPath}, ${devPath}, ${cwdPath}`,
+      );
     }
-    
+
     this.currentYear = new Date().getFullYear();
 
     // Register Handlebars helpers
@@ -59,31 +61,59 @@ export class TemplateService {
       const layoutSource = readFileSync(layoutPath, 'utf-8');
       this.layoutTemplate = handlebars.compile(layoutSource);
     } catch (error) {
-      this.logger.error(`Failed to load layout template: ${error.message}`);
+      this.logger.error(`Failed to load layout template: ${String(error)}`);
       throw error;
     }
   }
 
-  renderTemplate(templateName: string, context: Record<string, any>): string {
+  renderTemplate(
+    templateName: string,
+    context: Record<string, unknown>,
+  ): string {
     try {
       const templatePath = join(this.templatesPath, `${templateName}.hbs`);
       const templateSource = readFileSync(templatePath, 'utf-8');
       const template = handlebars.compile(templateSource);
-      
-      const body = template(context);
-      return this.layoutTemplate({
-        ...context,
-        body,
-        title: context.title || 'oneVone',
-        year: this.currentYear,
-      });
+
+      // Render inside the layout so its inline partials stay local to this email.
+      return this.layoutTemplate(
+        {
+          ...context,
+          title: context.title || 'oneVone',
+          year: this.currentYear,
+        },
+        { partials: { content: template } },
+      ).trim();
     } catch (error) {
-      this.logger.error(`Failed to render template ${templateName}: ${error.message}`);
+      this.logger.error(
+        `Failed to render template ${templateName}: ${String(error)}`,
+      );
       throw error;
     }
   }
 
   stripHtml(html: string): string {
-    return html.replace(/<[^>]*>/g, '').replace(/\n\s*\n/g, '\n').trim();
+    // Keep action destinations in text-only mail. Decode Handlebars escapes only
+    // after removing markup so names and message previews remain literal text.
+    return html
+      .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(
+        /<a\b[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/gi,
+        (_, url: string, label: string) =>
+          label === url ? url : `${label}: ${url}`,
+      )
+      .replace(/<br\s*\/?>|<\/(?:p|div|h1|tr)>/gi, '\n')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'")
+      .replace(/&#x60;/g, '`')
+      .replace(/&#x3D;/gi, '=')
+      .replace(/&amp;/g, '&')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\s*\n\s*/g, '\n')
+      .trim();
   }
 }

@@ -1,0 +1,21 @@
+{{#if (eq kind "match")}}
+  {{> hero tint=purple icon="💬" category="Match chat" heading="New match message"}}
+  <p style="margin:0;"><strong>{{senderName}}</strong> sent a message about your <strong>{{leagueName}}</strong> match against {{opponentName}}.</p>
+{{else if (eq kind "support-staff")}}
+  {{> hero tint=coral icon="💬" category="Support inbox" heading="A player is waiting"}}
+  <p style="margin:0;"><strong>{{userName}}</strong> is waiting for a reply from support.</p>
+{{else}}
+  {{> hero tint=pale icon="💬" category="Support" heading="You have a new reply"}}
+  <p style="margin:0;">The oneVone support team replied to your message.</p>
+{{/if}}
+{{#> panel}}
+  <div style="font-size:13px;color:#475569;">{{minutesUnread}} {{#if (eq minutesUnread 1)}}minute{{else}}minutes{{/if}} ago</div>
+  <div style="white-space:pre-wrap;">{{messagePreview}}</div>
+{{/panel}}
+{{#if (eq kind "match")}}
+  {{> action url=leagueFixtureUrl label="Open the fixture"}}
+{{else if (eq kind "support-staff")}}
+  {{> action url=supportUrl label="Open support inbox"}}
+{{else}}
+  {{> action url=supportUrl label="Open support chat"}}
+{{/if}}

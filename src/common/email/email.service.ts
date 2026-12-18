@@ -8,14 +8,6 @@ import { TemplateService } from './services/template.service';
 
 type EmailProvider = 'smtp' | 'aws-ses' | 'resend';
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 type EmailConfig = {
   provider?: 'smtp' | 'aws-ses' | 'resend';
   from?: string;
@@ -52,7 +44,9 @@ export class EmailService {
     this.emailProvider = this.createEmailProvider(emailConfig as EmailConfig);
 
     if (!this.emailEnabled) {
-      this.logger.warn('EMAIL_ENABLED is false — all outbound email will be skipped.');
+      this.logger.warn(
+        'EMAIL_ENABLED is false — all outbound email will be skipped.',
+      );
     }
   }
 
@@ -85,11 +79,13 @@ export class EmailService {
     cc?: string | string[],
   ): Promise<void> {
     if (!this.emailEnabled) {
-      this.logger.log(`Email skipped (EMAIL_ENABLED=false): to=${to} subject=${subject}`);
+      this.logger.log(
+        `Email skipped (EMAIL_ENABLED=false): to=${to} subject=${subject}`,
+      );
       return;
     }
 
-    const fromAddress = this.fromName 
+    const fromAddress = this.fromName
       ? `${this.fromName} <${this.fromEmail}>`
       : this.fromEmail;
 
@@ -118,13 +114,19 @@ export class EmailService {
     await this.sendEmail(email, subject, html);
   }
 
-  async sendWithdrawalConfirmationEmail(email: string, otp: string): Promise<void> {
+  async sendWithdrawalConfirmationEmail(
+    email: string,
+    otp: string,
+  ): Promise<void> {
     const subject = 'Confirm your wallet withdrawal — oneVoneStudios';
-    const html = this.templateService.renderTemplate('withdrawal-confirmation-email', {
-      title: subject,
-      otp,
-      email,
-    });
+    const html = this.templateService.renderTemplate(
+      'withdrawal-confirmation-email',
+      {
+        title: subject,
+        otp,
+        email,
+      },
+    );
 
     await this.sendEmail(email, subject, html);
   }
@@ -137,13 +139,16 @@ export class EmailService {
   ): Promise<void> {
     const priceDollars = `${priceCoins} coins`;
     const subject = 'Confirm your listing — oneVoneStudios marketplace';
-    const html = this.templateService.renderTemplate('marketplace-listing-otp', {
-      title: subject,
-      otp,
-      email,
-      cardLabel,
-      priceDollars,
-    });
+    const html = this.templateService.renderTemplate(
+      'marketplace-listing-otp',
+      {
+        title: subject,
+        otp,
+        email,
+        cardLabel,
+        priceDollars,
+      },
+    );
 
     await this.sendEmail(email, subject, html);
   }
@@ -181,7 +186,11 @@ export class EmailService {
     await this.sendEmail(email, subject, html);
   }
 
-  async sendAdminInvitationEmail(email: string, firstName: string, token: string): Promise<void> {
+  async sendAdminInvitationEmail(
+    email: string,
+    firstName: string,
+    token: string,
+  ): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const inviteUrl = `${frontendUrl}/auth/invite?token=${token}`;
 
@@ -196,7 +205,11 @@ export class EmailService {
     await this.sendEmail(email, subject, html);
   }
 
-  async sendSkillVerificationNotification(email: string, status: 'approved' | 'rejected', notes?: string): Promise<void> {
+  async sendSkillVerificationNotification(
+    email: string,
+    status: 'approved' | 'rejected',
+    notes?: string,
+  ): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const subject =
       status === 'approved'
@@ -212,7 +225,11 @@ export class EmailService {
     await this.sendEmail(email, subject, html);
   }
 
-  async sendMatchResultConfirmationRequest(email: string, opponentName: string, score: string): Promise<void> {
+  async sendMatchResultConfirmationRequest(
+    email: string,
+    opponentName: string,
+    score: string,
+  ): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const subject = 'Confirm your match result — oneVoneStudios';
     const html = this.templateService.renderTemplate('match-confirmation', {
@@ -316,10 +333,13 @@ export class EmailService {
       ? 'Reminder: a reschedule request needs your response — oneVoneStudios'
       : 'Reschedule request for your match — oneVoneStudios';
 
-    const html = this.templateService.renderTemplate('match-reschedule-request', {
-      title: subject,
-      ...options,
-    });
+    const html = this.templateService.renderTemplate(
+      'match-reschedule-request',
+      {
+        title: subject,
+        ...options,
+      },
+    );
 
     await this.sendEmail(email, subject, html);
   }
@@ -356,11 +376,12 @@ export class EmailService {
   ): Promise<void> {
     const supportUrl = `${this.configService.app.frontendUrl}/admin/support`;
     const subject = `Unread support message from ${options.userName} — oneVoneStudios`;
-    const html = `
-      <p>A support message from <strong>${escapeHtml(options.userName)}</strong> has been waiting for a reply for ${options.minutesUnread} minutes.</p>
-      <blockquote style="margin:16px 0;padding:8px 16px;border-left:3px solid #ccc;color:#555">${escapeHtml(options.messagePreview)}</blockquote>
-      <p><a href="${supportUrl}">Open the support inbox</a> to reply.</p>
-    `;
+    const html = this.templateService.renderTemplate('unread-message', {
+      ...options,
+      title: subject,
+      kind: 'support-staff',
+      supportUrl,
+    });
     await this.sendEmail(to, subject, html);
   }
 
@@ -376,11 +397,12 @@ export class EmailService {
   ): Promise<void> {
     const supportUrl = `${this.configService.app.frontendUrl}/support`;
     const subject = 'You have a new reply from oneVoneStudios Support';
-    const html = `
-      <p>Our support team replied to you ${options.minutesUnread} minutes ago and you haven't seen it yet:</p>
-      <blockquote style="margin:16px 0;padding:8px 16px;border-left:3px solid #ccc;color:#555">${escapeHtml(options.messagePreview)}</blockquote>
-      <p><a href="${supportUrl}">Open support chat</a> to read the full reply and respond.</p>
-    `;
+    const html = this.templateService.renderTemplate('unread-message', {
+      ...options,
+      title: subject,
+      kind: 'support-user',
+      supportUrl,
+    });
     await this.sendEmail(to, subject, html);
   }
 
@@ -404,11 +426,11 @@ export class EmailService {
     },
   ): Promise<void> {
     const subject = `New chat from ${options.senderName} for your ${options.leagueName} match — oneVoneStudios`;
-    const html = `
-      <p><strong>${escapeHtml(options.senderName)}</strong> sent you a message about your <strong>${escapeHtml(options.leagueName)}</strong> match against ${escapeHtml(options.opponentName)} ${options.minutesUnread} minutes ago and you haven't read it yet:</p>
-      <blockquote style="margin:16px 0;padding:8px 16px;border-left:3px solid #ccc;color:#555">${escapeHtml(options.messagePreview)}</blockquote>
-      <p><a href="${options.leagueFixtureUrl}">Open the fixture</a> to read and reply.</p>
-    `;
+    const html = this.templateService.renderTemplate('unread-message', {
+      ...options,
+      title: subject,
+      kind: 'match',
+    });
     await this.sendEmail(to, subject, html);
   }
 
@@ -425,11 +447,14 @@ export class EmailService {
   ): Promise<void> {
     const frontendUrl = this.configService.app.frontendUrl;
     const subject = 'We received your pilot application — oneVone Studios';
-    const html = this.templateService.renderTemplate('pilot-application-confirmation', {
-      title: subject,
-      frontendUrl,
-      ...options,
-    });
+    const html = this.templateService.renderTemplate(
+      'pilot-application-confirmation',
+      {
+        title: subject,
+        frontendUrl,
+        ...options,
+      },
+    );
 
     await this.sendEmail(email, subject, html);
   }

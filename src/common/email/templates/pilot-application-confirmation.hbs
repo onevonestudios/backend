@@ -1,60 +1,14 @@
-<table class="paragraph_block block-1" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation" style="mso-table-lspace: 0pt; mso-table-rspace: 0pt; word-break: break-word;">
-	<tr>
-		<td class="pad" style="padding-bottom:5px;padding-left:10px;padding-right:10px;padding-top:10px;">
-			<div style="color:#B1AED1;font-family:'Inconsolata', 'Courier New', Courier, monospace;font-size:14px;line-height:1.2;text-align:center;mso-line-height-alt:18px;">
-				<p style="margin: 0; word-break: break-word;"><span style="word-break: break-word; text-transform: uppercase;">PILOT PROGRAM</span></p>
-			</div>
-		</td>
-	</tr>
-</table>
-<table class="paragraph_block block-2" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation" style="mso-table-lspace: 0pt; mso-table-rspace: 0pt; word-break: break-word;">
-	<tr>
-		<td class="pad" style="padding-bottom:5px;padding-left:5px;padding-right:5px;">
-			<div style="color:#454562;font-family:'Inconsolata', 'Courier New', Courier, monospace;font-size:28px;line-height:1.2;text-align:center;mso-line-height-alt:34px;">
-				<p style="margin: 0; word-break: break-word;"><span style="word-break: break-word; text-transform: uppercase;"><strong>You're on the list</strong></span></p>
-			</div>
-		</td>
-	</tr>
-</table>
-<table class="paragraph_block block-3" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation" style="mso-table-lspace: 0pt; mso-table-rspace: 0pt; word-break: break-word;">
-	<tr>
-		<td class="pad" style="padding-bottom:10px;padding-left:25px;padding-right:25px;padding-top:10px;">
-			<div style="color:#555555;font-family:'Inconsolata', 'Courier New', Courier, monospace;font-size:14px;line-height:1.5;text-align:center;mso-line-height-alt:21px;">
-				<p style="margin: 0 0 16px 0; word-break: break-word;">Hi {{fullName}},</p>
-				<p style="margin: 0 0 16px 0; word-break: break-word;">Thanks for applying to the <strong>oneVone Studios</strong> pilot. We've saved your application and will email you if you're selected for the next phase.</p>
-			</div>
-		</td>
-	</tr>
-</table>
-
-<table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-top: 10px; margin-bottom: 20px;">
-  <tr>
-    <td align="center" style="padding-left: 25px; padding-right: 25px;">
-      <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 24px; text-align: left; max-width: 480px;">
-        <div style="font-family:'Inconsolata', 'Courier New', Courier, monospace; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: #64748b; margin-bottom: 12px;">Your submission</div>
-        <table style="width:100%; font-family:'Inconsolata', 'Courier New', Courier, monospace; font-size: 13px; color: #334155; line-height: 1.6;">
-          <tr><td style="padding: 4px 0; color:#64748b;">Platform</td><td style="padding: 4px 0; text-align:right;"><strong>{{platformLabel}}</strong></td></tr>
-          <tr><td style="padding: 4px 0; color:#64748b;">Skill level</td><td style="padding: 4px 0; text-align:right;"><strong>{{skillLevelLabel}}</strong></td></tr>
-          <tr><td style="padding: 4px 0; color:#64748b;">Gamertag / ID</td><td style="padding: 4px 0; text-align:right;"><strong>{{gamertag}}</strong></td></tr>
-          <tr><td style="padding: 4px 0; color:#64748b;">Country</td><td style="padding: 4px 0; text-align:right;"><strong>{{country}}</strong></td></tr>
-        </table>
-        {{#if excitementNote}}
-        <div style="margin-top: 16px; padding-top: 16px; border-top: 1px dashed #cbd5e1;">
-          <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: #64748b; margin-bottom: 8px;">What excites you</div>
-          <div style="font-size: 13px; color: #475569; white-space: pre-wrap;">{{excitementNote}}</div>
-        </div>
-        {{/if}}
-      </div>
-    </td>
-  </tr>
-</table>
-
-<table class="paragraph_block block-4" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation" style="mso-table-lspace: 0pt; mso-table-rspace: 0pt; word-break: break-word;">
-	<tr>
-		<td class="pad" style="padding-bottom:10px;padding-left:25px;padding-right:25px;padding-top:10px;">
-			<div style="color:#64748b;font-family:'Inconsolata', 'Courier New', Courier, monospace;font-size:13px;line-height:1.5;text-align:center;mso-line-height-alt:21px;">
-				<p style="margin: 0; word-break: break-word;">Questions? Visit <a href="{{frontendUrl}}" style="color:#00d1a7;">{{frontendUrl}}</a></p>
-			</div>
-		</td>
-	</tr>
-</table>
+{{> hero tint=mint icon="🎮" category="Pilot program" heading="You’re on the list"}}
+<p style="margin:0 0 12px;">Hi {{fullName}},</p>
+<p style="margin:0;">Thanks for applying to the oneVone Studios pilot. We’ve saved your application and will email you if you’re selected for the next phase.</p>
+{{#> panel}}
+  {{> detail label="Platform" value=platformLabel}}
+  {{> detail label="Skill level" value=skillLevelLabel}}
+  {{> detail label="Gamertag / ID" value=gamertag}}
+  {{> detail label="Country" value=country}}
+  {{#if excitementNote}}
+    <div style="padding-top:8px;font-size:13px;color:#475569;">What excites you</div>
+    <div style="white-space:pre-wrap;">{{excitementNote}}</div>
+  {{/if}}
+{{/panel}}
+{{> action url=frontendUrl label="Visit oneVone Studios"}}
