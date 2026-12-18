@@ -41,6 +41,10 @@ import { ReputationModule } from './reputation/reputation.module';
 import { AdminModule } from './admin/admin.module';
 import { PilotModule } from './pilot/pilot.module';
 import { ContactModule } from './contact/contact.module';
+import { CoinsModule } from './coins/coins.module';
+import { VasModule } from './vas/vas.module';
+import { TriviaModule } from './trivia/trivia.module';
+import { FcMobileModule } from './fc-mobile/fc-mobile.module';
 import { AppController } from './app.controller';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { SentryModule } from '@sentry/nestjs/setup';
@@ -53,6 +57,10 @@ import { SentryGlobalFilter } from '@sentry/nestjs/setup';
     ConfigModule,
     AnalyticsModule,
     DatabaseModule,
+    CoinsModule,
+    VasModule,
+    TriviaModule,
+    FcMobileModule,
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
     ListenersModule,

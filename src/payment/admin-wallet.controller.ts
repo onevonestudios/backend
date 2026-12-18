@@ -61,24 +61,23 @@ export class AdminWalletController {
     @CurrentUser() admin: { id: string },
     @Body() dto: AdminAdjustWalletDto,
   ) {
-    const { userId, amountCents, description } = dto;
-    const result = await this.walletService.adminAdjust(userId, amountCents, description, {
+    const { userId, amountCoins, description } = dto;
+    const result = await this.walletService.adminAdjust(userId, amountCoins, description, {
       actorId: admin.id,
     });
 
-    const isCredit = amountCents > 0;
-    const amountDollars = (Math.abs(amountCents) / 100).toFixed(2);
+    const isCredit = amountCoins > 0;
     await this.notificationsService.create({
       userId,
       type: NotificationType.WALLET_ADJUSTED,
       title: isCredit ? 'Wallet credited' : 'Wallet debited',
       body: isCredit
-        ? `Your wallet was credited $${amountDollars}. ${description.trim()}`
-        : `Your wallet was debited $${amountDollars}. ${description.trim()}`,
+        ? `Your wallet was credited ${Math.abs(amountCoins)} coins. ${description.trim()}`
+        : `Your wallet was debited ${Math.abs(amountCoins)} coins. ${description.trim()}`,
       linkUrl: '/wallet',
     });
 
-    return response({ balanceCents: result.balanceCents }, 'Wallet adjustment applied');
+    return response({ balanceCoins: result.balanceCoins }, 'Wallet adjustment applied');
   }
 
   @Get('withdrawals')
@@ -116,11 +115,11 @@ export class AdminWalletController {
       dto.rejectionReason,
     );
     if (payload && (dto.status === 'COMPLETED' || dto.status === 'REJECTED')) {
-      const amountDollars = (payload.amountCents / 100).toFixed(2);
+      const naira = (payload.payoutKobo / 100).toFixed(0);
       const rejectBody =
         payload.rejectionReason?.trim()
-          ? `Your withdrawal request of $${amountDollars} was rejected. Reason: ${payload.rejectionReason.trim()}. The amount has been credited back to your wallet.`
-          : `Your withdrawal request of $${amountDollars} was rejected. The amount has been credited back to your wallet.`;
+          ? `Your conversion of ${payload.amountCoins} coins (₦${naira}) was rejected. Reason: ${payload.rejectionReason.trim()}. The coins have been credited back to your wallet.`
+          : `Your conversion of ${payload.amountCoins} coins (₦${naira}) was rejected. The coins have been credited back to your wallet.`;
       await this.notificationsService.create({
         userId: payload.userId,
         type:
@@ -129,11 +128,11 @@ export class AdminWalletController {
             : NotificationType.WITHDRAWAL_REQUEST_REJECTED,
         title:
           dto.status === 'COMPLETED'
-            ? 'Withdrawal completed'
-            : 'Withdrawal request rejected',
+            ? 'Conversion completed'
+            : 'Conversion rejected',
         body:
           dto.status === 'COMPLETED'
-            ? `Your withdrawal of $${amountDollars} has been processed.`
+            ? `Your conversion of ${payload.amountCoins} coins (₦${naira}) has been processed.`
             : rejectBody,
         linkUrl: '/wallet',
       });

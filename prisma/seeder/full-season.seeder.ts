@@ -36,12 +36,12 @@ const SEED_ACHIEVEMENT_CODES: Record<
 const SKILL_TIERS: SkillTier[] = ['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER'];
 const TIER_PRICING: Record<
   SkillTier,
-  { entryFeeCents: number; grandPrizeCents: number }
+  { entryFeeCoins: number; grandPrizeCoins: number }
 > = {
-  ELITE: { entryFeeCents: 12_000, grandPrizeCents: 250_000 },
-  ADVANCED: { entryFeeCents: 6_000, grandPrizeCents: 120_000 },
-  INTERMEDIATE: { entryFeeCents: 2_500, grandPrizeCents: 50_000 },
-  BEGINNER: { entryFeeCents: 0, grandPrizeCents: 0 },
+  ELITE: { entryFeeCoins: 12_000, grandPrizeCoins: 250_000 },
+  ADVANCED: { entryFeeCoins: 6_000, grandPrizeCoins: 120_000 },
+  INTERMEDIATE: { entryFeeCoins: 2_500, grandPrizeCoins: 50_000 },
+  BEGINNER: { entryFeeCoins: 0, grandPrizeCoins: 0 },
 };
 const PROFILE_TIMEZONES = [
   'UTC',
@@ -155,8 +155,8 @@ export async function seedFullSeason(prisma: PrismaClient) {
         tiers: {
           create: SKILL_TIERS.map((tier) => ({
             tier,
-            entryFeeCents: 0,
-            grandPrizeCents: 0,
+            entryFeeCoins: 0,
+            grandPrizeCoins: 0,
             currency: 'USD',
           })),
         },
@@ -173,8 +173,8 @@ export async function seedFullSeason(prisma: PrismaClient) {
     await prisma.seasonTier.update({
       where: { id: tier.id },
       data: {
-        entryFeeCents: pricing.entryFeeCents,
-        grandPrizeCents: pricing.grandPrizeCents,
+        entryFeeCoins: pricing.entryFeeCoins,
+        grandPrizeCoins: pricing.grandPrizeCoins,
         currency: 'USD',
       },
     });
@@ -241,8 +241,8 @@ export async function seedFullSeason(prisma: PrismaClient) {
               seasonEndDate: endDate,
               status: LeagueStatus.IN_PROGRESS,
               maxPlayers: 20,
-              entryFeeCentsAtCreation: pricing.entryFeeCents,
-              grandPrizeCentsAtCreation: pricing.grandPrizeCents,
+              entryFeeCoinsAtCreation: pricing.entryFeeCoins,
+              grandPrizeCoinsAtCreation: pricing.grandPrizeCoins,
               leagueSeasons: {
                 create: {
                   name: seasonName,
@@ -280,8 +280,8 @@ export async function seedFullSeason(prisma: PrismaClient) {
         seasonTierId: tier.id,
       },
       data: {
-        entryFeeCentsAtCreation: pricing.entryFeeCents,
-        grandPrizeCentsAtCreation: pricing.grandPrizeCents,
+        entryFeeCoinsAtCreation: pricing.entryFeeCoins,
+        grandPrizeCoinsAtCreation: pricing.grandPrizeCoins,
       },
     });
   }
@@ -383,11 +383,11 @@ export async function seedFullSeason(prisma: PrismaClient) {
     const [, meta] = leagueEntries[lIdx];
     const start = (lIdx * playersPerLeague) % userIds.length;
     const ids = Array.from({ length: playersPerLeague }, (_, i) => userIds[(start + i) % userIds.length]);
-    const entryFeeCents =
+    const entryFeeCoins =
       (await prisma.league.findUnique({
         where: { id: meta.id },
-        select: { entryFeeCentsAtCreation: true },
-      }))?.entryFeeCentsAtCreation ?? 0;
+        select: { entryFeeCoinsAtCreation: true },
+      }))?.entryFeeCoinsAtCreation ?? 0;
 
     for (const uid of ids) {
       const { regCreated, payCreated, wtCreated } =
@@ -395,7 +395,7 @@ export async function seedFullSeason(prisma: PrismaClient) {
           prisma,
           meta.id,
           uid,
-          entryFeeCents,
+          entryFeeCoins,
         );
       if (regCreated) {
         regCount++;
@@ -662,7 +662,7 @@ async function seedRegistrationPaymentWallet(
   prisma: PrismaClient,
   leagueId: string,
   userId: string,
-  entryFeeCents: number,
+  entryFeeCoins: number,
 ): Promise<{ regCreated: boolean; payCreated: boolean; wtCreated: number }> {
   let regCreated = false;
   let payCreated = false;
@@ -708,7 +708,7 @@ async function seedRegistrationPaymentWallet(
       await tx.payment.create({
         data: {
           leagueRegistrationId: regId,
-          amountCents: entryFeeCents,
+          amountCents: entryFeeCoins,
           currency: 'usd',
           status: PaymentStatus.SUCCEEDED,
           paidAt: new Date(),
@@ -722,16 +722,16 @@ async function seedRegistrationPaymentWallet(
         data: {
           status: PaymentStatus.SUCCEEDED,
           paidAt: new Date(),
-          amountCents: entryFeeCents,
+          amountCents: entryFeeCoins,
         },
       });
       payCreated = true;
     }
 
-    if (entryFeeCents <= 0) {
+    if (entryFeeCoins <= 0) {
       await tx.userWallet.upsert({
         where: { userId },
-        create: { userId, balanceCents: 0 },
+        create: { userId, balanceCoins: 0 },
         update: {},
       });
       return;
@@ -751,15 +751,15 @@ async function seedRegistrationPaymentWallet(
     }
 
     const walletRow = await tx.userWallet.findUnique({ where: { userId } });
-    let balance = walletRow?.balanceCents ?? 0;
+    let balance = walletRow?.balanceCoins ?? 0;
 
-    if (balance < entryFeeCents) {
-      const topUp = entryFeeCents - balance + 100_000;
+    if (balance < entryFeeCoins) {
+      const topUp = entryFeeCoins - balance + 100_000;
       const afterTopUp = balance + topUp;
       await tx.userWallet.upsert({
         where: { userId },
-        create: { userId, balanceCents: afterTopUp },
-        update: { balanceCents: afterTopUp },
+        create: { userId, balanceCoins: afterTopUp },
+        update: { balanceCoins: afterTopUp },
       });
       await tx.walletTransaction.create({
         data: {
@@ -768,28 +768,28 @@ async function seedRegistrationPaymentWallet(
           type: WalletTransactionType.ADJUSTMENT,
           referenceType: 'SeedTopUp',
           referenceId: leagueId,
-          balanceCentsAfter: afterTopUp,
+          balanceCoinsAfter: afterTopUp,
         },
       });
       balance = afterTopUp;
       wtCreated++;
     }
 
-    const afterDebit = balance - entryFeeCents;
+    const afterDebit = balance - entryFeeCoins;
 
     await tx.userWallet.upsert({
       where: { userId },
-      create: { userId, balanceCents: afterDebit },
-      update: { balanceCents: afterDebit },
+      create: { userId, balanceCoins: afterDebit },
+      update: { balanceCoins: afterDebit },
     });
     await tx.walletTransaction.create({
       data: {
         userId,
-        amountCents: -entryFeeCents,
+        amountCents: -entryFeeCoins,
         type: WalletTransactionType.LEAGUE_ENTRY,
         referenceType: 'LeagueRegistration',
         referenceId: regId,
-        balanceCentsAfter: afterDebit,
+        balanceCoinsAfter: afterDebit,
       },
     });
     wtCreated++;

@@ -59,7 +59,7 @@ export class EmailListener {
         event.email,
         event.otpCode,
         event.cardLabel,
-        event.priceCents,
+        event.priceCoins,
       );
       this.logger.log(`Marketplace listing OTP email sent to ${event.email}`);
     } catch (error) {
@@ -75,7 +75,7 @@ export class EmailListener {
         event.email,
         event.otpCode,
         event.cardLabel,
-        event.priceCents,
+        event.priceCoins,
       );
       this.logger.log(`Marketplace buy OTP email sent to ${event.email}`);
     } catch (error) {

@@ -120,24 +120,30 @@ export class ConfigService {
     };
   }
 
-  /** Withdrawal limits per wallet best practices (cents) */
+  /** Withdrawal limits in kobo (₦1 = 100 kobo = 1 coin). */
   get withdrawal() {
+    const kobo = (primary?: string, fallback?: string, def = '0') =>
+      parseInt(primary || fallback || def, 10);
     return {
-      dailyLimitUnverifiedCents: parseInt(
-        this.get('WITHDRAWAL_DAILY_LIMIT_UNVERIFIED_CENTS') ?? '50000',
-        10,
+      dailyLimitUnverifiedKobo: kobo(
+        this.get('WITHDRAWAL_DAILY_LIMIT_UNVERIFIED_KOBO'),
+        this.get('WITHDRAWAL_DAILY_LIMIT_UNVERIFIED_CENTS'),
+        '5000000',
       ),
-      dailyLimitVerifiedCents: parseInt(
-        this.get('WITHDRAWAL_DAILY_LIMIT_VERIFIED_CENTS') ?? '300000',
-        10,
+      dailyLimitVerifiedKobo: kobo(
+        this.get('WITHDRAWAL_DAILY_LIMIT_VERIFIED_KOBO'),
+        this.get('WITHDRAWAL_DAILY_LIMIT_VERIFIED_CENTS'),
+        '30000000',
       ),
-      singleMaxCents: parseInt(
-        this.get('WITHDRAWAL_SINGLE_MAX_CENTS') ?? '500000',
-        10,
+      singleMaxKobo: kobo(
+        this.get('WITHDRAWAL_SINGLE_MAX_KOBO'),
+        this.get('WITHDRAWAL_SINGLE_MAX_CENTS'),
+        '50000000',
       ),
-      extraVerificationThresholdCents: parseInt(
-        this.get('WITHDRAWAL_EXTRA_VERIFICATION_THRESHOLD_CENTS') ?? '250000',
-        10,
+      extraVerificationThresholdKobo: kobo(
+        this.get('WITHDRAWAL_EXTRA_VERIFICATION_THRESHOLD_KOBO'),
+        this.get('WITHDRAWAL_EXTRA_VERIFICATION_THRESHOLD_CENTS'),
+        '25000000',
       ),
     };
   }

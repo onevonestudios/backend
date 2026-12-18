@@ -16,6 +16,8 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '@prisma/client';
 import { GameVersionService } from '../game-version/game-version.service';
+import { CoinService } from '../coins/coin.service';
+import { CoinCompetitionType } from '@prisma/client';
 import {
   getPromotionEligibility,
   getRelegationEligibility,
@@ -40,6 +42,7 @@ export class SeasonsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly gameVersionService: GameVersionService,
+    private readonly coins: CoinService,
   ) {}
 
   private async backfillSeasonEligibilityFromPreviousSeason(forSeasonId: string) {
@@ -172,7 +175,7 @@ export class SeasonsService {
       );
     }
 
-    const defaultFee = { entryFeeCents: 0, currency: 'USD' };
+    const defaultFee = { entryFeeCoins: 0, currency: 'USD' };
     const tierFees = dto.tierEntryFees ?? {};
 
     const season = await this.prisma.season.create({
@@ -188,8 +191,8 @@ export class SeasonsService {
             const fee = tierFees[tier] ?? defaultFee;
             return {
               tier,
-              entryFeeCents: fee.entryFeeCents,
-              grandPrizeCents: fee.grandPrizeCents ?? 0,
+              entryFeeCoins: fee.entryFeeCoins,
+              grandPrizeCoins: fee.grandPrizeCoins ?? 0,
               currency: fee.currency,
             };
           }),
@@ -226,7 +229,7 @@ export class SeasonsService {
         for (const gameVersion of gameVersionCodesForLeagues) {
           const name = `${season.name} - ${division.name} (${gameVersion})`;
           const tierType = DIVISION_NAME_TO_TIER_TYPE[division.name] ?? null;
-          await this.prisma.league.create({
+          const createdLeague = await this.prisma.league.create({
             data: {
               name,
               divisionId: division.id,
@@ -239,8 +242,8 @@ export class SeasonsService {
               seasonEndDate: endDate,
               status: LeagueStatus.DRAFT,
               maxPlayers: dto.maxPlayersPerLeague ?? 20,
-              entryFeeCentsAtCreation: seasonTier.entryFeeCents,
-              grandPrizeCentsAtCreation: seasonTier.grandPrizeCents,
+              entryFeeCoinsAtCreation: seasonTier.entryFeeCoins,
+              grandPrizeCoinsAtCreation: seasonTier.grandPrizeCoins,
               leagueSeasons: {
                 create: {
                   name: season.name,
@@ -251,6 +254,12 @@ export class SeasonsService {
               },
             } as any,
           });
+          if ((seasonTier.grandPrizeCoins ?? 0) > 0) {
+            await this.coins.ensurePrizeCovered(
+              { competitionType: CoinCompetitionType.LEAGUE, competitionId: createdLeague.id },
+              seasonTier.grandPrizeCoins,
+            );
+          }
         }
       }
     }
@@ -385,7 +394,7 @@ export class SeasonsService {
   async updateTier(
     seasonId: string,
     tierId: string,
-    data: { entryFeeCents?: number; grandPrizeCents?: number; currency?: string },
+    data: { entryFeeCoins?: number; grandPrizeCoins?: number; currency?: string },
   ) {
     const tier = await this.prisma.seasonTier.findFirst({
       where: { id: tierId, seasonId },
@@ -393,9 +402,9 @@ export class SeasonsService {
     if (!tier) {
       throw new NotFoundException('Season tier not found');
     }
-    const updateData: { entryFeeCents?: number; grandPrizeCents?: number; currency?: string } = {};
-    if (data.entryFeeCents !== undefined) updateData.entryFeeCents = data.entryFeeCents;
-    if (data.grandPrizeCents !== undefined) updateData.grandPrizeCents = data.grandPrizeCents;
+    const updateData: { entryFeeCoins?: number; grandPrizeCoins?: number; currency?: string } = {};
+    if (data.entryFeeCoins !== undefined) updateData.entryFeeCoins = data.entryFeeCoins;
+    if (data.grandPrizeCoins !== undefined) updateData.grandPrizeCoins = data.grandPrizeCoins;
     if (data.currency !== undefined) updateData.currency = data.currency;
     return this.prisma.seasonTier.update({
       where: { id: tierId },

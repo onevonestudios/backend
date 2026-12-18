@@ -65,8 +65,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-03-15T00:00:00.000Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Public scores league',
         leagueSeasons: {
           create: {
@@ -91,8 +91,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-03-15T00:00:00.000Z'),
         status: LeagueStatus.DRAFT,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Excluded draft league',
         leagueSeasons: {
           create: {
@@ -277,8 +277,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-06-15T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Pending scores',
         leagueSeasons: {
           create: {
@@ -378,8 +378,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-07-31T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Stream scores',
         leagueSeasons: {
           create: {
@@ -491,8 +491,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-09-30T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'One stream',
         leagueSeasons: {
           create: {
@@ -601,8 +601,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-08-31T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Stale',
         leagueSeasons: {
           create: {
@@ -714,8 +714,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-12-31T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Spectator live',
         leagueSeasons: {
           create: {
@@ -824,8 +824,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-11-30T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Spectator 404',
         leagueSeasons: {
           create: {
@@ -901,8 +901,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-10-31T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Poll dup',
         leagueSeasons: {
           create: {
@@ -1008,8 +1008,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-05-31T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Chat emoji',
         leagueSeasons: {
           create: {
@@ -1109,8 +1109,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-06-30T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Chat closed',
         leagueSeasons: {
           create: {
@@ -1217,8 +1217,8 @@ describe('Scores (e2e)', () => {
         seasonEndDate: new Date('2026-07-31T23:59:59.999Z'),
         status: LeagueStatus.IN_PROGRESS,
         maxPlayers: 20,
-        entryFeeCentsAtCreation: 0,
-        grandPrizeCentsAtCreation: 0,
+        entryFeeCoinsAtCreation: 0,
+        grandPrizeCoinsAtCreation: 0,
         description: 'Replay ctx',
         leagueSeasons: {
           create: {

@@ -19,7 +19,7 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
       player2Side: 'AWAY',
       player1KitColor: 'Blue',
       player2KitColor: 'Red',
-      match: { id: matchId, status: MatchStatus.ROOM_ACTIVE },
+      match: { id: matchId, status: MatchStatus.ROOM_ACTIVE, mobileDailyMatch: null },
       ...over,
     }) as any;
 
@@ -103,7 +103,7 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
   });
 
   it('does not auto-start before delay threshold', async () => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-06-01T10:03:00.000Z'));
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-01T10:02:00.000Z'));
     const { service, prisma, streamGate } = deps();
     // latest readiness anchor is 10:01 => 2 minutes elapsed, under 3m threshold
     prisma.matchRoom.findMany.mockResolvedValue([makeRoom()]);
@@ -137,6 +137,26 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
 
     await expect(service.autoStartReadyRooms()).resolves.toBeUndefined();
     expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('auto-starts FC Mobile rooms without a live stream once presentation is complete', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-01T10:05:00.000Z'));
+    const { service, prisma, streamGate } = deps();
+    prisma.matchRoom.findMany.mockResolvedValue([
+      makeRoom({
+        streamGateLiveSince: null,
+        match: {
+          id: matchId,
+          status: MatchStatus.ROOM_ACTIVE,
+          mobileDailyMatch: { matchId },
+        },
+      }),
+    ]);
+
+    await service.autoStartReadyRooms();
+
+    expect(streamGate.assertKickoffAllowed).not.toHaveBeenCalled();
+    expect(prisma.matchRoom.updateMany).toHaveBeenCalled();
   });
 });
 

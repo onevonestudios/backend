@@ -21,6 +21,11 @@ enum Platform {
   PC
   PS5
   XBOX
+  /// EA SPORTS FC Mobile. Android and iOS share one mobile competition pool.
+  ANDROID
+  IOS
+  /// FC Mobile link without a selected device OS.
+  MOBILE
 }
 
 enum SkillTier {
@@ -237,6 +242,115 @@ enum WalletTransactionType {
   REFUND
   ADJUSTMENT
   MARKETPLACE_SELL_CREDIT
+  MINT
+  ENTRY
+  PRIZE
+  ESCROW_SURPLUS
+  CONVERSION
+}
+
+enum CoinAccountKind {
+  USER
+  ESCROW
+  HOUSE
+  ISSUED
+}
+
+enum CoinPostingType {
+  MINT
+  ENTRY
+  PRIZE
+  ESCROW_SURPLUS
+  CONVERSION
+  REFUND
+  HOUSE_PREFUND
+  MARKETPLACE_SALE
+  MARKETPLACE_FEE
+  ADJUSTMENT
+}
+
+enum VasSubscriptionStatus {
+  PENDING_CONFIRMATION
+  ACTIVE
+  STOPPED
+}
+
+enum VasSeasonStatus {
+  DRAFT
+  OPEN
+  COMPLETED
+}
+
+enum CoinCompetitionType {
+  LEAGUE
+  CHAMPIONS_LEAGUE
+  VAS_SEASON
+  MOBILE_WEEK
+  MOBILE_DAY
+  MOBILE_MONTH
+}
+
+enum MobileQueueStatus {
+  SEARCHING
+  MATCHED
+  CANCELLED
+}
+
+/// Legacy weekly prize; kept for historical records only.
+enum MobileWeekStatus {
+  OPEN
+  CLOSED
+}
+
+enum MobilePrizePeriodKind {
+  DAY
+  MONTH
+}
+
+enum MobilePrizeStatus {
+  OPEN
+  CLOSED
+}
+
+enum TriviaPack {
+  OPEN
+  FC
+}
+
+enum TriviaChannel {
+  APP
+  SMS
+}
+
+enum TriviaDayPassSource {
+  WALLET
+  VAS
+  FREE
+}
+
+enum TriviaKnockoutStatus {
+  DRAFT
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum TriviaMatchRound {
+  ROUND_OF_16
+  QUARTER_FINAL
+  SEMI_FINAL
+  FINAL
+}
+
+enum TriviaMatchStatus {
+  SCHEDULED
+  IN_PLAY
+  COMPLETED
+}
+
+enum TriviaAbuseKind {
+  PERFECT_SEASON
+  SHARED_MSISDN
 }
 
 enum PaymentStatus {
@@ -293,6 +407,10 @@ model User {
   emailVerificationToken String?
   passwordResetToken     String?
   passwordResetExpires   DateTime?
+  /** Last FC Mobile app heartbeat. Null after logout or once the presence window expires. */
+  fcMobileLastSeenAt     DateTime?
+  /** Set only at FC Mobile registration; cleared when the player dismisses the guide. */
+  fcMobileWelcomePending Boolean   @default(false)
   /** Opaque secret for iCal subscription URLs (not a JWT). */
   icalFeedToken          String?   @unique
   createdAt              DateTime  @default(now())
@@ -353,12 +471,28 @@ model User {
   confirmedTeamSelections ConfirmedTeamSelection[]
   refreshTokenFamilies    RefreshTokenFamily[]
   matchRoomChatMessages   MatchRoomChatMessage[]   @relation("MatchRoomChatSender")
+  coinAccounts            CoinAccount[]
+  vasSubscriptions        VasSubscription[]
+  triviaAttempts          TriviaAttempt[]
+  triviaStandings         TriviaSeasonStanding[]
+  triviaDayPasses         TriviaDayPass[]
+  triviaKnockoutMatchesAsPlayer1 TriviaMatch[] @relation("TriviaMatchPlayer1")
+  triviaKnockoutMatchesAsPlayer2 TriviaMatch[] @relation("TriviaMatchPlayer2")
+  triviaKnockoutMatchesWon TriviaMatch[]       @relation("TriviaMatchWinner")
+  triviaAbuseFlags        TriviaAbuseFlag[]
+  triviaSmsSessions       TriviaSmsSession[]
+  mobileDayPasses         MobileDayPass[]
+  mobileQueueEntry        MobileQueueEntry?
+  mobileWeeklyStandings   MobileWeeklyStanding[]
+  mobileWeeklyEntries     MobileWeeklyEntry[]
+  mobileStandings         MobileStanding[]
 
   @@index([email])
   @@index([emailVerified])
   @@index([skillTier])
   @@index([rankPointsTotal])
   @@index([deleteRequestedAt])
+  @@index([fcMobileLastSeenAt])
   @@map("users")
 }
 
@@ -550,9 +684,9 @@ model SeasonTier {
   id               String     @id @default(cuid())
   seasonId         String
   tier             SkillTier
-  entryFeeCents    Int        @default(0)
-  grandPrizeCents  Int        @default(0)
-  currency         String     @default("USD")
+  entryFeeCoins    Int        @default(0)
+  grandPrizeCoins  Int        @default(0)
+  currency         String     @default("COIN")
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
@@ -581,8 +715,8 @@ model League {
   status                     LeagueStatus @default(DRAFT)
   maxPlayers                 Int          @default(20)
   description                String?
-  entryFeeCentsAtCreation    Int?         // Snapshot when league created (for earnings/history)
-  grandPrizeCentsAtCreation  Int?         // Snapshot when league created (for earnings/history)
+  entryFeeCoinsAtCreation    Int?         // Snapshot when league created (for earnings/history)
+  grandPrizeCoinsAtCreation  Int?         // Snapshot when league created (for earnings/history)
   tierType                   TierType?   // PREMIER > CONFERENCE > REGIONAL > ACADEMY; required when seasonTierId set
   requiresPromotionalCard    Boolean      @default(false)
   createdAt                  DateTime     @default(now())
@@ -659,7 +793,7 @@ model LeagueRegistration {
 model UserWallet {
   id           String   @id @default(cuid())
   userId       String   @unique
-  balanceCents Int      @default(0)
+  balanceCoins Int      @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -671,11 +805,11 @@ model UserWallet {
 model WalletTransaction {
   id                String                @id @default(cuid())
   userId            String
-  amountCents       Int // positive = credit, negative = debit
+  amountCoins       Int // positive = credit, negative = debit
   type              WalletTransactionType
   referenceType     String? // e.g. "LeagueRegistration"
   referenceId       String?
-  balanceCentsAfter Int?
+  balanceCoinsAfter Int?
   metadata          Json?
   createdAt         DateTime              @default(now())
 
@@ -690,8 +824,9 @@ model WalletTransaction {
 model WithdrawalRequest {
   id               String            @id @default(cuid())
   userId           String
-  amountCents      Int
-  method           String            // e.g. paypal, venmo
+  amountCoins      Int
+  payoutKobo       Int               @default(0)
+  method           String            // e.g. bank_transfer
   payoutEmail      String
   status           WithdrawalStatus  @default(PENDING)
   transactionId   String?           // WalletTransaction id (WITHDRAWAL) for refund on reject
@@ -823,6 +958,7 @@ model Match {
   spectatorPollVotes    MatchSpectatorPollVote[]
   matchRoomFeedbacks    MatchRoomFeedback[]
   chatMessages          MatchRoomChatMessage[]
+  mobileDailyMatch      MobileDailyMatch?
 
   @@index([leagueId])
   @@index([seasonId])
@@ -1044,7 +1180,7 @@ model ChampionsLeague {
   name            String                 // e.g. "Champions League – 2026 Q1"
   sourceSeasonId  String
   gameVersion     String                 // GameVersion.code
-  grandPrizeCents Int                    @default(0)
+  grandPrizeCoins Int                    @default(0)
   startDate       DateTime?
   endDate         DateTime?
   status          ChampionsLeagueStatus @default(DRAFT)
@@ -1420,8 +1556,8 @@ model PromotionalCardCatalog {
 model PromotionalCardMarketplaceRate {
   id                    String   @id @default(cuid())
   catalogId             String   @unique
-  /** Standard rate for this pass type (cents). */
-  referencePriceCents   Int
+  /** Standard rate for this pass type (coins). */
+  referencePriceCoins   Int
   /** Half-width from reference: min = ref×(1−m/10000), max = ref×(1+m/10000). e.g. 1000 = ±10%. */
   listingMarginBps      Int      @default(1000)
   /** Max hours a seller may set for “listing window”; null = no cap. */
@@ -1437,8 +1573,8 @@ model PromotionalCardMarketplaceRate {
 model PromotionalCardStoreSku {
   id         String   @id @default(cuid())
   catalogId  String
-  priceCents Int
-  currency   String   @default("usd")
+  priceCoins Int
+  currency   String   @default("COIN")
   isActive   Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -1454,8 +1590,8 @@ model PromotionalCardStoreOrder {
   id                    String                        @id @default(cuid())
   userId                String
   skuId                 String
-  amountCents           Int
-  currency              String                        @default("usd")
+  amountCoins           Int
+  currency              String                        @default("COIN")
   status                PromotionalCardStoreOrderStatus @default(PENDING)
   stripePaymentIntentId String?                       @unique
   createdAt             DateTime                      @default(now())
@@ -1477,8 +1613,8 @@ model PromotionalCardInstance {
   tierType             TierType
   /** Unique public code embedded in QR for authenticity checks (e.g. QURWQU5DRU). */
   verificationCode     String                        @unique
-  valueCents           Int
-  currency             String                        @default("USD")
+  valueCoins           Int
+  currency             String                        @default("COIN")
   status               PromotionalCardInstanceStatus @default(OWNED)
   provenance           PromotionalCardProvenance
   sourceLeagueSeasonId String?
@@ -1508,11 +1644,11 @@ model PromotionalCardMarketplaceListing {
   cardInstanceId        String                       @unique
   sellerId              String
   buyerId               String?
-  priceCents            Int
-  currency              String                       @default("usd")
+  priceCoins            Int
+  currency              String                       @default("COIN")
   status                PromotionalCardListingStatus @default(ACTIVE)
   stripePaymentIntentId String?                      @unique
-  platformFeeCents      Int                          @default(0)
+  platformFeeCoins      Int                          @default(0)
   /** When set and in the future, another buyer cannot start checkout (unless expired first). */
   checkoutReservedUntil DateTime?
   /**
@@ -1577,6 +1713,10 @@ enum AuditAction {
   ACCOUNT_DELETION_CANCELLED
   ACCOUNT_DELETION_COMPLETED
   MATCH_FORFEIT_RESOLVED
+  FC_MOBILE_PRIZE_PAID
+  FC_MOBILE_WEEK_CLOSED
+  FC_MOBILE_CONFIG_UPDATED
+  FC_MOBILE_PERIOD_CLOSED
 }
 
 model AuditLog {
@@ -1957,6 +2097,490 @@ model RiskThresholdConfig {
   updatedAt           DateTime @updatedAt
 
   @@map("risk_threshold_configs")
+}
+
+model CoinAccount {
+  id              String            @id @default(cuid())
+  kind            CoinAccountKind
+  ownerKey        String            @unique
+  userId          String?
+  competitionType CoinCompetitionType?
+  competitionId   String?
+  balanceCoins    Int               @default(0)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  user            User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postingsFrom    CoinPosting[]     @relation("CoinPostingFrom")
+  postingsTo      CoinPosting[]     @relation("CoinPostingTo")
+
+  @@index([kind])
+  @@index([userId])
+  @@index([competitionType, competitionId])
+  @@map("coin_accounts")
+}
+
+model CoinPosting {
+  id               String          @id @default(cuid())
+  type             CoinPostingType
+  amountCoins      Int
+  fromAccountId    String
+  toAccountId      String
+  fromBalanceAfter Int
+  toBalanceAfter   Int
+  referenceType    String?
+  referenceId      String?
+  metadata         Json?
+  createdAt        DateTime        @default(now())
+
+  fromAccount CoinAccount @relation("CoinPostingFrom", fields: [fromAccountId], references: [id], onDelete: Restrict)
+  toAccount   CoinAccount @relation("CoinPostingTo", fields: [toAccountId], references: [id], onDelete: Restrict)
+
+  @@index([fromAccountId])
+  @@index([toAccountId])
+  @@index([type])
+  @@index([referenceType, referenceId])
+  @@index([createdAt])
+  @@map("coin_postings")
+}
+
+model VasSeason {
+  id               String          @id @default(cuid())
+  name             String
+  pack             TriviaPack      @default(OPEN)
+  dailyEntryCoins  Int
+  grandPrizeCoins  Int             @default(0)
+  prizeFirstCoins  Int             @default(0)
+  prizeSecondCoins Int             @default(0)
+  prizeThirdCoins  Int             @default(0)
+  qualifierDays    Int             @default(7)
+  startDate        DateTime
+  endDate          DateTime
+  status           VasSeasonStatus @default(DRAFT)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  subscriptions VasSubscription[]
+  triviaRounds  TriviaRound[]
+  standings     TriviaSeasonStanding[]
+  dayPasses     TriviaDayPass[]
+  knockout      TriviaKnockout?
+  abuseFlags    TriviaAbuseFlag[]
+
+  @@index([status])
+  @@index([pack, status])
+  @@map("vas_seasons")
+}
+
+model VasSubscription {
+  id              String                 @id @default(cuid())
+  userId          String
+  vasSeasonId     String
+  msisdn          String?
+  status          VasSubscriptionStatus  @default(PENDING_CONFIRMATION)
+  confirmedAt     DateTime?
+  stoppedAt       DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  season  VasSeason @relation(fields: [vasSeasonId], references: [id], onDelete: Cascade)
+  charges VasCharge[]
+
+  @@unique([userId, vasSeasonId])
+  @@index([vasSeasonId])
+  @@index([status])
+  @@map("vas_subscriptions")
+}
+
+model VasCharge {
+  id              String   @id @default(cuid())
+  subscriptionId  String
+  billedKobo      Int
+  netShareKobo    Int
+  mintedCoins     Int
+  entryDebited    Boolean  @default(false)
+  qualified       Boolean  @default(false)
+  day             DateTime @db.Date
+  aggregatorRef   String   @unique
+  createdAt       DateTime @default(now())
+
+  subscription VasSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, day])
+  @@index([day])
+  @@map("vas_charges")
+}
+
+model TriviaQuestion {
+  id            String     @id @default(cuid())
+  pack          TriviaPack
+  stem          String     @db.Text
+  options       Json
+  correctIndex  Int
+  explanation   String?    @db.Text
+  difficulty    Int        @default(1)
+  active        Boolean    @default(true)
+  locale        String     @default("en")
+  timesSelected Int        @default(0)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([pack, active])
+  @@map("trivia_questions")
+}
+
+model TriviaGenerationRun {
+  id        String     @id @default(cuid())
+  day       DateTime   @db.Date
+  pack      TriviaPack
+  created   Int
+  model     String
+  createdAt DateTime   @default(now())
+
+  @@unique([day, pack])
+  @@map("trivia_generation_runs")
+}
+
+model TriviaRound {
+  id           String      @id @default(cuid())
+  vasSeasonId  String
+  pack         TriviaPack
+  day          DateTime    @db.Date
+  questionIds  String[]
+  frozenAt     DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  season   VasSeason       @relation(fields: [vasSeasonId], references: [id], onDelete: Cascade)
+  attempts TriviaAttempt[]
+
+  @@unique([vasSeasonId, day])
+  @@index([pack, day])
+  @@map("trivia_rounds")
+}
+
+model TriviaAttempt {
+  id               String         @id @default(cuid())
+  userId           String
+  vasSeasonId      String
+  roundId          String?
+  knockoutMatchId  String?
+  channel          TriviaChannel  @default(APP)
+  answers          Json
+  currentIndex     Int            @default(0)
+  score            Int            @default(0)
+  wrongCount       Int            @default(0)
+  completedAt      DateTime?
+  lastLockedAt     DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  round          TriviaRound? @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  knockoutMatch  TriviaMatch? @relation(fields: [knockoutMatchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roundId])
+  @@unique([userId, knockoutMatchId])
+  @@index([vasSeasonId])
+  @@index([userId, vasSeasonId])
+  @@map("trivia_attempts")
+}
+
+model TriviaSeasonStanding {
+  id              String    @id @default(cuid())
+  userId          String
+  vasSeasonId     String
+  points          Int       @default(0)
+  wrongCount      Int       @default(0)
+  qualifiedDays   Int       @default(0)
+  lastCompletedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  season VasSeason @relation(fields: [vasSeasonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, vasSeasonId])
+  @@index([vasSeasonId, points])
+  @@map("trivia_season_standings")
+}
+
+model TriviaDayPass {
+  id          String              @id @default(cuid())
+  userId      String
+  vasSeasonId String
+  day         DateTime            @db.Date
+  source      TriviaDayPassSource
+  postingId   String?
+  createdAt   DateTime            @default(now())
+
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  season VasSeason @relation(fields: [vasSeasonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, vasSeasonId, day])
+  @@index([vasSeasonId, day])
+  @@map("trivia_day_passes")
+}
+
+model TriviaKnockout {
+  id          String                @id @default(cuid())
+  vasSeasonId String                @unique
+  fieldSize   Int                   @default(16)
+  status      TriviaKnockoutStatus  @default(DRAFT)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  season  VasSeason     @relation(fields: [vasSeasonId], references: [id], onDelete: Cascade)
+  matches TriviaMatch[]
+
+  @@map("trivia_knockouts")
+}
+
+model TriviaMatch {
+  id                   String            @id @default(cuid())
+  knockoutId           String
+  round                TriviaMatchRound
+  matchOrder           Int
+  player1Id            String?
+  player2Id            String?
+  winnerId             String?
+  player1Seed          Int?
+  player2Seed          Int?
+  questionIds          String[]
+  tiebreakerQuestionId String?
+  player1Score         Int?
+  player2Score         Int?
+  windowStart          DateTime
+  windowEnd            DateTime
+  status               TriviaMatchStatus @default(SCHEDULED)
+  nextMatchId          String?
+  nextSlot             Int?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  knockout TriviaKnockout  @relation(fields: [knockoutId], references: [id], onDelete: Cascade)
+  player1  User?           @relation("TriviaMatchPlayer1", fields: [player1Id], references: [id], onDelete: SetNull)
+  player2  User?           @relation("TriviaMatchPlayer2", fields: [player2Id], references: [id], onDelete: SetNull)
+  winner   User?           @relation("TriviaMatchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+  nextMatch TriviaMatch?   @relation("TriviaMatchNext", fields: [nextMatchId], references: [id], onDelete: SetNull)
+  previous  TriviaMatch[]  @relation("TriviaMatchNext")
+  attempts  TriviaAttempt[]
+
+  @@unique([knockoutId, round, matchOrder])
+  @@index([knockoutId])
+  @@map("trivia_matches")
+}
+
+model TriviaAbuseFlag {
+  id          String          @id @default(cuid())
+  userId      String
+  vasSeasonId String
+  kind        TriviaAbuseKind
+  details     Json?
+  resolved    Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  season VasSeason @relation(fields: [vasSeasonId], references: [id], onDelete: Cascade)
+
+  @@index([vasSeasonId, resolved])
+  @@index([userId])
+  @@map("trivia_abuse_flags")
+}
+
+model TriviaSmsSession {
+  id          String      @id @default(cuid())
+  msisdn      String      @unique
+  userId      String
+  pack        TriviaPack  @default(OPEN)
+  lastText      String?
+  lastReplies   Json?
+  lastInboundAt DateTime?
+  updatedAt     DateTime    @updatedAt
+  createdAt   DateTime    @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("trivia_sms_sessions")
+}
+
+// ─── FC Mobile daily play ────────────────────────────────────────────────────
+
+/// Singleton row (id = "default"). Prices and prize split for FC Mobile daily play.
+model MobilePlayConfig {
+  id                 String   @id @default("default")
+  dayPassCoins       Int
+  /// Fixed daily prize per place (1st, 2nd, ...), funded by the house.
+  dailyPrizeCoins    Int[]
+  /// Fixed monthly grand prize per place (1st, 2nd, ...), funded by the house.
+  monthlyPrizeCoins  Int[]
+  /// Day passes needed in a month to qualify for the monthly prize.
+  monthlyMinPassDays Int
+  /// Hours after a day or month ends before it closes, so admins can correct results.
+  closeGraceHours    Int
+  updatedAt          DateTime @updatedAt
+
+  @@map("mobile_play_config")
+}
+
+/// Access to the daily queue for one Africa/Lagos calendar day.
+model MobileDayPass {
+  id        String   @id @default(cuid())
+  userId    String
+  day       DateTime @db.Date
+  coins     Int
+  postingId String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
+  @@index([day])
+  @@map("mobile_day_passes")
+}
+
+/// One row per player: their current (or last) search in the daily queue.
+model MobileQueueEntry {
+  id         String            @id @default(cuid())
+  userId     String            @unique
+  day        DateTime          @db.Date
+  status     MobileQueueStatus @default(SEARCHING)
+  matchId    String?
+  lastSeenAt DateTime          @default(now())
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, day, lastSeenAt])
+  @@map("mobile_queue_entries")
+}
+
+/// Marks a Match as an FC Mobile daily match and records the points it awarded.
+model MobileDailyMatch {
+  id              String    @id @default(cuid())
+  matchId         String    @unique
+  player1Id       String
+  player2Id       String
+  pairedAt        DateTime  @default(now())
+  /// Legacy: week the points were awarded to. Daily and monthly points use `pairedAt`.
+  weekStart       DateTime? @db.Date
+  awardedP1Score  Int?
+  awardedP2Score  Int?
+  /// True when the awarded result was a mutual forfeit (no points for either player).
+  awardedNoContest Boolean  @default(false)
+  pointsAwardedAt DateTime?
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([player1Id])
+  @@index([player2Id])
+  @@index([weekStart])
+  @@index([pairedAt])
+  @@map("mobile_daily_matches")
+}
+
+/// A daily or monthly prize period in Africa/Lagos. `periodStart` is the day, or the 1st of the month.
+model MobilePrizePeriod {
+  id             String                @id @default(cuid())
+  kind           MobilePrizePeriodKind
+  periodStart    DateTime              @db.Date
+  status         MobilePrizeStatus     @default(OPEN)
+  prizePoolCoins Int                   @default(0)
+  payouts        Json?
+  closedAt       DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@unique([kind, periodStart])
+  @@index([status])
+  @@map("mobile_prize_periods")
+}
+
+/// A player's points for one daily or monthly prize period, counted by the day the match was paired.
+model MobileStanding {
+  id           String                @id @default(cuid())
+  userId       String
+  kind         MobilePrizePeriodKind
+  periodStart  DateTime              @db.Date
+  points       Int                   @default(0)
+  played       Int                   @default(0)
+  wins         Int                   @default(0)
+  draws        Int                   @default(0)
+  losses       Int                   @default(0)
+  goalsFor     Int                   @default(0)
+  goalsAgainst Int                   @default(0)
+  /// When the points total last changed; earlier wins a tie.
+  lastPointsAt DateTime?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, periodStart])
+  @@index([kind, periodStart, points])
+  @@map("mobile_standings")
+}
+
+/// Legacy prize week (Monday to Sunday Africa/Lagos). Replaced by daily and monthly prize periods.
+model MobileWeek {
+  id             String           @id @default(cuid())
+  weekStart      DateTime         @unique @db.Date
+  status         MobileWeekStatus @default(OPEN)
+  prizePoolCoins Int              @default(0)
+  surplusCoins   Int              @default(0)
+  payouts        Json?
+  closedAt       DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  entries MobileWeeklyEntry[]
+
+  @@index([status])
+  @@map("mobile_weeks")
+}
+
+/// Legacy weekly prize subscription; no longer sold.
+model MobileWeeklyEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  weekId    String
+  coins     Int
+  postingId String?
+  createdAt DateTime @default(now())
+
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  week MobileWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekId])
+  @@index([weekId])
+  @@map("mobile_weekly_entries")
+}
+
+/// Legacy weekly points; replaced by `MobileStanding`.
+model MobileWeeklyStanding {
+  id           String    @id @default(cuid())
+  userId       String
+  weekStart    DateTime  @db.Date
+  points       Int       @default(0)
+  played       Int       @default(0)
+  wins         Int       @default(0)
+  draws        Int       @default(0)
+  losses       Int       @default(0)
+  goalsFor     Int       @default(0)
+  goalsAgainst Int       @default(0)
+  /// When the points total last changed; earlier wins a tie.
+  lastPointsAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekStart])
+  @@index([weekStart, points])
+  @@map("mobile_weekly_standings")
 }
 
 model PilotApplication {

@@ -2,14 +2,10 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
-import { AuditAction, Prisma, WalletTransactionType, WithdrawalStatus } from '@prisma/client';
+import { CoinService } from '../coins/coin.service';
+import { AuditAction, CoinCompetitionType, Prisma, WalletTransactionType, WithdrawalStatus } from '@prisma/client';
 import { WithdrawalOtpRequestedEvent } from '../common/events';
 import { hashOtp, verifyOtp } from '../common/utils/otp.util';
-
-/** Default limits per wallet best practices (cents). */
-const DEFAULT_DAILY_LIMIT_UNVERIFIED = 50_000; // $500
-const DEFAULT_DAILY_LIMIT_VERIFIED = 300_000; // $3,000
-const DEFAULT_SINGLE_MAX = 500_000; // $5,000
 
 @Injectable()
 export class WalletService {
@@ -17,6 +13,7 @@ export class WalletService {
     private prisma: PrismaService,
     private eventEmitter: EventEmitter2,
     private config: ConfigService,
+    private coins: CoinService,
   ) {}
 
   async getOrCreateWallet(userId: string) {
@@ -25,122 +22,90 @@ export class WalletService {
     });
     if (!wallet) {
       wallet = await this.prisma.userWallet.create({
-        data: { userId, balanceCents: 0 },
+        data: { userId, balanceCoins: 0 },
       });
     }
     return wallet;
   }
 
   async getBalance(userId: string): Promise<number> {
-    const wallet = await this.getOrCreateWallet(userId);
-    return wallet.balanceCents;
+    return this.coins.getUserBalance(userId);
   }
 
   async addFunds(
     userId: string,
-    amountCents: number,
-    type: WalletTransactionType,
+    amountCoins: number,
+    _type: WalletTransactionType,
     referenceType?: string,
     referenceId?: string,
     metadata?: Record<string, unknown>,
-  ): Promise<{ balanceCents: number }> {
-    if (amountCents <= 0) {
-      throw new BadRequestException('amountCents must be positive');
-    }
-    return this.prisma.$transaction(async (tx) => {
-      const wallet = await tx.userWallet.upsert({
-        where: { userId },
-        create: { userId, balanceCents: amountCents },
-        update: { balanceCents: { increment: amountCents } },
-      });
-      const balanceAfter = wallet.balanceCents;
-      await tx.walletTransaction.create({
-        data: {
-          userId,
-          amountCents,
-          type,
-          referenceType: referenceType ?? undefined,
-          referenceId: referenceId ?? undefined,
-          balanceCentsAfter: balanceAfter,
-          metadata: (metadata ?? undefined) as Prisma.InputJsonValue | undefined,
-        },
-      });
-      return { balanceCents: balanceAfter };
+  ): Promise<{ balanceCoins: number }> {
+    const result = await this.coins.mint(userId, amountCoins, {
+      referenceType,
+      referenceId,
+      metadata,
     });
+    return { balanceCoins: result.balanceCoins };
   }
 
   async deductForLeagueEntry(
     userId: string,
-    amountCents: number,
+    amountCoins: number,
     leagueRegistrationId: string,
-  ): Promise<{ balanceCents: number }> {
+    leagueId: string,
+  ): Promise<{ balanceCoins: number }> {
     return this.prisma.$transaction(async (tx) => {
-      return this.deductForLeagueEntryInTx(tx, userId, amountCents, leagueRegistrationId);
+      return this.deductForLeagueEntryInTx(tx, userId, amountCoins, leagueRegistrationId, leagueId);
     });
   }
 
   /**
-   * Deduct wallet balance for league entry. Use within an external transaction.
-   * Call deductForLeagueEntry() for standalone use.
+   * Debit user coins into the league escrow. Use within an external transaction.
    */
   async deductForLeagueEntryInTx(
     tx: Prisma.TransactionClient,
     userId: string,
-    amountCents: number,
+    amountCoins: number,
     leagueRegistrationId: string,
-  ): Promise<{ balanceCents: number }> {
-    if (amountCents <= 0) {
-      throw new BadRequestException('amountCents must be positive');
-    }
-    const wallet = await tx.userWallet.findUnique({
-      where: { userId },
-    });
-    const current = wallet?.balanceCents ?? 0;
-    if (current < amountCents) {
-      throw new BadRequestException('Insufficient wallet balance');
-    }
-    const balanceAfter = current - amountCents;
-    await tx.userWallet.upsert({
-      where: { userId },
-      create: { userId, balanceCents: balanceAfter },
-      update: { balanceCents: balanceAfter },
-    });
-    await tx.walletTransaction.create({
-      data: {
-        userId,
-        amountCents: -amountCents,
-        type: 'LEAGUE_ENTRY',
-        referenceType: 'LeagueRegistration',
-        referenceId: leagueRegistrationId,
-        balanceCentsAfter: balanceAfter,
-      },
-    });
-    return { balanceCents: balanceAfter };
+    leagueId: string,
+  ): Promise<{ balanceCoins: number }> {
+    const result = await this.coins.debitEntry(
+      userId,
+      amountCoins,
+      { competitionType: CoinCompetitionType.LEAGUE, competitionId: leagueId },
+      { referenceType: 'LeagueRegistration', referenceId: leagueRegistrationId },
+      tx,
+    );
+    return { balanceCoins: result.balanceCoins };
+  }
+
+  async refundLeagueEntry(
+    userId: string,
+    amountCoins: number,
+    leagueRegistrationId: string,
+    leagueId: string,
+  ): Promise<{ balanceCoins: number }> {
+    const result = await this.coins.refundEntry(
+      userId,
+      amountCoins,
+      { competitionType: CoinCompetitionType.LEAGUE, competitionId: leagueId },
+      { referenceType: 'LeagueRegistrationRefund', referenceId: leagueRegistrationId },
+    );
+    return { balanceCoins: result.balanceCoins };
   }
 
   async adminAdjust(
     userId: string,
-    amountCents: number,
+    amountCoins: number,
     description: string,
     auditContext?: { actorId: string },
-  ): Promise<{ balanceCents: number; transactionId: string }> {
-    if (amountCents === 0) {
-      throw new BadRequestException('amountCents must not be zero');
+  ): Promise<{ balanceCoins: number; transactionId: string }> {
+    if (amountCoins === 0) {
+      throw new BadRequestException('amountCoins must not be zero');
     }
-    const metadata = { description: description.trim() } as Prisma.InputJsonValue | undefined;
-
     return this.prisma.$transaction(async (tx) => {
-      const wallet = await tx.userWallet.findUnique({ where: { userId } });
-      const current = wallet?.balanceCents ?? 0;
-      const balanceAfter = current + amountCents;
-
-      if (balanceAfter < 0) {
-        throw new BadRequestException('Insufficient wallet balance for this debit');
-      }
-
-      let referenceType: string | null = null;
-      let referenceId: string | null = null;
-
+      let referenceType: string | undefined;
+      let referenceId: string | undefined;
       if (auditContext) {
         const auditLog = await tx.auditLog.create({
           data: {
@@ -149,35 +114,29 @@ export class WalletService {
             entityType: 'User',
             entityId: userId,
             details: {
-              amountCents,
+              amountCoins,
               description: description.trim(),
-              balanceCentsAfter: balanceAfter,
             } as Prisma.InputJsonValue,
           },
         });
         referenceType = 'WALLET_ADJUSTMENT';
         referenceId = auditLog.id;
       }
-
-      await tx.userWallet.upsert({
-        where: { userId },
-        create: { userId, balanceCents: balanceAfter },
-        update: { balanceCents: balanceAfter },
-      });
-
-      const transaction = await tx.walletTransaction.create({
-        data: {
-          userId,
-          amountCents,
-          type: 'ADJUSTMENT',
-          referenceType: referenceType ?? undefined,
-          referenceId: referenceId ?? undefined,
-          balanceCentsAfter: balanceAfter,
-          metadata,
+      const result = await this.coins.adjustUser(
+        userId,
+        amountCoins,
+        {
+          referenceType,
+          referenceId,
+          metadata: { description: description.trim() },
         },
+        tx,
+      );
+      const lastTx = await tx.walletTransaction.findFirst({
+        where: { userId, type: 'ADJUSTMENT' },
+        orderBy: { createdAt: 'desc' },
       });
-
-      return { balanceCents: balanceAfter, transactionId: transaction.id };
+      return { balanceCoins: result.balanceCoins, transactionId: lastTx?.id ?? referenceId ?? '' };
     });
   }
 
@@ -259,14 +218,14 @@ export class WalletService {
 
   private async checkWithdrawalLimits(
     userId: string,
-    amountCents: number,
+    amountCoins: number,
   ): Promise<void> {
     const limits = this.config.withdrawal;
-    const { singleMaxCents, dailyLimitUnverifiedCents, dailyLimitVerifiedCents } = limits;
+    const payoutKobo = this.coins.conversionPayoutKobo(amountCoins);
 
-    if (amountCents > singleMaxCents) {
+    if (payoutKobo > limits.singleMaxKobo) {
       throw new BadRequestException(
-        `Single withdrawal cannot exceed $${(singleMaxCents / 100).toFixed(2)}`,
+        `Single conversion cannot exceed ₦${(limits.singleMaxKobo / 100).toFixed(0)}`,
       );
     }
 
@@ -274,7 +233,7 @@ export class WalletService {
       where: { id: userId },
       select: { emailVerified: true },
     });
-    const dailyLimit = user?.emailVerified ? dailyLimitVerifiedCents : dailyLimitUnverifiedCents;
+    const dailyLimit = user?.emailVerified ? limits.dailyLimitVerifiedKobo : limits.dailyLimitUnverifiedKobo;
 
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const sumResult = await this.prisma.withdrawalRequest.aggregate({
@@ -283,27 +242,27 @@ export class WalletService {
         status: { in: ['PENDING', 'PROCESSING', 'COMPLETED'] },
         createdAt: { gte: since },
       },
-      _sum: { amountCents: true },
+      _sum: { payoutKobo: true },
     });
-    const dailySum = sumResult._sum.amountCents ?? 0;
-    if (dailySum + amountCents > dailyLimit) {
+    const dailySum = sumResult._sum.payoutKobo ?? 0;
+    if (dailySum + payoutKobo > dailyLimit) {
       const remaining = Math.max(0, dailyLimit - dailySum);
       throw new BadRequestException(
-        `Daily withdrawal limit exceeded. You can withdraw up to $${(remaining / 100).toFixed(2)} more today.`,
+        `Daily conversion limit exceeded. You can convert up to ₦${(remaining / 100).toFixed(0)} more today.`,
       );
     }
   }
 
   async sendWithdrawalOtp(
     userId: string,
-    amountCents: number,
+    amountCoins: number,
     method: string,
     payoutEmail: string,
   ): Promise<void> {
-    if (amountCents < 100) {
-      throw new BadRequestException('amountCents must be at least 100 (e.g. $1)');
+    if (amountCoins < 1) {
+      throw new BadRequestException('amountCoins must be at least 1');
     }
-    await this.checkWithdrawalLimits(userId, amountCents);
+    await this.checkWithdrawalLimits(userId, amountCoins);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { email: true },
@@ -311,10 +270,9 @@ export class WalletService {
     if (!user?.email) {
       throw new BadRequestException('Account email is required to send verification code');
     }
-    const wallet = await this.prisma.userWallet.findUnique({ where: { userId } });
-    const current = wallet?.balanceCents ?? 0;
-    if (current < amountCents) {
-      throw new BadRequestException('Insufficient wallet balance');
+    const current = await this.coins.getUserBalance(userId);
+    if (current < amountCoins) {
+      throw new BadRequestException('Insufficient coin balance');
     }
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
@@ -336,7 +294,7 @@ export class WalletService {
           code: codeHash,
           type: 'WITHDRAWAL_CONFIRMATION',
           metadata: {
-            amountCents,
+            amountCoins,
             method: method.trim(),
             payoutEmail: payoutEmail.trim(),
           } as Prisma.InputJsonValue,
@@ -371,111 +329,64 @@ export class WalletService {
     if (!otpRecord) {
       throw new BadRequestException('Invalid or expired code');
     }
-    const metadata = otpRecord.metadata as { amountCents?: number; method?: string; payoutEmail?: string } | null;
-    if (!metadata?.amountCents || typeof metadata.amountCents !== 'number' || metadata.amountCents < 100) {
-      throw new BadRequestException('Invalid withdrawal data');
+    const metadata = otpRecord.metadata as { amountCoins?: number; amountCents?: number; method?: string; payoutEmail?: string } | null;
+    const amountCoins = metadata?.amountCoins ?? metadata?.amountCents;
+    if (!amountCoins || typeof amountCoins !== 'number' || amountCoins < 1) {
+      throw new BadRequestException('Invalid conversion data');
     }
-    const method = typeof metadata.method === 'string' ? metadata.method.trim() : '';
-    const payoutEmail = typeof metadata.payoutEmail === 'string' ? metadata.payoutEmail.trim() : '';
+    const method = typeof metadata?.method === 'string' ? metadata.method.trim() : '';
+    const payoutEmail = typeof metadata?.payoutEmail === 'string' ? metadata.payoutEmail.trim() : '';
     if (!method || !payoutEmail) {
-      throw new BadRequestException('Invalid withdrawal data');
+      throw new BadRequestException('Invalid conversion data');
     }
-    const amountCents = metadata.amountCents;
-    await this.checkWithdrawalLimits(userId, amountCents);
+    await this.checkWithdrawalLimits(userId, amountCoins);
 
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.otp.update({
         where: { id: otpRecord.id },
         data: { used: true },
       });
-      const wallet = await tx.userWallet.findUnique({ where: { userId } });
-      const current = wallet?.balanceCents ?? 0;
-      if (current < amountCents) {
-        throw new BadRequestException('Insufficient wallet balance');
-      }
       const request = await tx.withdrawalRequest.create({
         data: {
           userId,
-          amountCents,
+          amountCoins,
+          payoutKobo: this.coins.conversionPayoutKobo(amountCoins),
           method,
           payoutEmail,
           status: 'PENDING',
         },
       });
-      const balanceAfter = current - amountCents;
-      await tx.userWallet.upsert({
-        where: { userId },
-        create: { userId, balanceCents: balanceAfter },
-        update: { balanceCents: balanceAfter },
-      });
-      const txRecord = await tx.walletTransaction.create({
-        data: {
-          userId,
-          amountCents: -amountCents,
-          type: 'WITHDRAWAL',
+      const converted = await this.coins.convert(
+        userId,
+        amountCoins,
+        {
           referenceType: 'WithdrawalRequest',
           referenceId: request.id,
-          balanceCentsAfter: balanceAfter,
-          metadata: { method: request.method, payoutEmail: request.payoutEmail } as Prisma.InputJsonValue,
+          metadata: { method, payoutEmail },
         },
-      });
+        tx,
+      );
       await tx.withdrawalRequest.update({
         where: { id: request.id },
-        data: { transactionId: txRecord.id },
+        data: {
+          payoutKobo: converted.payoutKobo,
+          transactionId: converted.postingId,
+        },
       });
-      return { id: request.id, message: 'Withdrawal request submitted' };
+      return { id: request.id, message: 'Conversion request submitted' };
     });
     return result;
   }
 
   async requestWithdrawal(
-    userId: string,
-    amountCents: number,
-    method: string,
-    payoutEmail: string,
+    _userId: string,
+    _amountCoins: number,
+    _method: string,
+    _payoutEmail: string,
   ): Promise<{ id: string; message: string }> {
-    if (amountCents < 100) {
-      throw new BadRequestException('amountCents must be at least 100 (e.g. $1)');
-    }
-    const result = await this.prisma.$transaction(async (tx) => {
-      const wallet = await tx.userWallet.findUnique({ where: { userId } });
-      const current = wallet?.balanceCents ?? 0;
-      if (current < amountCents) {
-        throw new BadRequestException('Insufficient wallet balance');
-      }
-      const request = await tx.withdrawalRequest.create({
-        data: {
-          userId,
-          amountCents,
-          method: method.trim(),
-          payoutEmail: payoutEmail.trim(),
-          status: 'PENDING',
-        },
-      });
-      const balanceAfter = current - amountCents;
-      await tx.userWallet.upsert({
-        where: { userId },
-        create: { userId, balanceCents: balanceAfter },
-        update: { balanceCents: balanceAfter },
-      });
-      const txRecord = await tx.walletTransaction.create({
-        data: {
-          userId,
-          amountCents: -amountCents,
-          type: 'WITHDRAWAL',
-          referenceType: 'WithdrawalRequest',
-          referenceId: request.id,
-          balanceCentsAfter: balanceAfter,
-          metadata: { method: request.method, payoutEmail: request.payoutEmail } as Prisma.InputJsonValue,
-        },
-      });
-      await tx.withdrawalRequest.update({
-        where: { id: request.id },
-        data: { transactionId: txRecord.id },
-      });
-      return { id: request.id, message: 'Withdrawal request submitted' };
-    });
-    return result;
+    throw new BadRequestException(
+      'Legacy withdrawal endpoint is deprecated. Use POST /wallet/withdraw/send-otp and POST /wallet/withdraw/confirm instead.',
+    );
   }
 
   async getWithdrawalRequestsForUser(userId: string) {
@@ -538,7 +449,7 @@ export class WalletService {
     status: WithdrawalStatus,
     adminId: string,
     rejectionReason?: string,
-  ): Promise<{ userId: string; amountCents: number; rejectionReason?: string } | null> {
+  ): Promise<{ userId: string; amountCoins: number; payoutKobo: number; rejectionReason?: string } | null> {
     const request = await this.prisma.withdrawalRequest.findUnique({
       where: { id },
     });
@@ -553,27 +464,16 @@ export class WalletService {
     }
     if (status === 'REJECTED') {
       await this.prisma.$transaction(async (tx) => {
-        const wallet = await tx.userWallet.findUnique({
-          where: { userId: request.userId },
-        });
-        const current = wallet?.balanceCents ?? 0;
-        const balanceAfter = current + request.amountCents;
-        await tx.userWallet.upsert({
-          where: { userId: request.userId },
-          create: { userId: request.userId, balanceCents: balanceAfter },
-          update: { balanceCents: balanceAfter },
-        });
-        await tx.walletTransaction.create({
-          data: {
-            userId: request.userId,
-            amountCents: request.amountCents,
-            type: 'REFUND',
+        await this.coins.refundToUser(
+          request.userId,
+          request.amountCoins,
+          {
             referenceType: 'WithdrawalRequest',
             referenceId: request.id,
-            balanceCentsAfter: balanceAfter,
-            metadata: { reason: 'Withdrawal rejected' } as Prisma.InputJsonValue,
+            metadata: { reason: 'Conversion rejected' },
           },
-        });
+          tx,
+        );
         await tx.withdrawalRequest.update({
           where: { id },
           data: {
@@ -597,7 +497,8 @@ export class WalletService {
     if (status === 'COMPLETED' || status === 'REJECTED') {
       return {
         userId: request.userId,
-        amountCents: request.amountCents,
+        amountCoins: request.amountCoins,
+        payoutKobo: request.payoutKobo,
         rejectionReason: status === 'REJECTED' ? rejectionReason?.trim() : undefined,
       };
     }

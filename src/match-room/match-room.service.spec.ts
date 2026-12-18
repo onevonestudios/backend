@@ -136,3 +136,175 @@ describe('MatchRoomService — joinRoom opponent nudge', () => {
     );
   });
 });
+
+describe('MatchRoomService — startMatch', () => {
+  const p1 = 'user-player-1';
+  const p2 = 'user-player-2';
+  const roomCode = 'ROOM12';
+
+  const activeRoom = (over?: Record<string, unknown>) =>
+    ({
+      id: 'room-id-1',
+      roomCode,
+      status: MatchRoomStatus.ACTIVE,
+      matchStartedAt: null,
+      player1Side: 'HOME',
+      player2Side: 'AWAY',
+      player1KitColor: '#FFFFFF',
+      player2KitColor: '#000000',
+      match: { id: 'match-id-1', player1Id: p1, player2Id: p2 },
+      ...over,
+    }) as any;
+
+  const deps = () => {
+    const prisma: any = {
+      matchRoom: {
+        findUnique: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      match: { update: jest.fn().mockResolvedValue({}) },
+      mobileDailyMatch: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const gateway: any = {
+      emitToRoom: jest.fn(),
+      broadcastToScoresFeed: jest.fn(),
+    };
+    const eventEmitter = { emit: jest.fn() } as unknown as EventEmitter2;
+    const streamGate: any = {
+      assertKickoffAllowed: jest
+        .fn()
+        .mockResolvedValue({ streamTitleHadRoomOrVerificationToken: true }),
+    };
+    const service = new MatchRoomService(
+      prisma,
+      gateway,
+      eventEmitter,
+      {} as any,
+      streamGate,
+      {} as any,
+      { capture: jest.fn() } as any,
+      { app: { frontendUrl: 'https://app.test' } } as any,
+      { create: jest.fn() } as any,
+      {} as any,
+    );
+    return { service, prisma, streamGate };
+  };
+
+  it('requires home/away and jersey colour before kickoff', async () => {
+    const { service, prisma, streamGate } = deps();
+    prisma.matchRoom.findUnique.mockResolvedValue(
+      activeRoom({ player2KitColor: null }),
+    );
+    await expect(service.startMatch(roomCode, p1)).rejects.toThrow(
+      /home\/away side and jersey colour/,
+    );
+    expect(streamGate.assertKickoffAllowed).not.toHaveBeenCalled();
+  });
+
+  it('skips the stream gate for FC Mobile daily matches', async () => {
+    const { service, prisma, streamGate } = deps();
+    prisma.matchRoom.findUnique.mockResolvedValue(activeRoom());
+    prisma.mobileDailyMatch.findUnique.mockResolvedValue({ matchId: 'match-id-1' });
+    await expect(service.startMatch(roomCode, p1)).resolves.toEqual(
+      expect.objectContaining({ startedAt: expect.any(Date) }),
+    );
+    expect(streamGate.assertKickoffAllowed).not.toHaveBeenCalled();
+    expect(prisma.matchRoom.updateMany).toHaveBeenCalled();
+  });
+
+  it('still runs the stream gate for console matches', async () => {
+    const { service, prisma, streamGate } = deps();
+    prisma.matchRoom.findUnique.mockResolvedValue(activeRoom());
+    await service.startMatch(roomCode, p1);
+    expect(streamGate.assertKickoffAllowed).toHaveBeenCalledWith(roomCode);
+  });
+});
+
+describe('MatchRoomService — cancelUnstartedMatch', () => {
+  const p1 = 'user-player-1';
+  const p2 = 'user-player-2';
+  const roomCode = 'ROOM12';
+
+  const room = (over?: Record<string, unknown>) =>
+    ({
+      id: 'room-id-1',
+      roomCode,
+      status: MatchRoomStatus.ACTIVE,
+      matchStartedAt: null,
+      playerAJoinedAt: new Date(),
+      playerBJoinedAt: null,
+      match: {
+        id: 'match-id-1',
+        player1Id: p1,
+        player2Id: p2,
+        leagueId: 'lg',
+        seasonId: 'ss',
+        status: MatchStatus.ROOM_ACTIVE,
+        result: null,
+      },
+      ...over,
+    }) as any;
+
+  const deps = () => {
+    const tx = {
+      matchRoom: { update: jest.fn() },
+      matchResult: { create: jest.fn().mockResolvedValue({ id: 'res-1' }) },
+      match: { update: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const prisma: any = {
+      matchRoom: { findUnique: jest.fn() },
+      mobileDailyMatch: { findUnique: jest.fn().mockResolvedValue({ matchId: 'match-id-1' }) },
+      $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
+    };
+    const gateway: any = { emitToRoom: jest.fn() };
+    const eventEmitter = { emit: jest.fn() } as unknown as EventEmitter2;
+    const service = new MatchRoomService(
+      prisma,
+      gateway,
+      eventEmitter,
+      {} as any,
+      {} as any,
+      {} as any,
+      { capture: jest.fn() } as any,
+      { app: { frontendUrl: 'https://app.test' } } as any,
+      { create: jest.fn() } as any,
+      {} as any,
+    );
+    return { service, prisma, tx, gateway, eventEmitter };
+  };
+
+  it('rejects cancel after kickoff and for console matches', async () => {
+    const { service, prisma } = deps();
+    prisma.matchRoom.findUnique.mockResolvedValue(room({ matchStartedAt: new Date() }));
+    await expect(service.cancelUnstartedMatch(roomCode, p1)).rejects.toThrow(/after the match has started/);
+
+    prisma.matchRoom.findUnique.mockResolvedValue(room());
+    prisma.mobileDailyMatch.findUnique.mockResolvedValueOnce(null);
+    await expect(service.cancelUnstartedMatch(roomCode, p1)).rejects.toThrow(/FC Mobile/);
+  });
+
+  it('forfeits an unstarted FC Mobile match so the canceller can leave', async () => {
+    const { service, prisma, tx, gateway, eventEmitter } = deps();
+    prisma.matchRoom.findUnique.mockResolvedValue(room());
+    await expect(service.cancelUnstartedMatch(roomCode, p1)).resolves.toMatchObject({
+      cancelled: true,
+      player1Score: 3,
+      player2Score: 0,
+    });
+    expect(tx.match.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: MatchStatus.COMPLETED }),
+      }),
+    );
+    expect(gateway.emitToRoom).toHaveBeenCalledWith(
+      roomCode,
+      'room:forfeit',
+      expect.objectContaining({ forfeitWinnerId: p1 }),
+    );
+    expect(eventEmitter.emit).toHaveBeenCalledWith(
+      'match.result.confirmed',
+      expect.anything(),
+    );
+  });
+});

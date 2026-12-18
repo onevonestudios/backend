@@ -4,6 +4,6 @@ export class MarketplaceBuyOtpEvent {
     public readonly otpCode: string,
     public readonly listingId: string,
     public readonly cardLabel: string,
-    public readonly priceCents: number,
+    public readonly priceCoins: number,
   ) {}
 }

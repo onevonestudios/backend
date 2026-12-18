@@ -409,11 +409,30 @@ export const configSchema = z.object({
   /** Sentry DSN for backend error reporting (optional). */
   SENTRY_DSN: z.string().optional(),
 
-  // Withdrawal limits (cents) - per wallet_best_practices_ai_prompt.md
+  // Withdrawal limits (kobo, ₦1 = 100 kobo) — 1 coin = ₦1
+  WITHDRAWAL_DAILY_LIMIT_UNVERIFIED_KOBO: z.string().optional(),
+  WITHDRAWAL_DAILY_LIMIT_VERIFIED_KOBO: z.string().optional(),
+  WITHDRAWAL_SINGLE_MAX_KOBO: z.string().optional(),
+  WITHDRAWAL_EXTRA_VERIFICATION_THRESHOLD_KOBO: z.string().optional(),
+  /** @deprecated USD-cent names; still accepted as kobo. */
   WITHDRAWAL_DAILY_LIMIT_UNVERIFIED_CENTS: z.string().optional(),
   WITHDRAWAL_DAILY_LIMIT_VERIFIED_CENTS: z.string().optional(),
   WITHDRAWAL_SINGLE_MAX_CENTS: z.string().optional(),
   WITHDRAWAL_EXTRA_VERIFICATION_THRESHOLD_CENTS: z.string().optional(),
+
+  /** Kobo per coin. Default 100 (1 coin = ₦1). */
+  COIN_PEG_KOBO: z.string().optional(),
+  /** Conversion fee in basis points. Default 100 (1%). */
+  COIN_CONVERSION_FEE_BPS: z.string().optional(),
+  /** Shared secret for VAS aggregator charge confirmations. */
+  VAS_AGGREGATOR_SECRET: z.string().optional(),
+
+  /** OpenRouter key for the daily trivia question generator. Job no-ops when unset. */
+  OPENROUTER_API_KEY: z.string().optional(),
+  /** OpenRouter model id. Default openai/gpt-4o-mini. */
+  OPENROUTER_MODEL: z.string().optional(),
+  /** How many questions to ask for, per pack, each WAT day. Default 10. */
+  TRIVIA_DAILY_GENERATE_COUNT: z.string().optional(),
 
   /** When true, match participants may submit optional post-proof feedback; room payload includes `matchRoomFeedback`. */
   MATCH_ROOM_FEEDBACK_ENABLED: z

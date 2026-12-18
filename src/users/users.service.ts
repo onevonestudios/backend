@@ -29,6 +29,7 @@ import { FileUploadService } from '../common/file-upload/file-upload.service';
 import { ConfigService } from '../config/config.service';
 import { PLATFORM_AVATAR_PRESETS } from './data/platform-avatar-presets';
 import { EA_PSN_ID_NO_SPACES_MSG } from '../common/validation/ea-psn-display-name.zod';
+import { syncFcMobileGametag } from '../common/sync-fc-mobile-gametag';
 
 /** User fields that must never be returned by any API (auth tokens, password hash, etc.) */
 const SENSITIVE_USER_KEYS = [
@@ -139,6 +140,7 @@ export class UsersService {
       gender: user.gender,
       role: user.role,
       emailVerified: user.emailVerified,
+      fcMobileWelcomePending: user.fcMobileWelcomePending,
       profile,
       gamingPlatformLinks: user.gamingPlatformLinks,
       oauthAccounts: user.oauthAccounts,
@@ -414,6 +416,10 @@ export class UsersService {
           },
         });
       }
+    }
+
+    if (typeof profileFields.displayName === 'string') {
+      await syncFcMobileGametag(this.prisma, userId, profileFields.displayName);
     }
 
     // Return combined user and profile data

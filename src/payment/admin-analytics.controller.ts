@@ -70,7 +70,7 @@ export class AdminAnalyticsController {
       }),
       this.prisma.promotionalCardStoreOrder.aggregate({
         where: { status: 'SUCCEEDED' as const },
-        _sum: { amountCents: true },
+        _sum: { amountCoins: true },
       }),
       this.prisma.payment.aggregate({
         where: { status: PaymentStatus.REFUNDED },
@@ -94,9 +94,9 @@ export class AdminAnalyticsController {
                 lte: effectiveSeason.endDate,
               },
             },
-            _sum: { amountCents: true },
+            _sum: { amountCoins: true },
           })
-        : Promise.resolve({ _sum: { amountCents: 0 } }),
+        : Promise.resolve({ _sum: { amountCoins: 0 } }),
       leagueWhereSeason
         ? this.prisma.payment.aggregate({
             where: {
@@ -120,12 +120,12 @@ export class AdminAnalyticsController {
     ]);
 
     const registrationRevenueCents = totalRevenueResult._sum.amountCents ?? 0;
-    const promotionalCardRevenueCents = totalPromoRevenueResult._sum.amountCents ?? 0;
+    const promotionalCardRevenueCents = totalPromoRevenueResult._sum.amountCoins ?? 0;
     const totalRevenueCents = registrationRevenueCents + promotionalCardRevenueCents;
     const totalRefundedCents = totalRefundResult._sum.amountCents ?? 0;
     const revenueThisSeasonCents =
       (revenueThisSeasonResult._sum.amountCents ?? 0) +
-      (promoRevenueThisSeasonResult._sum.amountCents ?? 0);
+      (promoRevenueThisSeasonResult._sum.amountCoins ?? 0);
     const refundThisSeasonCents =
       refundThisSeasonResult._sum.amountCents ?? 0;
 
@@ -137,7 +137,7 @@ export class AdminAnalyticsController {
         totalRefundedCents,
         netRevenueCents: Math.max(0, totalRevenueCents - totalRefundedCents),
         revenueThisSeasonCents,
-        promotionalCardRevenueThisSeasonCents: promoRevenueThisSeasonResult._sum.amountCents ?? 0,
+        promotionalCardRevenueThisSeasonCents: promoRevenueThisSeasonResult._sum.amountCoins ?? 0,
         refundThisSeasonCents,
         totalRegistrationCount,
         totalPromotionalCardOrderCount: totalPromoOrderCount,
@@ -362,7 +362,7 @@ export class AdminAnalyticsController {
     const storeOrders = await this.prisma.promotionalCardStoreOrder.findMany({
       where: promoWhere,
       select: {
-        amountCents: true,
+        amountCoins: true,
         sku: {
           select: {
             catalog: {
@@ -418,19 +418,19 @@ export class AdminAnalyticsController {
       if (!byTier[tierKey]) {
         byTier[tierKey] = { revenueCents: 0, count: 0 };
       }
-      byTier[tierKey].revenueCents += order.amountCents;
+      byTier[tierKey].revenueCents += order.amountCoins;
       byTier[tierKey].count += 1;
 
       if (!byTierType[typeKey]) {
         byTierType[typeKey] = { revenueCents: 0, count: 0 };
       }
-      byTierType[typeKey].revenueCents += order.amountCents;
+      byTierType[typeKey].revenueCents += order.amountCoins;
       byTierType[typeKey].count += 1;
 
       if (!bySource.PROMOTIONAL_CARD_STORE) {
         bySource.PROMOTIONAL_CARD_STORE = { revenueCents: 0, count: 0 };
       }
-      bySource.PROMOTIONAL_CARD_STORE.revenueCents += order.amountCents;
+      bySource.PROMOTIONAL_CARD_STORE.revenueCents += order.amountCoins;
       bySource.PROMOTIONAL_CARD_STORE.count += 1;
     }
 

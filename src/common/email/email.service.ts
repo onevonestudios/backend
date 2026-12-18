@@ -133,9 +133,9 @@ export class EmailService {
     email: string,
     otp: string,
     cardLabel: string,
-    priceCents: number,
+    priceCoins: number,
   ): Promise<void> {
-    const priceDollars = (priceCents / 100).toFixed(2);
+    const priceDollars = `${priceCoins} coins`;
     const subject = 'Confirm your listing — oneVoneStudios marketplace';
     const html = this.templateService.renderTemplate('marketplace-listing-otp', {
       title: subject,
@@ -152,9 +152,9 @@ export class EmailService {
     email: string,
     otp: string,
     cardLabel: string,
-    priceCents: number,
+    priceCoins: number,
   ): Promise<void> {
-    const priceDollars = (priceCents / 100).toFixed(2);
+    const priceDollars = `${priceCoins} coins`;
     const subject = 'Confirm your purchase — oneVoneStudios marketplace';
     const html = this.templateService.renderTemplate('marketplace-buy-otp', {
       title: subject,

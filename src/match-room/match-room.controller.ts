@@ -123,7 +123,7 @@ export class MatchRoomController {
 
   @Post(':roomCode/stream-activation')
   @ApiOperation({
-    summary: 'Activate Twitch or YouTube for this match (per player, both required before kickoff)',
+    summary: 'Activate Twitch or YouTube for this match (optional on FC Mobile; one live stream is enough on console)',
   })
   async activateStream(
     @CurrentUser() user: { id: string },
@@ -146,6 +146,22 @@ export class MatchRoomController {
   ) {
     const result = await this.matchRoomService.leaveRoom(roomCode, user.id);
     return response(result, 'Left room');
+  }
+
+  @Post(':roomCode/cancel')
+  @ApiOperation({
+    summary:
+      'FC Mobile: cancel an unstarted match so neither player is stuck waiting',
+  })
+  async cancelUnstartedMatch(
+    @CurrentUser() user: { id: string },
+    @Param('roomCode') roomCode: string,
+  ) {
+    const result = await this.matchRoomService.cancelUnstartedMatch(
+      roomCode,
+      user.id,
+    );
+    return response(result, 'Match cancelled');
   }
 
   @Post(':roomCode/start')

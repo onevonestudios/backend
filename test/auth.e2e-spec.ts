@@ -75,6 +75,20 @@ describe('Auth (e2e)', () => {
     expect(loginRes.body.data.refreshToken).toBeDefined();
   });
 
+  it('register-fc-mobile stores email without a phone', async () => {
+    const email = `${emailBase}-mobile@example.com`;
+
+    const registerRes = await request(appInstance.app.getHttpServer())
+      .post('/api/v1/auth/register-fc-mobile')
+      .send({ email, password });
+
+    expect(registerRes.status).toBe(201);
+    expect(registerRes.body.status).toBe(true);
+    expect(registerRes.body.data.user.email).toBe(email.toLowerCase());
+    expect(registerRes.body.data.user.phone).toBeNull();
+    expect(registerRes.body.data.user.displayName).toBeTruthy();
+  });
+
   it('register duplicate email returns 409', async () => {
     const email = `${emailBase}-dup@example.com`;
     const displayName = 'Duplicate Email User';

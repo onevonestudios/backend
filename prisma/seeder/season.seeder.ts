@@ -12,7 +12,7 @@ import * as yaml from 'js-yaml';
 const SKILL_TIERS: SkillTier[] = ['ELITE', 'ADVANCED', 'INTERMEDIATE', 'BEGINNER'];
 
 interface TierEntryFee {
-  entryFeeCents: number;
+  entryFeeCoins: number;
   currency: string;
 }
 
@@ -74,7 +74,7 @@ export async function seedSeasons(prisma: PrismaClient) {
 
     const startDate = new Date(dto.startDate);
     const endDate = new Date(dto.endDate);
-    const defaultFee = { entryFeeCents: 0, currency: 'USD' };
+    const defaultFee = { entryFeeCoins: 0, currency: 'USD' };
     const tierFees = dto.tierEntryFees ?? {};
 
     const season = await prisma.season.create({
@@ -90,7 +90,7 @@ export async function seedSeasons(prisma: PrismaClient) {
             const fee = tierFees[tier] ?? defaultFee;
             return {
               tier,
-              entryFeeCents: fee.entryFeeCents,
+              entryFeeCoins: fee.entryFeeCoins,
               currency: fee.currency,
             };
           }),

@@ -59,6 +59,15 @@ export class MatchListener {
     this.logger.log(`Handling match.result.confirmed event for match ${event.matchId}`);
 
     try {
+      // FC Mobile daily matches score weekly points only; they must not touch console stats or rank.
+      const mobileDailyMatch = await this.prisma.mobileDailyMatch.findUnique({
+        where: { matchId: event.matchId },
+        select: { id: true },
+      });
+      if (mobileDailyMatch) {
+        return;
+      }
+
       // Check if statistics have already been processed for this result
       const matchResult = await this.prisma.matchResult.findUnique({
         where: { matchId: event.matchId },

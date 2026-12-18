@@ -79,6 +79,14 @@ export enum Permission {
   // Champions League
   MANAGE_CHAMPIONS_LEAGUE = 'MANAGE_CHAMPIONS_LEAGUE',
 
+  // Trivia
+  VIEW_TRIVIA = 'VIEW_TRIVIA',
+  MANAGE_TRIVIA = 'MANAGE_TRIVIA',
+
+  // FC Mobile
+  VIEW_FC_MOBILE = 'VIEW_FC_MOBILE',
+  MANAGE_FC_MOBILE = 'MANAGE_FC_MOBILE',
+
   // Support
   VIEW_SUPPORT = 'VIEW_SUPPORT',
 

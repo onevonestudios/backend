@@ -292,8 +292,8 @@ export async function seedActiveSeasonRegistrations(prisma: PrismaClient) {
       continue;
     }
 
-    const entryFeeCents =
-      league.entryFeeCentsAtCreation ?? league.seasonTier?.entryFeeCents ?? 0;
+    const entryFeeCoins =
+      league.entryFeeCoinsAtCreation ?? league.seasonTier?.entryFeeCoins ?? 0;
 
     const approvedCount = await prisma.leagueRegistration.count({
       where: { leagueId: league.id, status: RegistrationStatus.APPROVED },
@@ -341,7 +341,7 @@ export async function seedActiveSeasonRegistrations(prisma: PrismaClient) {
           prisma,
           league.id,
           userId,
-          entryFeeCents,
+          entryFeeCoins,
         );
       if (regCreated) {
         registrationsTouched++;
@@ -353,7 +353,7 @@ export async function seedActiveSeasonRegistrations(prisma: PrismaClient) {
     }
 
     console.log(
-      `  ✅ League ${league.name}: added up to ${candidates.length} seed registration(s) (fee ${entryFeeCents}¢)`,
+      `  ✅ League ${league.name}: added up to ${candidates.length} seed registration(s) (fee ${entryFeeCoins}¢)`,
     );
   }
 
@@ -368,7 +368,7 @@ async function seedRegistrationPaymentWallet(
   prisma: PrismaClient,
   leagueId: string,
   userId: string,
-  entryFeeCents: number,
+  entryFeeCoins: number,
 ): Promise<{ regCreated: boolean; payCreated: boolean; wtCreated: number }> {
   let regCreated = false;
   let payCreated = false;
@@ -417,7 +417,7 @@ async function seedRegistrationPaymentWallet(
       await tx.payment.create({
         data: {
           leagueRegistrationId: regId,
-          amountCents: entryFeeCents,
+          amountCents: entryFeeCoins,
           currency: 'usd',
           status: PaymentStatus.SUCCEEDED,
           paidAt: new Date(),
@@ -431,13 +431,13 @@ async function seedRegistrationPaymentWallet(
         data: {
           status: PaymentStatus.SUCCEEDED,
           paidAt: new Date(),
-          amountCents: entryFeeCents,
+          amountCents: entryFeeCoins,
         },
       });
       payCreated = true;
     }
 
-    if (entryFeeCents <= 0) {
+    if (entryFeeCoins <= 0) {
       return;
     }
 
@@ -455,15 +455,15 @@ async function seedRegistrationPaymentWallet(
     }
 
     const walletRow = await tx.userWallet.findUnique({ where: { userId } });
-    let balance = walletRow?.balanceCents ?? 0;
+    let balance = walletRow?.balanceCoins ?? 0;
 
-    if (balance < entryFeeCents) {
-      const topUp = entryFeeCents - balance + 100_000;
+    if (balance < entryFeeCoins) {
+      const topUp = entryFeeCoins - balance + 100_000;
       const afterTopUp = balance + topUp;
       await tx.userWallet.upsert({
         where: { userId },
-        create: { userId, balanceCents: afterTopUp },
-        update: { balanceCents: afterTopUp },
+        create: { userId, balanceCoins: afterTopUp },
+        update: { balanceCoins: afterTopUp },
       });
       await tx.walletTransaction.create({
         data: {
@@ -472,28 +472,28 @@ async function seedRegistrationPaymentWallet(
           type: WalletTransactionType.ADJUSTMENT,
           referenceType: 'SeedTopUp',
           referenceId: leagueId,
-          balanceCentsAfter: afterTopUp,
+          balanceCoinsAfter: afterTopUp,
         },
       });
       balance = afterTopUp;
       wtCreated++;
     }
 
-    const afterDebit = balance - entryFeeCents;
+    const afterDebit = balance - entryFeeCoins;
 
     await tx.userWallet.upsert({
       where: { userId },
-      create: { userId, balanceCents: afterDebit },
-      update: { balanceCents: afterDebit },
+      create: { userId, balanceCoins: afterDebit },
+      update: { balanceCoins: afterDebit },
     });
     await tx.walletTransaction.create({
       data: {
         userId,
-        amountCents: -entryFeeCents,
+        amountCents: -entryFeeCoins,
         type: WalletTransactionType.LEAGUE_ENTRY,
         referenceType: 'LeagueRegistration',
         referenceId: regId,
-        balanceCentsAfter: afterDebit,
+        balanceCoinsAfter: afterDebit,
       },
     });
     wtCreated++;

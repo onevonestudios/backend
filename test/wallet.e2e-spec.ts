@@ -26,12 +26,12 @@ describe('Wallet (user) (e2e)', () => {
     it('Tier B: 401 without JWT', async () => {
       await request(appInstance.app.getHttpServer()).get('/api/v1/wallet').expect(401);
     });
-    it('Tier A: USER gets a wallet object with balanceCents (lazily creates 0-balance wallet)', async () => {
+    it('Tier A: USER gets a wallet object with balanceCoins (lazily creates 0-balance wallet)', async () => {
       const u = await asUser('me');
       const res = await request(appInstance.app.getHttpServer())
         .get('/api/v1/wallet').set({ Authorization: `Bearer ${u.accessToken}` }).expect(200);
       expect(res.body.status).toBe(true);
-      expect(res.body.data.balanceCents).toBe(0);
+      expect(res.body.data.balanceCoins).toBe(0);
     });
   });
 

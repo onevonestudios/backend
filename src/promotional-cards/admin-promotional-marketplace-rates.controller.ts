@@ -12,7 +12,7 @@ import { response } from '../common/utils/response.util';
 import { PromotionalCardsService } from './promotional-cards.service';
 
 const updateRateSchema = z.object({
-  referencePriceCents: z.number().int().min(1),
+  referencePriceCoins: z.number().int().min(1),
   listingMarginBps: z.number().int().min(0).max(10_000),
   maxListingWindowHours: z.number().int().min(1).nullable(),
 });

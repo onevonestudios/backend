@@ -47,7 +47,7 @@ describe('AdminPromotionalMarketplaceRates (e2e)', () => {
   });
 
   describe('PUT /api/v1/admin/promotional-cards/marketplace-rates/:catalogId', () => {
-    const validBody = { referencePriceCents: 999, listingMarginBps: 1000, maxListingWindowHours: 168 };
+    const validBody = { referencePriceCoins: 999, listingMarginBps: 1000, maxListingWindowHours: 168 };
 
     it('Tier B: 401 without JWT', async () => {
       await request(appInstance.app.getHttpServer())

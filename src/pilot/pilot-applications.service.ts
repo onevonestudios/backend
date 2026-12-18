@@ -74,6 +74,9 @@ export class PilotApplicationsService {
       [Platform.PS5]: 'ps5',
       [Platform.XBOX]: 'xbox',
       [Platform.PC]: 'pc',
+      [Platform.ANDROID]: 'android',
+      [Platform.IOS]: 'ios',
+      [Platform.MOBILE]: 'mobile',
     };
     return m[p] ?? String(p).toLowerCase();
   }
@@ -85,6 +88,8 @@ export class PilotApplicationsService {
         { value: 'ps5', label: 'PlayStation 5' },
         { value: 'xbox', label: 'Xbox Series X/S' },
         { value: 'pc', label: 'PC' },
+        { value: 'android', label: 'Android' },
+        { value: 'ios', label: 'iOS' },
       ],
       skillLevels: [
         { value: 'beginner', label: 'Beginner' },

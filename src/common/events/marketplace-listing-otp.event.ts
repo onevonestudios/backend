@@ -3,6 +3,6 @@ export class MarketplaceListingOtpEvent {
     public readonly email: string,
     public readonly otpCode: string,
     public readonly cardLabel: string,
-    public readonly priceCents: number,
+    public readonly priceCoins: number,
   ) {}
 }

@@ -19,6 +19,7 @@ import {
 import type Stripe from 'stripe';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WalletService } from '../payment/wallet.service';
+import { CoinService } from '../coins/coin.service';
 import { MarketplaceListingOtpEvent, MarketplaceBuyOtpEvent } from '../common/events';
 import { CronSchedule } from '../common/constants/cron-schedule';
 import { hashOtp, verifyOtp } from '../common/utils/otp.util';
@@ -60,6 +61,7 @@ export class PromotionalCardsService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly walletService: WalletService,
+    private readonly coins: CoinService,
     private readonly eventEmitter: EventEmitter2,
     private readonly analytics: AnalyticsService,
   ) {}
@@ -154,7 +156,7 @@ export class PromotionalCardsService {
   }
 
   private async seasonValueForSkillTier(forSeasonId: string | null, skillTier: SkillTier) {
-    let valueCents = 0;
+    let valueCoins = 0;
     let currency = 'USD';
     if (forSeasonId) {
       const st = await this.prisma.seasonTier.findUnique({
@@ -163,11 +165,11 @@ export class PromotionalCardsService {
         },
       });
       if (st) {
-        valueCents = st.entryFeeCents;
+        valueCoins = st.entryFeeCoins;
         currency = st.currency ?? 'USD';
       }
     }
-    return { valueCents, currency };
+    return { valueCoins, currency };
   }
 
   /**
@@ -195,7 +197,7 @@ export class PromotionalCardsService {
       `Promotion Wolf Badge catalog ${dest.skillTier}·${dest.tierType} (${catalog.id}) for leagueSeason ${leagueSeasonId}`,
     );
 
-    const { valueCents, currency } = await this.seasonValueForSkillTier(forSeasonId, dest.skillTier);
+    const { valueCoins, currency } = await this.seasonValueForSkillTier(forSeasonId, dest.skillTier);
 
     for (const userId of promotedUserIds) {
       const existing = await this.prisma.promotionalCardInstance.findUnique({
@@ -218,7 +220,7 @@ export class PromotionalCardsService {
             skillTier: dest.skillTier,
             tierType: dest.tierType,
             verificationCode,
-            valueCents,
+            valueCoins,
             currency,
             status: PromotionalCardInstanceStatus.OWNED,
             provenance: PromotionalCardProvenance.EARNED,
@@ -273,7 +275,7 @@ export class PromotionalCardsService {
       `Champions qualifier catalog ${catalog.skillTier}·${catalog.tierType} (${catalog.id}) for leagueSeason ${leagueSeasonId}`,
     );
 
-    const { valueCents, currency } = await this.seasonValueForSkillTier(forSeasonId, SkillTier.ELITE);
+    const { valueCoins, currency } = await this.seasonValueForSkillTier(forSeasonId, SkillTier.ELITE);
 
     for (const userId of top4UserIds) {
       const existing = await this.prisma.promotionalCardInstance.findUnique({
@@ -296,7 +298,7 @@ export class PromotionalCardsService {
             skillTier: catalog.skillTier,
             tierType: catalog.tierType,
             verificationCode,
-            valueCents,
+            valueCoins,
             currency,
             status: PromotionalCardInstanceStatus.OWNED,
             provenance: PromotionalCardProvenance.EARNED,
@@ -412,7 +414,7 @@ export class PromotionalCardsService {
     tierType: TierType;
     label?: string | null;
     isActive?: boolean;
-    priceCents: number;
+    priceCoins: number;
     currency?: string;
     skuActive?: boolean;
   }) {
@@ -446,7 +448,7 @@ export class PromotionalCardsService {
       await tx.promotionalCardStoreSku.create({
         data: {
           catalogId: catalog.id,
-          priceCents: dto.priceCents,
+          priceCoins: dto.priceCoins,
           currency,
           isActive: dto.skuActive ?? true,
         },
@@ -474,7 +476,7 @@ export class PromotionalCardsService {
     dto: {
       label?: string | null;
       isActive?: boolean;
-      priceCents?: number;
+      priceCoins?: number;
       currency?: string;
       skuActive?: boolean;
     },
@@ -492,7 +494,7 @@ export class PromotionalCardsService {
     }
 
     const shouldUpdateSku =
-      dto.priceCents !== undefined || dto.currency !== undefined || dto.skuActive !== undefined;
+      dto.priceCoins !== undefined || dto.currency !== undefined || dto.skuActive !== undefined;
 
     await this.prisma.$transaction(async (tx) => {
       await tx.promotionalCardCatalog.update({
@@ -512,7 +514,7 @@ export class PromotionalCardsService {
         await tx.promotionalCardStoreSku.update({
           where: { id: primarySku.id },
           data: {
-            ...(dto.priceCents !== undefined && { priceCents: dto.priceCents }),
+            ...(dto.priceCoins !== undefined && { priceCoins: dto.priceCoins }),
             ...(dto.currency !== undefined && { currency: dto.currency.trim().toLowerCase() }),
             ...(dto.skuActive !== undefined && { isActive: dto.skuActive }),
           },
@@ -523,7 +525,7 @@ export class PromotionalCardsService {
       await tx.promotionalCardStoreSku.create({
         data: {
           catalogId: id,
-          priceCents: dto.priceCents ?? 0,
+          priceCoins: dto.priceCoins ?? 0,
           currency: dto.currency?.trim().toLowerCase() ?? 'usd',
           isActive: dto.skuActive ?? true,
         },
@@ -585,7 +587,7 @@ export class PromotionalCardsService {
         catalog: { select: { label: true } },
         user: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
         marketplaceListing: {
-          select: { id: true, priceCents: true, currency: true, status: true, createdAt: true },
+          select: { id: true, priceCoins: true, currency: true, status: true, createdAt: true },
         },
         consumedByRegistration: {
           select: {
@@ -615,7 +617,7 @@ export class PromotionalCardsService {
         catalog: { select: { label: true } },
         user: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
         marketplaceListing: {
-          select: { id: true, priceCents: true, currency: true, status: true, createdAt: true },
+          select: { id: true, priceCoins: true, currency: true, status: true, createdAt: true },
         },
         consumedByRegistration: {
           select: {
@@ -743,7 +745,7 @@ export class PromotionalCardsService {
         sku: {
           select: {
             id: true,
-            priceCents: true,
+            priceCoins: true,
             currency: true,
             isActive: true,
             catalog: {
@@ -806,8 +808,8 @@ export class PromotionalCardsService {
   }
 
   /** Model B — eligibility only: full entry fee; card does not reduce amount owed. */
-  computeNetEntryFee(entryFeeCents: number, _cardValueCents: number | null): number {
-    return entryFeeCents;
+  computeNetEntryFee(entryFeeCoins: number, _cardValueCents: number | null): number {
+    return entryFeeCoins;
   }
 
   async reserveCardForRegistration(
@@ -926,8 +928,8 @@ export class PromotionalCardsService {
       data: {
         userId,
         skuId: sku.id,
-        amountCents: sku.priceCents,
-        currency: sku.currency ?? 'usd',
+        amountCoins: sku.priceCoins,
+        currency: sku.currency ?? 'COIN',
         status: PromotionalCardStoreOrderStatus.PENDING,
       },
     });
@@ -962,9 +964,9 @@ export class PromotionalCardsService {
       return;
     }
     const amountReceived = paymentIntent.amount_received ?? paymentIntent.amount;
-    if (amountReceived !== order.amountCents) {
+    if (amountReceived !== order.amountCoins) {
       this.logger.error(
-        `Store fulfill aborted: PI ${stripePaymentIntentId} amount ${amountReceived} !== order ${order.amountCents}`,
+        `Store fulfill aborted: PI ${stripePaymentIntentId} amount ${amountReceived} !== order ${order.amountCoins}`,
       );
       return;
     }
@@ -974,7 +976,7 @@ export class PromotionalCardsService {
       where: { status: SeasonPeriodStatus.ACTIVE },
       orderBy: [{ startDate: 'desc' }],
     });
-    let valueCents = order.amountCents;
+    let valueCoins = order.amountCoins;
     let currency = 'USD';
     if (activeSeason) {
       const st = await this.prisma.seasonTier.findUnique({
@@ -983,7 +985,7 @@ export class PromotionalCardsService {
         },
       });
       if (st) {
-        valueCents = st.entryFeeCents;
+        valueCoins = st.entryFeeCoins;
         currency = st.currency ?? 'USD';
       }
     }
@@ -1005,7 +1007,7 @@ export class PromotionalCardsService {
           skillTier: cat.skillTier,
           tierType: cat.tierType,
           verificationCode,
-          valueCents,
+          valueCoins,
           currency,
           status: PromotionalCardInstanceStatus.OWNED,
           provenance: PromotionalCardProvenance.PURCHASED_STORE,
@@ -1034,7 +1036,7 @@ export class PromotionalCardsService {
       this.analytics.capture(order.userId, 'Store Order Completed', {
         orderId: order.id,
         catalogId: cat.id,
-        amountCents: order.amountCents,
+        amountCoins: order.amountCoins,
         stripePaymentIntentId,
       });
     }
@@ -1048,10 +1050,10 @@ export class PromotionalCardsService {
     return Math.round(priceDollars * 100);
   }
 
-  private priceBoundsFromRate(referencePriceCents: number, marginBps: number) {
+  private priceBoundsFromRate(referencePriceCoins: number, marginBps: number) {
     const m = Math.min(10_000, Math.max(0, marginBps));
-    const minCents = Math.max(1, Math.ceil((referencePriceCents * (10_000 - m)) / 10_000));
-    const maxCents = Math.max(minCents, Math.floor((referencePriceCents * (10_000 + m)) / 10_000));
+    const minCents = Math.max(1, Math.ceil((referencePriceCoins * (10_000 - m)) / 10_000));
+    const maxCents = Math.max(minCents, Math.floor((referencePriceCoins * (10_000 + m)) / 10_000));
     return { minCents, maxCents };
   }
 
@@ -1062,13 +1064,13 @@ export class PromotionalCardsService {
     if (!rate) {
       const sku = await this.prisma.promotionalCardStoreSku.findFirst({
         where: { catalogId, isActive: true },
-        orderBy: { priceCents: 'asc' },
+        orderBy: { priceCoins: 'asc' },
       });
-      const ref = sku?.priceCents ?? 5000;
+      const ref = sku?.priceCoins ?? 5000;
       rate = await this.prisma.promotionalCardMarketplaceRate.create({
         data: {
           catalogId,
-          referencePriceCents: ref,
+          referencePriceCoins: ref,
           listingMarginBps: 1000,
           maxListingWindowHours: 720,
         },
@@ -1079,13 +1081,13 @@ export class PromotionalCardsService {
 
   private async assertListingPriceAgainstRate(
     card: { catalogId: string },
-    priceCents: number,
+    priceCoins: number,
   ): Promise<void> {
     const rate = await this.getMarketplaceRateForCatalogId(card.catalogId);
-    const { minCents, maxCents } = this.priceBoundsFromRate(rate.referencePriceCents, rate.listingMarginBps);
-    if (priceCents < minCents || priceCents > maxCents) {
+    const { minCents, maxCents } = this.priceBoundsFromRate(rate.referencePriceCoins, rate.listingMarginBps);
+    if (priceCoins < minCents || priceCoins > maxCents) {
       throw new BadRequestException(
-        `List price must be between $${(minCents / 100).toFixed(2)} and $${(maxCents / 100).toFixed(2)} for this pass type (±${rate.listingMarginBps / 100}% of the standard rate)`,
+        `List price must be between ${minCents} and ${maxCents} coins for this pass type (±${rate.listingMarginBps / 100}% of the standard rate)`,
       );
     }
   }
@@ -1113,16 +1115,18 @@ export class PromotionalCardsService {
   async getListingQuoteForCard(userId: string, cardInstanceId: string) {
     const card = await this.loadOwnedCardForListing(userId, cardInstanceId);
     const rate = await this.getMarketplaceRateForCatalogId(card.catalogId);
-    const { minCents, maxCents } = this.priceBoundsFromRate(rate.referencePriceCents, rate.listingMarginBps);
+    const { minCents, maxCents } = this.priceBoundsFromRate(rate.referencePriceCoins, rate.listingMarginBps);
     return {
       cardInstanceId: card.id,
       catalogLabel: this.cardLabelForInstance(card),
-      referencePriceCents: rate.referencePriceCents,
+      referencePriceCoins: rate.referencePriceCoins,
       listingMarginBps: rate.listingMarginBps,
+      minPriceCoins: minCents,
+      maxPriceCoins: maxCents,
       minPriceCents: minCents,
       maxPriceCents: maxCents,
-      minPriceDollars: minCents / 100,
-      maxPriceDollars: maxCents / 100,
+      minPriceDollars: minCents,
+      maxPriceDollars: maxCents,
       maxListingWindowHours: rate.maxListingWindowHours,
     };
   }
@@ -1143,7 +1147,7 @@ export class PromotionalCardsService {
 
   async updateMarketplaceRateAdmin(
     catalogId: string,
-    body: { referencePriceCents: number; listingMarginBps: number; maxListingWindowHours: number | null },
+    body: { referencePriceCoins: number; listingMarginBps: number; maxListingWindowHours: number | null },
   ) {
     const catalog = await this.prisma.promotionalCardCatalog.findUnique({ where: { id: catalogId } });
     if (!catalog) {
@@ -1152,19 +1156,19 @@ export class PromotionalCardsService {
     if (body.listingMarginBps < 0 || body.listingMarginBps > 10_000) {
       throw new BadRequestException('listingMarginBps must be between 0 and 10000');
     }
-    if (body.referencePriceCents < 1) {
-      throw new BadRequestException('referencePriceCents must be positive');
+    if (body.referencePriceCoins < 1) {
+      throw new BadRequestException('referencePriceCoins must be positive');
     }
     await this.prisma.promotionalCardMarketplaceRate.upsert({
       where: { catalogId },
       create: {
         catalogId,
-        referencePriceCents: body.referencePriceCents,
+        referencePriceCoins: body.referencePriceCoins,
         listingMarginBps: body.listingMarginBps,
         maxListingWindowHours: body.maxListingWindowHours,
       },
       update: {
-        referencePriceCents: body.referencePriceCents,
+        referencePriceCoins: body.referencePriceCoins,
         listingMarginBps: body.listingMarginBps,
         maxListingWindowHours: body.maxListingWindowHours,
       },
@@ -1199,7 +1203,7 @@ export class PromotionalCardsService {
     tx: Prisma.TransactionClient,
     userId: string,
     cardInstanceId: string,
-    priceCents: number,
+    priceCoins: number,
     currency: string,
     listingEndsAt: Date | null,
   ): Promise<void> {
@@ -1212,7 +1216,7 @@ export class PromotionalCardsService {
       create: {
         cardInstanceId,
         sellerId: userId,
-        priceCents,
+        priceCoins,
         currency,
         status: PromotionalCardListingStatus.ACTIVE,
         listingEndsAt,
@@ -1220,11 +1224,11 @@ export class PromotionalCardsService {
       update: {
         sellerId: userId,
         buyerId: null,
-        priceCents,
+        priceCoins,
         currency,
         status: PromotionalCardListingStatus.ACTIVE,
         stripePaymentIntentId: null,
-        platformFeeCents: 0,
+        platformFeeCoins: 0,
         checkoutReservedUntil: null,
         listingEndsAt,
         soldAt: null,
@@ -1247,18 +1251,18 @@ export class PromotionalCardsService {
   async createListing(
     userId: string,
     cardInstanceId: string,
-    priceCents: number,
+    priceCoins: number,
     listingEndsAt: Date | null = null,
   ) {
     const card = await this.loadOwnedCardForListing(userId, cardInstanceId);
-    await this.assertListingPriceAgainstRate(card, priceCents);
+    await this.assertListingPriceAgainstRate(card, priceCoins);
 
     await this.prisma.$transaction(async (tx) => {
       await this.applyMarketplaceListingInTransaction(
         tx,
         userId,
         cardInstanceId,
-        priceCents,
+        priceCoins,
         card.currency.toLowerCase(),
         listingEndsAt,
       );
@@ -1273,13 +1277,15 @@ export class PromotionalCardsService {
   async sendListingOtp(
     userId: string,
     cardInstanceId: string,
-    priceDollars: number,
+    priceCoins: number,
     listingWindowHours: number | null | undefined,
   ): Promise<{ ok: true }> {
-    const priceCents = this.dollarsToCents(priceDollars);
+    if (!Number.isInteger(priceCoins) || priceCoins <= 0) {
+      throw new BadRequestException('priceCoins must be a positive integer');
+    }
     const card = await this.loadOwnedCardForListing(userId, cardInstanceId);
     const rate = await this.getMarketplaceRateForCatalogId(card.catalogId);
-    await this.assertListingPriceAgainstRate(card, priceCents);
+    await this.assertListingPriceAgainstRate(card, priceCoins);
     this.assertListingWindowHours(rate, listingWindowHours);
 
     const listingEndsAt =
@@ -1317,7 +1323,7 @@ export class PromotionalCardsService {
           type: OtpType.MARKETPLACE_LIST_CONFIRMATION,
           metadata: {
             cardInstanceId,
-            priceCents,
+            priceCoins,
             listingEndsAt: listingEndsAt ? listingEndsAt.toISOString() : null,
           } as Prisma.InputJsonValue,
           expiresAt,
@@ -1327,7 +1333,7 @@ export class PromotionalCardsService {
 
     this.eventEmitter.emit(
       'marketplace.listing.otp',
-      new MarketplaceListingOtpEvent(user.email, otpCode, cardLabel, priceCents),
+      new MarketplaceListingOtpEvent(user.email, otpCode, cardLabel, priceCoins),
     );
     return { ok: true as const };
   }
@@ -1354,12 +1360,12 @@ export class PromotionalCardsService {
     }
     const metadata = otpRecord.metadata as {
       cardInstanceId?: string;
-      priceCents?: number;
+      priceCoins?: number;
       listingEndsAt?: string | null;
     } | null;
     const cardInstanceId =
       typeof metadata?.cardInstanceId === 'string' ? metadata.cardInstanceId : null;
-    const priceCents = typeof metadata?.priceCents === 'number' ? metadata.priceCents : null;
+    const priceCoins = typeof metadata?.priceCoins === 'number' ? metadata.priceCoins : null;
     let listingEndsAt: Date | null = null;
     if (metadata?.listingEndsAt != null) {
       if (typeof metadata.listingEndsAt === 'string') {
@@ -1367,12 +1373,12 @@ export class PromotionalCardsService {
         listingEndsAt = Number.isNaN(d.getTime()) ? null : d;
       }
     }
-    if (!cardInstanceId || priceCents == null) {
+    if (!cardInstanceId || priceCoins == null) {
       throw new BadRequestException('Invalid listing verification data');
     }
 
     const card = await this.loadOwnedCardForListing(userId, cardInstanceId);
-    await this.assertListingPriceAgainstRate(card, priceCents);
+    await this.assertListingPriceAgainstRate(card, priceCoins);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.otp.update({
@@ -1383,7 +1389,7 @@ export class PromotionalCardsService {
         tx,
         userId,
         cardInstanceId,
-        priceCents,
+        priceCoins,
         card.currency.toLowerCase(),
         listingEndsAt,
       );
@@ -1448,7 +1454,7 @@ export class PromotionalCardsService {
 
     this.eventEmitter.emit(
       'marketplace.buy.otp',
-      new MarketplaceBuyOtpEvent(user.email, otpCode, listingId, cardLabel, listing.priceCents),
+      new MarketplaceBuyOtpEvent(user.email, otpCode, listingId, cardLabel, listing.priceCoins),
     );
     return { ok: true as const };
   }
@@ -1506,7 +1512,7 @@ export class PromotionalCardsService {
           buyerId: null,
           stripePaymentIntentId: null,
           checkoutReservedUntil: null,
-          platformFeeCents: 0,
+          platformFeeCoins: 0,
           listingEndsAt: null,
         },
       });
@@ -1598,7 +1604,7 @@ export class PromotionalCardsService {
         buyerId: null,
         stripePaymentIntentId: null,
         checkoutReservedUntil: null,
-        platformFeeCents: 0,
+        platformFeeCoins: 0,
       },
     });
   }
@@ -1606,8 +1612,8 @@ export class PromotionalCardsService {
   private async ensureMarketplaceSellerPayout(listing: {
     id: string;
     sellerId: string;
-    priceCents: number;
-    platformFeeCents: number | null;
+    priceCoins: number;
+    platformFeeCoins: number | null;
   }): Promise<void> {
     const existing = await this.prisma.walletTransaction.findFirst({
       where: {
@@ -1619,8 +1625,8 @@ export class PromotionalCardsService {
     if (existing) {
       return;
     }
-    const fee = listing.platformFeeCents ?? 0;
-    const sellerProceeds = Math.max(0, listing.priceCents - fee);
+    const fee = listing.platformFeeCoins ?? 0;
+    const sellerProceeds = Math.max(0, listing.priceCoins - fee);
     if (sellerProceeds > 0) {
       await this.walletService.addFunds(
         listing.sellerId,
@@ -1630,6 +1636,51 @@ export class PromotionalCardsService {
         listing.id,
       );
     }
+  }
+
+  async purchaseListingWithCoins(listingId: string, buyerId: string) {
+    const listing = await this.prisma.promotionalCardMarketplaceListing.findUnique({
+      where: { id: listingId },
+      include: { cardInstance: true },
+    });
+    if (!listing || listing.status !== PromotionalCardListingStatus.ACTIVE) {
+      throw new NotFoundException('Listing not found');
+    }
+    if (listing.sellerId === buyerId) {
+      throw new BadRequestException('You cannot buy your own listing');
+    }
+    const fee = Math.floor((listing.priceCoins * this.platformFeeBps) / 10_000);
+    await this.prisma.$transaction(async (tx) => {
+      await this.coins.marketplaceTransfer(
+        buyerId,
+        listing.sellerId,
+        listing.priceCoins,
+        fee,
+        { referenceType: 'PromotionalCardMarketplaceListing', referenceId: listing.id },
+        tx,
+      );
+      await tx.promotionalCardMarketplaceListing.update({
+        where: { id: listing.id },
+        data: {
+          buyerId,
+          status: PromotionalCardListingStatus.SOLD,
+          soldAt: new Date(),
+          platformFeeCoins: fee,
+        },
+      });
+      await tx.promotionalCardInstance.update({
+        where: { id: listing.cardInstanceId },
+        data: { userId: buyerId },
+      });
+      await this.appendOwnershipEvent(tx, {
+        instanceId: listing.cardInstanceId,
+        type: PromotionalCardOwnershipEventType.TRANSFER,
+        fromUserId: listing.sellerId,
+        toUserId: buyerId,
+        marketplaceListingId: listing.id,
+      });
+    });
+    return { listingId, priceCoins: listing.priceCoins, platformFeeCoins: fee };
   }
 
   /**
@@ -1680,9 +1731,9 @@ export class PromotionalCardsService {
     }
 
     const amountReceived = paymentIntent.amount_received ?? paymentIntent.amount;
-    if (amountReceived !== listing.priceCents) {
+    if (amountReceived !== listing.priceCoins) {
       this.logger.error(
-        `Marketplace fulfill aborted: PI amount ${amountReceived} !== listing price ${listing.priceCents}`,
+        `Marketplace fulfill aborted: PI amount ${amountReceived} !== listing price ${listing.priceCoins}`,
       );
       return;
     }

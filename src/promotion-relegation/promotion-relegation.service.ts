@@ -24,6 +24,8 @@ import { AchievementsService } from '../achievements/achievements.service';
 import { StatisticsRecalculationService } from '../statistics/statistics-recalculation.service';
 import { RankingService } from '../ranking/ranking.service';
 import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
+import { CoinService } from '../coins/coin.service';
+import { CoinCompetitionType } from '@prisma/client';
 import {
   isElitePremierLeague,
   isIntermediateAcademyFloor,
@@ -186,6 +188,7 @@ export class PromotionRelegationService {
     private readonly statisticsRecalculationService: StatisticsRecalculationService,
     private readonly rankingService: RankingService,
     private readonly promotionalCardsService: PromotionalCardsService,
+    private readonly coins: CoinService,
   ) {}
 
   private async backfillUserEligibilityForSeason(
@@ -450,6 +453,22 @@ export class PromotionRelegationService {
       ],
     });
     const n = statistics.length;
+
+    const grandPrizeCoins =
+      league.grandPrizeCoinsAtCreation ?? league.seasonTier?.grandPrizeCoins ?? 0;
+    if (!reprocess && grandPrizeCoins > 0 && n > 0) {
+      const winnerId = statistics[0]!.userId;
+      await this.coins.creditPrize(
+        winnerId,
+        grandPrizeCoins,
+        { competitionType: CoinCompetitionType.LEAGUE, competitionId: league.id },
+        { referenceType: 'LeagueSeasonPrize', referenceId: seasonId },
+      );
+      await this.coins.releaseSurplus(
+        { competitionType: CoinCompetitionType.LEAGUE, competitionId: league.id },
+        { referenceType: 'LeagueSeasonSurplus', referenceId: seasonId },
+      );
+    }
 
     const top3 = n >= 3 ? statistics.slice(0, 3) : [];
     const bottom3Raw = n >= 3 ? statistics.slice(-3) : [];

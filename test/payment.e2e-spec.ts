@@ -34,8 +34,8 @@ describe('Wallet/Payments (e2e)', () => {
       .expect(200);
 
     expect(res.body.status).toBe(true);
-    expect(res.body.data.balanceCents).toBeDefined();
-    expect(typeof res.body.data.balanceCents).toBe('number');
+    expect(res.body.data.balanceCoins).toBeDefined();
+    expect(typeof res.body.data.balanceCoins).toBe('number');
   });
 
   it('GET /wallet/transactions returns list', async () => {

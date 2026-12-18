@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 const tierFeeSchema = z.object({
-  entryFeeCents: z.number().int().min(0),
-  grandPrizeCents: z.number().int().min(0).optional(),
+  entryFeeCoins: z.number().int().min(0),
+  grandPrizeCoins: z.number().int().min(0).optional(),
   currency: z.string().min(1).max(10),
 });
 

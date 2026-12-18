@@ -131,7 +131,7 @@ export class AdminReportingController {
       }),
       this.prisma.promotionalCardStoreOrder.aggregate({
         where: storeOrderWhere,
-        _sum: { amountCents: true },
+        _sum: { amountCoins: true },
       }),
       this.prisma.payment.aggregate({
         where: refundWhere,
@@ -154,7 +154,7 @@ export class AdminReportingController {
     };
 
     const registrationRevenueCents = revenueAgg._sum.amountCents ?? 0;
-    const promotionalCardRevenueCents = storeRevenueAgg._sum.amountCents ?? 0;
+    const promotionalCardRevenueCents = storeRevenueAgg._sum.amountCoins ?? 0;
     const totalRevenueCents = registrationRevenueCents + promotionalCardRevenueCents;
     const totalRefundedCents = refundAgg._sum.amountCents ?? 0;
     const data = {

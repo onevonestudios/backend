@@ -44,7 +44,11 @@ import {
   OAuthLinkSessionDto,
   oauthLinkSessionSchema,
 } from './dto/oauth-link-session.dto';
-import { RegisterDto, registerSchema } from './dto/register.dto';
+import { RegisterDto } from './dto/register.dto';
+import {
+  RegisterFcMobileDto,
+  registerFcMobileSchema,
+} from './dto/register-fc-mobile.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
@@ -163,6 +167,25 @@ export class AuthController {
     return response(result, 'Registration successful. Please check your email to verify your account.');
   }
 
+  @Public()
+  @Post('register-fc-mobile')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Register an FC Mobile account with email and password',
+  })
+  @ApiBody({ type: RegisterFcMobileDto })
+  @SwaggerApiResponse({ status: 201, description: 'User registered successfully' })
+  @SwaggerApiResponse({ status: 409, description: 'User already exists' })
+  async registerFcMobile(
+    @Body(new ZodValidationPipe(registerFcMobileSchema)) request: RegisterFcMobileDto,
+  ): Promise<ApiResponse<{ user: any }>> {
+    const result = await this.authService.registerFcMobile(request);
+    return response(
+      result,
+      'Registration successful. Please check your email to verify your account.',
+    );
+  }
+
   /**
    * Authenticates a user and returns JWT tokens.
    *
@@ -250,6 +273,7 @@ export class AuthController {
     if (user.refreshFamilyId) {
       await this.refreshSessionService.revokeFamily(user.id, user.refreshFamilyId);
     }
+    await this.authService.clearFcMobilePresence(user.id);
     clearRefreshTokenCookie(res, this.configService);
     return response(null, 'Logged out successfully');
   }
@@ -266,6 +290,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<ApiResponse<null>> {
     await this.refreshSessionService.revokeAllForUser(user.id);
+    await this.authService.clearFcMobilePresence(user.id);
     clearRefreshTokenCookie(res, this.configService);
     return response(null, 'All sessions logged out successfully');
   }

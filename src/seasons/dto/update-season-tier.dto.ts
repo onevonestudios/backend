@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 export const updateSeasonTierSchema = z.object({
-  entryFeeCents: z.number().int().min(0).optional(),
-  grandPrizeCents: z.number().int().min(0).optional(),
+  entryFeeCoins: z.number().int().min(0).optional(),
+  grandPrizeCoins: z.number().int().min(0).optional(),
   currency: z.string().min(1).max(10).optional(),
 });
 

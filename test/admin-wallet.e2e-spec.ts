@@ -67,7 +67,7 @@ describe('AdminWallet (e2e)', () => {
         .send({ userId: target.user.id, amountCents: 100, description: 'unit-test credit' })
         .expect(201);
       expect(res.body.status).toBe(true);
-      expect(res.body.data.balanceCents).toBe(100);
+      expect(res.body.data.balanceCoins).toBe(100);
     });
   });
 

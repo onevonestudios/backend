@@ -16,6 +16,7 @@ import {
 } from '@prisma/client';
 import { StripeService } from './stripe.service';
 import { WalletService } from './wallet.service';
+import { CoinService } from '../coins/coin.service';
 import { PromotionalCardsService } from '../promotional-cards/promotional-cards.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 
@@ -25,6 +26,7 @@ export class PaymentService {
     private prisma: PrismaService,
     private stripeService: StripeService,
     private walletService: WalletService,
+    private coins: CoinService,
     @Inject(forwardRef(() => PromotionalCardsService))
     private promotionalCardsService: PromotionalCardsService,
     private analytics: AnalyticsService,
@@ -79,35 +81,28 @@ export class PaymentService {
   }
 
   /**
-   * Credit user wallet for a successful Stripe deposit.
-   * Idempotent: skips if this payment intent was already processed (prevents double credit on webhook retries).
-   * Uses amount_received for partial deposit handling when processor clears a different amount.
+   * Mint coins for a successful card top-up.
+   * Idempotent on the Stripe payment intent. Mints floor(amount_received_kobo / peg),
+   * so processor fees reduce the coin credit.
    */
   async handleWalletDepositSucceeded(
     stripePaymentIntentId: string,
-    amountCents: number,
+    amountKobo: number,
     userId: string,
   ): Promise<void> {
-    const existing = await this.prisma.walletTransaction.findFirst({
-      where: {
-        referenceType: 'StripePaymentIntent',
-        referenceId: stripePaymentIntentId,
-      },
-    });
-    if (existing) {
+    const coins = this.coins.coinsFromSettledKobo(amountKobo);
+    if (coins <= 0) {
       return;
     }
-
-    await this.walletService.addFunds(
-      userId,
-      amountCents,
-      WalletTransactionType.DEPOSIT,
-      'StripePaymentIntent',
-      stripePaymentIntentId,
-    );
+    await this.coins.mint(userId, coins, {
+      referenceType: 'StripePaymentIntent',
+      referenceId: stripePaymentIntentId,
+      metadata: { amountKobo },
+    });
 
     this.analytics.capture(userId, 'Add Funds Completed', {
-      amountCents,
+      amountKobo,
+      coins,
       stripePaymentIntentId,
     });
   }
@@ -481,7 +476,7 @@ export class PaymentService {
     if (order.status !== PromotionalCardStoreOrderStatus.PENDING) {
       throw new BadRequestException('Order is not pending payment');
     }
-    if (order.amountCents < 50) {
+    if (order.amountCoins < 50) {
       throw new BadRequestException('Order amount is below Stripe minimum (50 cents)');
     }
 
@@ -498,7 +493,7 @@ export class PaymentService {
       : undefined;
 
     const { clientSecret, paymentIntentId } = await this.stripeService.createPaymentIntent(
-      order.amountCents,
+      order.amountCoins,
       order.currency ?? 'usd',
       {
         userId,
@@ -536,7 +531,7 @@ export class PaymentService {
     if (!listing || listing.sellerId === buyerId) {
       throw new NotFoundException('Listing not found');
     }
-    if (listing.priceCents < 50) {
+    if (listing.priceCoins < 50) {
       throw new BadRequestException('Price is below Stripe minimum (50 cents)');
     }
 
@@ -577,7 +572,7 @@ export class PaymentService {
     }
 
     const fee = Math.floor(
-      (listing.priceCents * Number(process.env.MARKETPLACE_PLATFORM_FEE_BPS ?? 1000)) / 10000,
+      (listing.priceCoins * Number(process.env.MARKETPLACE_PLATFORM_FEE_BPS ?? 1000)) / 10000,
     );
 
     const user = await this.prisma.user.findUnique({
@@ -593,7 +588,7 @@ export class PaymentService {
       : undefined;
 
     const { clientSecret, paymentIntentId } = await this.stripeService.createPaymentIntent(
-      listing.priceCents,
+      listing.priceCoins,
       listing.currency ?? 'usd',
       {
         userId: buyerId,
@@ -607,7 +602,7 @@ export class PaymentService {
       where: { id: listingId },
       data: {
         buyerId,
-        platformFeeCents: fee,
+        platformFeeCoins: fee,
         checkoutReservedUntil: reservedUntil,
         stripePaymentIntentId: paymentIntentId,
       },

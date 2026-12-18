@@ -164,8 +164,8 @@ export function isIntermediateAcademyFloor(leagueSkillTier: SkillTier, leagueTie
 }
 
 /** Voucher model (not used in production — Model B is eligibility-only). */
-export function netEntryFeeCents(entryFeeCents: number, cardValueCents: number): number {
-  return Math.max(0, entryFeeCents - Math.min(cardValueCents, entryFeeCents));
+export function netEntryFeeCents(entryFeeCoins: number, cardValueCents: number): number {
+  return Math.max(0, entryFeeCoins - Math.min(cardValueCents, entryFeeCoins));
 }
 
 const VERIFICATION_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';

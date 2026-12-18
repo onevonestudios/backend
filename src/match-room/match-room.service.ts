@@ -26,7 +26,9 @@ import {
   NotificationType,
 } from '@prisma/client';
 import type { MatchRoomSideDto } from './dto/set-stream-presentation.dto';
+import { unstartedCancelForfeit } from './unstarted-cancel.util';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES, FORFEIT_WINDOW_MINUTES } from '../common/constants/match-room.constants';
+import { FC_MOBILE_GAME_VERSION } from '../fc-mobile/fc-mobile.helpers';
 import {
   MatchRoomCreatedEvent,
   MatchRoomBothJoinedEvent,
@@ -106,6 +108,16 @@ function matchRoomPresentationComplete(room: {
     Boolean(room.player2KitColor?.trim())
   );
 }
+
+const MATCH_ROOM_PLAYER_SELECT = {
+  id: true,
+  profile: { select: { displayName: true } },
+  gamingPlatformLinks: {
+    where: { gameVersion: FC_MOBILE_GAME_VERSION },
+    select: { platformId: true },
+    take: 1,
+  },
+} as const;
 const PROOF_DEADLINE_MINUTES = 10;
 const ROOM_GRACE_MINUTES = 15;
 /**
@@ -839,6 +851,144 @@ export class MatchRoomService {
     return { left: true };
   }
 
+  /**
+   * FC Mobile only: end an unstarted pairing so a player is not stuck waiting
+   * on an unresponsive opponent. Completes the match as a forfeit.
+   */
+  async cancelUnstartedMatch(roomCode: string, userId: string) {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { roomCode },
+      include: {
+        match: {
+          select: {
+            id: true,
+            player1Id: true,
+            player2Id: true,
+            leagueId: true,
+            seasonId: true,
+            status: true,
+            result: { select: { id: true } },
+          },
+        },
+      },
+    });
+
+    if (!room) throw new NotFoundException('Room not found');
+    if (room.matchStartedAt) {
+      throw new BadRequestException('Cannot cancel after the match has started');
+    }
+    if (room.status === MatchRoomStatus.EXPIRED || room.status === MatchRoomStatus.COMPLETED) {
+      throw new BadRequestException('This room is already closed');
+    }
+    if (room.match.result) {
+      throw new BadRequestException('This match already has a result');
+    }
+
+    const { match } = room;
+    const isPlayer1 = match.player1Id === userId;
+    const isPlayer2 = match.player2Id === userId;
+    if (!isPlayer1 && !isPlayer2) {
+      throw new ForbiddenException('You are not a participant in this match');
+    }
+    if (!(await this.isFcMobileMatch(match.id))) {
+      throw new BadRequestException('Cancel is only available for FC Mobile daily matches');
+    }
+
+    const outcome = unstartedCancelForfeit({
+      cancellerIsPlayer1: isPlayer1,
+      playerAJoined: !!room.playerAJoinedAt,
+      playerBJoined: !!room.playerBJoinedAt,
+      player1Id: match.player1Id,
+      player2Id: match.player2Id,
+    });
+    const now = new Date();
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.matchRoom.update({
+        where: { id: room.id },
+        data: {
+          status: MatchRoomStatus.EXPIRED,
+          forfeitType: outcome.forfeitType,
+          forfeitResolvedAt: now,
+          forfeitWinnerId: outcome.forfeitWinnerId,
+        },
+      });
+
+      const createdResult = await tx.matchResult.create({
+        data: {
+          matchId: match.id,
+          player1Score: outcome.player1Score,
+          player2Score: outcome.player2Score,
+          submittedBy: userId,
+          confirmedBy: userId,
+          status: ResultStatus.FORFEIT,
+          confirmedAt: now,
+        },
+      });
+
+      await tx.match.update({
+        where: { id: match.id },
+        data: { status: MatchStatus.COMPLETED, resultId: createdResult.id },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: AuditAction.MATCH_FORFEIT_RESOLVED,
+          entityType: 'Match',
+          entityId: match.id,
+          details: {
+            roomCode: room.roomCode,
+            forfeitType: outcome.forfeitType,
+            forfeitWinnerId: outcome.forfeitWinnerId,
+            player1Score: outcome.player1Score,
+            player2Score: outcome.player2Score,
+            reason: 'FC_MOBILE_UNSTARTED_CANCEL',
+          } as Prisma.InputJsonValue,
+        },
+      });
+    });
+
+    this.gateway.emitToRoom(room.roomCode, 'room:forfeit', {
+      roomCode: room.roomCode,
+      matchId: match.id,
+      forfeitType: outcome.forfeitType,
+      forfeitWinnerId: outcome.forfeitWinnerId,
+      player1Score: outcome.player1Score,
+      player2Score: outcome.player2Score,
+    });
+
+    this.eventEmitter.emit(
+      'match.result.confirmed',
+      new MatchResultConfirmedEvent(
+        match.id,
+        match.leagueId,
+        match.seasonId,
+        match.player1Id,
+        match.player2Id,
+        outcome.player1Score,
+        outcome.player2Score,
+        userId,
+        false,
+        {
+          kind: outcome.forfeitKind,
+          winnerId: outcome.forfeitWinnerId ?? undefined,
+        },
+        false,
+      ),
+    );
+
+    this.logger.log(
+      `FC Mobile room ${room.roomCode} cancelled before kickoff (${outcome.forfeitType}) by ${userId}`,
+    );
+    return {
+      cancelled: true,
+      forfeitType: outcome.forfeitType,
+      player1Score: outcome.player1Score,
+      player2Score: outcome.player2Score,
+    };
+  }
+
   async startMatch(roomCode: string, userId: string) {
     const room = await this.prisma.matchRoom.findUnique({
       where: { roomCode },
@@ -866,11 +1016,25 @@ export class MatchRoomService {
       );
     }
 
+    const isFcMobile = await this.isFcMobileMatch(match.id);
+    if (isFcMobile) {
+      // Phone matches: streaming is optional. Kick off as soon as sides/kits are set.
+      return this.startMatchInternal(room, false);
+    }
+
     const kickoffGate = await this.streamGate.assertKickoffAllowed(roomCode);
     return this.startMatchInternal(
       room,
       kickoffGate.streamTitleHadRoomOrVerificationToken,
     );
+  }
+
+  private async isFcMobileMatch(matchId: string): Promise<boolean> {
+    const row = await this.prisma.mobileDailyMatch.findUnique({
+      where: { matchId },
+      select: { matchId: true },
+    });
+    return !!row;
   }
 
   /**
@@ -960,7 +1124,13 @@ export class MatchRoomService {
         player2Side: true,
         player1KitColor: true,
         player2KitColor: true,
-        match: { select: { id: true, status: true } },
+        match: {
+          select: {
+            id: true,
+            status: true,
+            mobileDailyMatch: { select: { matchId: true } },
+          },
+        },
       },
     });
 
@@ -981,9 +1151,10 @@ export class MatchRoomService {
       }
 
       try {
-        const kickoffGate = await this.streamGate.assertKickoffAllowed(
-          room.roomCode,
-        );
+        const isFcMobile = !!room.match.mobileDailyMatch;
+        const kickoffGate = isFcMobile
+          ? { streamTitleHadRoomOrVerificationToken: false }
+          : await this.streamGate.assertKickoffAllowed(room.roomCode);
         await this.startMatchInternal(
           room,
           kickoffGate.streamTitleHadRoomOrVerificationToken,
@@ -1534,8 +1705,8 @@ export class MatchRoomService {
             player2Id: true,
             status: true,
             scheduledDate: true,
-            player1: { select: { id: true, profile: { select: { displayName: true } } } },
-            player2: { select: { id: true, profile: { select: { displayName: true } } } },
+            player1: { select: MATCH_ROOM_PLAYER_SELECT },
+            player2: { select: MATCH_ROOM_PLAYER_SELECT },
             result: {
               select: {
                 id: true,
@@ -1738,8 +1909,8 @@ export class MatchRoomService {
             player2Id: true,
             status: true,
             scheduledDate: true,
-            player1: { select: { id: true, profile: { select: { displayName: true } } } },
-            player2: { select: { id: true, profile: { select: { displayName: true } } } },
+            player1: { select: MATCH_ROOM_PLAYER_SELECT },
+            player2: { select: MATCH_ROOM_PLAYER_SELECT },
             result: {
               select: {
                 id: true,

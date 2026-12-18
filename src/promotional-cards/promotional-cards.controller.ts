@@ -27,10 +27,13 @@ import { z } from 'zod';
 const storeCheckoutSchema = z.object({ skuId: z.string().cuid() });
 const sendListingOtpSchema = z.object({
   cardInstanceId: z.string().cuid(),
-  /** USD, e.g. 12.99 */
-  priceDollars: z.number().positive().max(1_000_000),
+  priceCoins: z.number().int().positive().max(1_000_000).optional(),
+  /** @deprecated Use priceCoins. Treated as coins if priceCoins is omitted. */
+  priceDollars: z.number().positive().max(1_000_000).optional(),
   /** Hours until auto-unlist if unsold; omit or null = until seller cancels */
   listingWindowHours: z.number().int().min(1).max(8760).optional().nullable(),
+}).refine((v) => v.priceCoins != null || v.priceDollars != null, {
+  message: 'priceCoins is required',
 });
 const otpBodySchema = z.object({
   otp: z.string().regex(/^\d{6}$/, 'OTP must be 6 digits'),
@@ -40,14 +43,14 @@ const adminCatalogCreateSchema = z.object({
   tierType: z.nativeEnum(TierType),
   label: z.string().trim().min(1).max(120).nullable().optional(),
   isActive: z.boolean().optional(),
-  priceCents: z.number().int().nonnegative(),
+  priceCoins: z.number().int().nonnegative(),
   currency: z.string().trim().min(3).max(10).optional(),
   skuActive: z.boolean().optional(),
 });
 const adminCatalogUpdateSchema = z.object({
   label: z.string().trim().min(1).max(120).nullable().optional(),
   isActive: z.boolean().optional(),
-  priceCents: z.number().int().nonnegative().optional(),
+  priceCoins: z.number().int().nonnegative().optional(),
   currency: z.string().trim().min(3).max(10).optional(),
   skuActive: z.boolean().optional(),
 });
@@ -304,7 +307,7 @@ export class PromotionalCardsController {
     const data = await this.promotionalCards.sendListingOtp(
       user.id,
       dto.cardInstanceId,
-      dto.priceDollars,
+      dto.priceCoins ?? Math.round(dto.priceDollars ?? 0),
       dto.listingWindowHours,
     );
     return response(data, 'Verification code sent to your email');
@@ -357,12 +360,11 @@ export class PromotionalCardsController {
       listingId,
       otp,
     );
-    const data =
-      await this.paymentService.createPaymentIntentForMarketplaceListing(
-        listingId,
-        user.id,
-      );
-    return response(data, 'Complete payment to receive the card');
+    const data = await this.promotionalCards.purchaseListingWithCoins(
+      listingId,
+      user.id,
+    );
+    return response(data, 'Card purchased with coins');
   }
 
   @Delete('marketplace/listings/:listingId')

@@ -67,7 +67,7 @@ export async function seedPromotionalCards(prisma: PrismaClient) {
         update: { id, label, isActive: true },
       });
 
-      const priceCents = storeSkuPriceCents(skillTier, tierType);
+      const priceCoins = storeSkuPriceCents(skillTier, tierType);
 
       const existingSku = await prisma.promotionalCardStoreSku.findFirst({
         where: { catalogId: catalog.id, isActive: true },
@@ -76,7 +76,7 @@ export async function seedPromotionalCards(prisma: PrismaClient) {
         await prisma.promotionalCardStoreSku.create({
           data: {
             catalogId: catalog.id,
-            priceCents,
+            priceCoins,
             currency: 'usd',
             isActive: true,
           },
@@ -111,7 +111,7 @@ export async function seedPromotionalCards(prisma: PrismaClient) {
     await prisma.promotionalCardStoreSku.create({
       data: {
         catalogId: clCatalog.id,
-        priceCents: PRICE_CHAMPIONS_LEAGUE_CENTS,
+        priceCoins: PRICE_CHAMPIONS_LEAGUE_CENTS,
         currency: 'usd',
         isActive: true,
       },
@@ -144,15 +144,15 @@ async function seedPromotionalMarketplaceRates(prisma: PrismaClient) {
 
     const sku = await prisma.promotionalCardStoreSku.findFirst({
       where: { catalogId: catalog.id, isActive: true },
-      orderBy: { priceCents: 'asc' },
+      orderBy: { priceCoins: 'asc' },
     });
-    const referencePriceCents =
-      sku?.priceCents ?? storeSkuPriceCents(catalog.skillTier, catalog.tierType);
+    const referencePriceCoins =
+      sku?.priceCoins ?? storeSkuPriceCents(catalog.skillTier, catalog.tierType);
 
     await prisma.promotionalCardMarketplaceRate.create({
       data: {
         catalogId: catalog.id,
-        referencePriceCents,
+        referencePriceCoins,
         listingMarginBps: 1000,
         maxListingWindowHours: 720,
       },

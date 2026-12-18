@@ -35,9 +35,12 @@ export class WalletController {
   @ApiOperation({ summary: 'Get wallet balance and summary' })
   @ApiResponse({ status: 200, description: 'Wallet balance' })
   async getWallet(@CurrentUser() user: any) {
-    const balanceCents = await this.walletService.getBalance(user.id);
+    const balanceCoins = await this.walletService.getBalance(user.id);
     return response(
-      { balanceCents },
+      {
+        balanceCoins,
+        pegKobo: this.config.get('COIN_PEG_KOBO') ? Number(this.config.get('COIN_PEG_KOBO')) : 100,
+      },
       'Wallet retrieved',
     );
   }
@@ -68,7 +71,7 @@ export class WalletController {
   ) {
     await this.walletService.sendWithdrawalOtp(
       user.id,
-      dto.amountCents,
+      dto.amountCoins,
       dto.method,
       dto.email,
     );
@@ -108,25 +111,26 @@ export class WalletController {
   @ApiResponse({ status: 200, description: 'Client secret for Stripe' })
   async addFunds(
     @CurrentUser() user: any,
-    @Body() body: { amountCents: number },
+    @Body() body: { amountNaira?: number; amountCents?: number },
     @Headers('Idempotency-Key') idempotencyKey?: string,
   ) {
-    const { amountCents } = body;
-    if (amountCents == null || amountCents < 100) {
-      throw new BadRequestException('amountCents must be at least 100 (e.g. $1)');
+    const amountNaira = body.amountNaira ?? (body.amountCents != null ? Math.round(body.amountCents / 100) : undefined);
+    if (amountNaira == null || amountNaira < 1) {
+      throw new BadRequestException('amountNaira must be at least 1');
     }
     if (!this.config.stripe?.secretKey) {
       throw new BadRequestException('Stripe is not configured');
     }
+    const amountKobo = amountNaira * 100;
     const { clientSecret, paymentIntentId } =
       await this.paymentService.createPaymentIntentForWalletDeposit(
         user.id,
-        amountCents,
-        'usd',
+        amountKobo,
+        'ngn',
         idempotencyKey,
       );
     return response(
-      { clientSecret, paymentIntentId, amountCents },
+      { clientSecret, paymentIntentId, amountNaira, amountKobo },
       'Payment intent created',
     );
   }

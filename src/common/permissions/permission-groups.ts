@@ -82,6 +82,10 @@ export const PERMISSION_GROUPS = {
 
   CHAMPIONS_LEAGUE: [Permission.MANAGE_CHAMPIONS_LEAGUE] as const,
 
+  TRIVIA: [Permission.VIEW_TRIVIA, Permission.MANAGE_TRIVIA] as const,
+
+  FC_MOBILE: [Permission.VIEW_FC_MOBILE, Permission.MANAGE_FC_MOBILE] as const,
+
   SUPPORT: [Permission.VIEW_SUPPORT] as const,
 
   PILOT: [Permission.VIEW_PILOT_APPLICATIONS] as const,

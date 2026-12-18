@@ -11,7 +11,9 @@ import { PrismaService } from '../database/prisma.service';
 import { ProfileDisplayNameService } from '../database/profile-display-name.service';
 import { ConfigService } from '../config/config.service';
 import { RegisterDto } from './dto/register.dto';
+import { RegisterFcMobileDto } from './dto/register-fc-mobile.dto';
 import { LoginDto } from './dto/login.dto';
+import { fcMobileDisplayNameSeed } from './phone.util';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -124,6 +126,96 @@ export class AuthService {
       user: {
         id: user.id,
         email: user.email,
+        displayName: user.profile?.displayName ?? null,
+        emailVerified: user.emailVerified,
+      },
+    };
+  }
+
+  /**
+   * FC Mobile signup: email + password.
+   * Phone and in-game name are collected on the Play onboarding list.
+   */
+  async registerFcMobile(
+    dto: RegisterFcMobileDto,
+  ): Promise<{
+    user: {
+      id: string;
+      email: string | null;
+      phone: string | null;
+      displayName: string | null;
+      emailVerified: boolean;
+    };
+  }> {
+    const { email, password } = dto;
+    const normalizedEmail = normalizeAuthEmail(email);
+
+    const existingEmail = await this.prisma.user.findFirst({
+      where: { email: emailWhereInsensitive(email) },
+    });
+    if (existingEmail) {
+      const deleteRequestedAt = (existingEmail as { deleteRequestedAt?: Date | null })
+        .deleteRequestedAt;
+      const deletedAt = (existingEmail as { deletedAt?: Date | null }).deletedAt;
+      if (deleteRequestedAt && !deletedAt) {
+        const deleteAt = new Date(
+          deleteRequestedAt.getTime() + 7 * 24 * 60 * 60 * 1000,
+        ).toISOString();
+        throw new ConflictException({
+          message:
+            'An account with this email is scheduled for deletion. Sign in to cancel.',
+          code: 'ACCOUNT_PENDING_DELETION',
+          deleteAt,
+        });
+      }
+      throw new ConflictException('User with this email already exists');
+    }
+
+    const displayName = await this.profileDisplayName.allocateUnique(
+      fcMobileDisplayNameSeed(normalizedEmail),
+    );
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    const user = await this.prisma.user.create({
+      data: {
+        email: normalizedEmail,
+        password: passwordHash,
+        fcMobileWelcomePending: true,
+        profile: {
+          create: {
+            displayName,
+          },
+        },
+      },
+      include: {
+        profile: true,
+      },
+    });
+
+    const codeHash = await hashOtp(otpCode);
+    await this.prisma.otp.create({
+      data: {
+        userId: user.id,
+        email: user.email || undefined,
+        code: codeHash,
+        type: 'EMAIL_VERIFICATION',
+        expiresAt,
+      },
+    });
+
+    this.eventEmitter.emit('user.created', new UserCreatedEvent(user, otpCode));
+    this.analytics.capture(user.id, 'User Registered', {
+      method: 'fc-mobile',
+    });
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        phone: user.phone ?? null,
         displayName: user.profile?.displayName ?? null,
         emailVerified: user.emailVerified,
       },
@@ -515,6 +607,14 @@ export class AuthService {
     await this.prisma.user.update({
       where: { id: userId },
       data: { password: passwordHash },
+    });
+  }
+
+  /** Drop this account from the FC Mobile “players online” count. */
+  async clearFcMobilePresence(userId: string): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { fcMobileLastSeenAt: null },
     });
   }
 }

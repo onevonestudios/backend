@@ -140,8 +140,8 @@ describe('Leagues (e2e)', () => {
       data: {
         seasonId: season.id,
         tier: SkillTier.BEGINNER,
-        entryFeeCents: 0,
-        grandPrizeCents: 0,
+        entryFeeCoins: 0,
+        grandPrizeCoins: 0,
       },
     });
 

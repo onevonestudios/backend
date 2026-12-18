@@ -27,6 +27,8 @@ import { ConfigService } from '../config/config.service';
 import { EmailService } from '../common/email/email.service';
 import { formatDateTimeForTimezone } from '../common/utils/timezone.util';
 import { RankingService } from '../ranking/ranking.service';
+import { CoinService } from '../coins/coin.service';
+import { CoinCompetitionType } from '@prisma/client';
 
 const R16_PAIRINGS: [number, number][] = [
   [0, 15],
@@ -71,6 +73,7 @@ export class ChampionsLeagueService {
     private readonly configService: ConfigService,
     private readonly emailService: EmailService,
     private readonly rankingService: RankingService,
+    private readonly coins: CoinService,
   ) {}
 
   async getMyChampionsLeagues(userId: string) {
@@ -110,7 +113,7 @@ export class ChampionsLeagueService {
             id: cl.id,
             name: cl.name,
             status: cl.status,
-            grandPrizeCents: cl.grandPrizeCents,
+            grandPrizeCoins: cl.grandPrizeCoins,
           },
           matches: matches.map((m) => ({
             id: m.id,
@@ -343,7 +346,7 @@ export class ChampionsLeagueService {
           name,
           sourceSeasonId: dto.sourceSeasonId,
           gameVersion,
-          grandPrizeCents: dto.grandPrizeCents,
+          grandPrizeCoins: dto.grandPrizeCoins,
           status: ChampionsLeagueStatus.OPEN,
           ...(startDate && { startDate }),
           ...(endDate && { endDate }),
@@ -555,6 +558,13 @@ export class ChampionsLeagueService {
       return created;
     });
 
+    if ((dto.grandPrizeCoins ?? 0) > 0) {
+      await this.coins.ensurePrizeCovered(
+        { competitionType: CoinCompetitionType.CHAMPIONS_LEAGUE, competitionId: cl.id },
+        dto.grandPrizeCoins,
+      );
+    }
+
     for (const p of participantList) {
       await this.notificationsService.create({
         userId: p.userId,
@@ -662,13 +672,13 @@ export class ChampionsLeagueService {
     }
     const data: {
       name?: string;
-      grandPrizeCents?: number;
+      grandPrizeCoins?: number;
       status?: ChampionsLeagueStatus;
       startDate?: Date | null;
       endDate?: Date | null;
     } = {};
     if (dto.name != null) data.name = dto.name;
-    if (dto.grandPrizeCents != null) data.grandPrizeCents = dto.grandPrizeCents;
+    if (dto.grandPrizeCoins != null) data.grandPrizeCoins = dto.grandPrizeCoins;
     if (dto.status != null) data.status = dto.status;
     if (dto.startDate !== undefined) data.startDate = dto.startDate ? new Date(dto.startDate) : null;
     if (dto.endDate !== undefined) data.endDate = dto.endDate ? new Date(dto.endDate) : null;
@@ -829,6 +839,30 @@ export class ChampionsLeagueService {
     await this.rankingService.recalculateUsersFromCompetition(
       [match.player1Id, match.player2Id].filter((value): value is string => Boolean(value)),
     );
+
+    if (match.round === ChampionsLeagueRound.FINAL) {
+      const clRow = await this.prisma.championsLeague.findUnique({
+        where: { id: championsLeagueId },
+        select: { grandPrizeCoins: true },
+      });
+      const prize = clRow?.grandPrizeCoins ?? 0;
+      if (prize > 0) {
+        await this.coins.creditPrize(
+          dto.winnerId,
+          prize,
+          { competitionType: CoinCompetitionType.CHAMPIONS_LEAGUE, competitionId: championsLeagueId },
+          { referenceType: 'ChampionsLeaguePrize', referenceId: championsLeagueId },
+        );
+        await this.coins.releaseSurplus(
+          { competitionType: CoinCompetitionType.CHAMPIONS_LEAGUE, competitionId: championsLeagueId },
+          { referenceType: 'ChampionsLeagueSurplus', referenceId: championsLeagueId },
+        );
+      }
+      await this.prisma.championsLeague.update({
+        where: { id: championsLeagueId },
+        data: { status: ChampionsLeagueStatus.COMPLETED },
+      });
+    }
 
     return this.findById(championsLeagueId);
   }

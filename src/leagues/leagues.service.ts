@@ -123,6 +123,57 @@ export class LeaguesService {
     private readonly vodPipelineGate: VodPipelineGateService,
   ) {}
 
+  private async settleLeagueEntryWithCoins(
+    userId: string,
+    leagueId: string,
+    registrationId: string,
+    entryFeeCoins: number,
+  ) {
+    const balance = await this.walletService.getBalance(userId);
+    if (balance < entryFeeCoins) {
+      throw new BadRequestException(
+        `Insufficient coins. Entry is ${entryFeeCoins} coins; you have ${balance}.`,
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await this.walletService.deductForLeagueEntryInTx(
+        tx,
+        userId,
+        entryFeeCoins,
+        registrationId,
+        leagueId,
+      );
+      const existingPayment = await tx.payment.findFirst({
+        where: { leagueRegistrationId: registrationId },
+      });
+      if (!existingPayment) {
+        await tx.payment.create({
+          data: {
+            leagueRegistrationId: registrationId,
+            amountCents: entryFeeCoins,
+            currency: 'COIN',
+            status: PaymentStatus.SUCCEEDED,
+            paidAt: new Date(),
+          },
+        });
+      } else {
+        await tx.payment.update({
+          where: { id: existingPayment.id },
+          data: {
+            amountCents: entryFeeCoins,
+            currency: 'COIN',
+            status: PaymentStatus.SUCCEEDED,
+            paidAt: new Date(),
+          },
+        });
+      }
+      await tx.leagueRegistration.update({
+        where: { id: registrationId },
+        data: { status: RegistrationStatus.APPROVED, approvedAt: new Date() },
+      });
+    });
+  }
+
   private async backfillUserEligibilityForSeason(
     userId: string,
     forSeasonId: string,
@@ -2087,54 +2138,34 @@ export class LeaguesService {
           include: regInclude,
         });
 
-        const entryFeeCentsRejoin =
-          league.entryFeeCentsAtCreation ?? league.seasonTier?.entryFeeCents ?? 0;
+        const entryFeeCoinsRejoin =
+          league.entryFeeCoinsAtCreation ?? league.seasonTier?.entryFeeCoins ?? 0;
 
-        if (entryFeeCentsRejoin > 0) {
-          const payment = await (this.prisma as any).payment.findFirst({
+        if (entryFeeCoinsRejoin > 0) {
+          const payment = await this.prisma.payment.findFirst({
             where: { leagueRegistrationId: existingRegistration.id },
           });
           if (payment?.status === 'SUCCEEDED') {
             return updated;
           }
-          const existingPayment = await (this.prisma as any).payment.findFirst({
-            where: { leagueRegistrationId: existingRegistration.id },
+          await this.settleLeagueEntryWithCoins(
+            userId,
+            leagueId,
+            existingRegistration.id,
+            entryFeeCoinsRejoin,
+          );
+          return this.prisma.leagueRegistration.findUniqueOrThrow({
+            where: { id: existingRegistration.id },
+            include: regInclude,
           });
-          if (!existingPayment) {
-            await (this.prisma as any).payment.create({
-              data: {
-                leagueRegistrationId: existingRegistration.id,
-                amountCents: entryFeeCentsRejoin,
-                currency: 'usd',
-                status: 'PENDING',
-              },
-            });
-          } else if (existingPayment.status !== 'PENDING') {
-            await (this.prisma as any).payment.update({
-              where: { id: existingPayment.id },
-              data: { status: 'PENDING', paidAt: null, stripePaymentIntentId: null },
-            });
-          }
-          const { clientSecret } =
-            await this.paymentService.createPaymentIntentForLeagueRegistration(
-              existingRegistration.id,
-              entryFeeCentsRejoin,
-              'usd',
-              userId,
-            );
-          return {
-            registration: updated,
-            clientSecret,
-            amountCents: entryFeeCentsRejoin,
-          };
         }
 
         return updated;
       }
 
-      const entryFeeCentsForCheck =
-        league.entryFeeCentsAtCreation ?? league.seasonTier?.entryFeeCents ?? 0;
-      if (entryFeeCentsForCheck > 0) {
+      const entryFeeCoinsForCheck =
+        league.entryFeeCoinsAtCreation ?? league.seasonTier?.entryFeeCoins ?? 0;
+      if (entryFeeCoinsForCheck > 0) {
         const paid = await (this.prisma as any).payment.findFirst({
           where: {
             leagueRegistrationId: existingRegistration.id,
@@ -2143,21 +2174,12 @@ export class LeaguesService {
         });
         if (!paid) {
           await this.assertLeagueRegistrationSkillAndDivisionEligibility(userId, league);
-
-          // Ensure a PENDING Payment record exists for webhook to update (e.g. if first attempt failed after creating reg)
-          const existingPayment = await (this.prisma as any).payment.findFirst({
-            where: { leagueRegistrationId: existingRegistration.id },
-          });
-          if (!existingPayment) {
-            await (this.prisma as any).payment.create({
-              data: {
-                leagueRegistrationId: existingRegistration.id,
-                amountCents: entryFeeCentsForCheck,
-                currency: 'usd',
-                status: 'PENDING',
-              },
-            });
-          }
+          await this.settleLeagueEntryWithCoins(
+            userId,
+            leagueId,
+            existingRegistration.id,
+            entryFeeCoinsForCheck,
+          );
           const regWithInclude = await this.prisma.leagueRegistration.findUnique({
             where: { id: existingRegistration.id },
             include: {
@@ -2169,18 +2191,7 @@ export class LeaguesService {
           if (!regWithInclude) {
             throw new ConflictException('You are already registered for this league');
           }
-          const { clientSecret } =
-            await this.paymentService.createPaymentIntentForLeagueRegistration(
-              existingRegistration.id,
-              entryFeeCentsForCheck,
-              'usd',
-              userId,
-            );
-          return {
-            registration: regWithInclude,
-            clientSecret,
-            amountCents: entryFeeCentsForCheck,
-          };
+          return regWithInclude;
         }
       }
       throw new ConflictException('You are already registered for this league');
@@ -2232,9 +2243,9 @@ export class LeaguesService {
       }
     }
 
-    const baseEntryFeeCents =
-      league.entryFeeCentsAtCreation ??
-      league.seasonTier?.entryFeeCents ??
+    const baseEntryFeeCoins =
+      league.entryFeeCoinsAtCreation ??
+      league.seasonTier?.entryFeeCoins ??
       0;
 
     const userRow = await this.prisma.user.findUnique({
@@ -2250,7 +2261,7 @@ export class LeaguesService {
       throw new BadRequestException('This league requires a promotional card');
     }
 
-    let entryFeeCents = baseEntryFeeCents;
+    let entryFeeCoins = baseEntryFeeCoins;
     let promotionalCardInstanceId: string | undefined;
 
     if (promoId) {
@@ -2273,13 +2284,13 @@ export class LeaguesService {
         userRow.skillTier,
       );
       promotionalCardInstanceId = card.id;
-      entryFeeCents = this.promotionalCardsService.computeNetEntryFee(
-        baseEntryFeeCents,
-        card.valueCents,
+      entryFeeCoins = this.promotionalCardsService.computeNetEntryFee(
+        baseEntryFeeCoins,
+        card.valueCoins,
       );
     }
 
-    if (entryFeeCents === 0) {
+    if (entryFeeCoins === 0) {
       if (promotionalCardInstanceId) {
         const registration = await this.prisma.$transaction(async (tx) => {
           const reg = await tx.leagueRegistration.create({
@@ -2313,57 +2324,11 @@ export class LeaguesService {
       return registration;
     }
 
-    if (registerLeagueDto.payWithWallet) {
-      const balance = await this.walletService.getBalance(userId);
-      if (balance >= entryFeeCents) {
-        const registration = await this.prisma.$transaction(async (tx) => {
-          const reg = await tx.leagueRegistration.create({
-            data: {
-              leagueId,
-              userId,
-              status: RegistrationStatus.PENDING,
-              promotionalCardInstanceId,
-            },
-          });
-          if (promotionalCardInstanceId) {
-            await tx.promotionalCardInstance.update({
-              where: { id: promotionalCardInstanceId },
-              data: { status: PromotionalCardInstanceStatus.RESERVED },
-            });
-          }
-          await this.walletService.deductForLeagueEntryInTx(
-            tx,
-            userId,
-            entryFeeCents,
-            reg.id,
-          );
-          await tx.payment.create({
-            data: {
-              leagueRegistrationId: reg.id,
-              amountCents: entryFeeCents,
-              currency: 'usd',
-              status: 'SUCCEEDED' as const,
-              paidAt: new Date(),
-            },
-          });
-          const updated = await tx.leagueRegistration.update({
-            where: { id: reg.id },
-            data: {
-              status: RegistrationStatus.APPROVED,
-              approvedAt: new Date(),
-            },
-            include: regInclude,
-          });
-          if (promotionalCardInstanceId) {
-            await tx.promotionalCardInstance.update({
-              where: { id: promotionalCardInstanceId },
-              data: { status: PromotionalCardInstanceStatus.CONSUMED },
-            });
-          }
-          return updated;
-        });
-        return registration;
-      }
+    const balance = await this.walletService.getBalance(userId);
+    if (balance < entryFeeCoins) {
+      throw new BadRequestException(
+        `Insufficient coins. Entry is ${entryFeeCoins} coins; you have ${balance}.`,
+      );
     }
 
     const registration = await this.prisma.$transaction(async (tx) => {
@@ -2374,7 +2339,6 @@ export class LeaguesService {
           status: RegistrationStatus.PENDING,
           promotionalCardInstanceId,
         },
-        include: regInclude,
       });
       if (promotionalCardInstanceId) {
         await tx.promotionalCardInstance.update({
@@ -2382,31 +2346,39 @@ export class LeaguesService {
           data: { status: PromotionalCardInstanceStatus.RESERVED },
         });
       }
-      return reg;
-    });
-
-    await this.prisma.payment.create({
-      data: {
-        leagueRegistrationId: registration.id,
-        amountCents: entryFeeCents,
-        currency: 'usd',
-        status: 'PENDING' as const,
-      },
-    });
-
-    const { clientSecret, paymentIntentId } =
-      await this.paymentService.createPaymentIntentForLeagueRegistration(
-        registration.id,
-        entryFeeCents,
-        'usd',
+      await this.walletService.deductForLeagueEntryInTx(
+        tx,
         userId,
+        entryFeeCoins,
+        reg.id,
+        leagueId,
       );
-
-    return {
-      registration,
-      clientSecret,
-      amountCents: entryFeeCents,
-    };
+      await tx.payment.create({
+        data: {
+          leagueRegistrationId: reg.id,
+          amountCents: entryFeeCoins,
+          currency: 'COIN',
+          status: 'SUCCEEDED' as const,
+          paidAt: new Date(),
+        },
+      });
+      const updated = await tx.leagueRegistration.update({
+        where: { id: reg.id },
+        data: {
+          status: RegistrationStatus.APPROVED,
+          approvedAt: new Date(),
+        },
+        include: regInclude,
+      });
+      if (promotionalCardInstanceId) {
+        await tx.promotionalCardInstance.update({
+          where: { id: promotionalCardInstanceId },
+          data: { status: PromotionalCardInstanceStatus.CONSUMED },
+        });
+      }
+      return updated;
+    });
+    return registration;
   }
 
   async approveRegistration(registrationId: string) {
@@ -2415,7 +2387,7 @@ export class LeaguesService {
       include: {
         league: {
           include: {
-            seasonTier: { select: { entryFeeCents: true } },
+            seasonTier: { select: { entryFeeCoins: true } },
           },
         },
       },
@@ -2432,11 +2404,11 @@ export class LeaguesService {
       throw new BadRequestException('Registration has already been approved');
     }
 
-    const entryFeeCents =
-      (registration.league as any).entryFeeCentsAtCreation ??
-      (registration.league as any).seasonTier?.entryFeeCents ??
+    const entryFeeCoins =
+      (registration.league as any).entryFeeCoinsAtCreation ??
+      (registration.league as any).seasonTier?.entryFeeCoins ??
       0;
-    if (entryFeeCents > 0) {
+    if (entryFeeCoins > 0) {
       const paid = await (this.prisma as any).payment.findFirst({
         where: {
           leagueRegistrationId: registrationId,
@@ -2489,8 +2461,8 @@ export class LeaguesService {
       select: {
         id: true,
         maxPlayers: true,
-        entryFeeCentsAtCreation: true,
-        seasonTier: { select: { entryFeeCents: true } },
+        entryFeeCoinsAtCreation: true,
+        seasonTier: { select: { entryFeeCoins: true } },
       },
     });
 
@@ -2498,9 +2470,9 @@ export class LeaguesService {
       throw new NotFoundException('League not found');
     }
 
-    const entryFeeCents =
-      league.entryFeeCentsAtCreation ?? league.seasonTier?.entryFeeCents ?? 0;
-    const isPaidLeague = entryFeeCents > 0;
+    const entryFeeCoins =
+      league.entryFeeCoinsAtCreation ?? league.seasonTier?.entryFeeCoins ?? 0;
+    const isPaidLeague = entryFeeCoins > 0;
 
     const approvedCount = await this.prisma.leagueRegistration.count({
       where: {
@@ -2757,13 +2729,11 @@ export class LeaguesService {
       throw new BadRequestException('Refund is only allowed when payment succeeded');
     }
 
-    await this.walletService.addFunds(
+    await this.walletService.refundLeagueEntry(
       registration.userId,
       payment.amountCents,
-      'REFUND',
-      'LeagueRegistration',
       registrationId,
-      { leagueName: (registration.league as { name: string }).name },
+      registration.leagueId,
     );
 
     await this.prisma.payment.update({
@@ -2771,13 +2741,13 @@ export class LeaguesService {
       data: { status: 'REFUNDED' },
     });
 
-    const amountDollars = (payment.amountCents / 100).toFixed(2);
+    const amountCoins = payment.amountCents;
     const leagueName = (registration.league as { name: string }).name;
     await this.notificationsService.create({
       userId: registration.userId,
       type: NotificationType.WALLET_ADJUSTED,
       title: 'Refund issued',
-      body: `You've been refunded $${amountDollars} for "${leagueName}". The amount has been credited to your wallet.`,
+      body: `You've been refunded ${amountCoins} coins for "${leagueName}". The coins have been credited to your wallet.`,
       linkUrl: '/wallet',
     });
 
