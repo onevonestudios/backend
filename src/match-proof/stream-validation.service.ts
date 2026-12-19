@@ -746,7 +746,7 @@ export class StreamValidationService {
     return null;
   }
 
-  private parseYtInitialPlayerResponse(html: string): {
+  private parseYtInitialPlayerResponse(html: string, liveChannel?: string): {
     isLive: boolean;
     title: string | null;
     videoId: string | null;
@@ -805,7 +805,12 @@ export class StreamValidationService {
               ? lenRaw
               : null;
         return {
-          isLive: isLive || isLiveNow,
+          // Archives and premieres can also have isLiveContent set. A mobile
+          // binding needs the current broadcaster, not a recommended video.
+          isLive: liveChannel
+            ? details.channelId === liveChannel && !endRaw &&
+              (isLiveNow || (liveBd?.isLiveNow == null && details.isLive === true))
+            : isLive || isLiveNow,
           title,
           videoId,
           startedAt,
@@ -1805,6 +1810,7 @@ export class StreamValidationService {
   /** Fetch /watch?v=… and return only when the page parses as live. */
   private async youtubeKeylessProbeLiveByVideoId(
     videoId: string,
+    liveChannel?: string,
   ): Promise<{
     isLive: boolean;
     videoId: string;
@@ -1816,12 +1822,12 @@ export class StreamValidationService {
     );
     if (!html) return null;
     const parsed = this.parseYouTubeWatchPage(html);
-    if (!parsed.isLive) return null;
-    const player = this.parseYtInitialPlayerResponse(html);
+    const player = this.parseYtInitialPlayerResponse(html, liveChannel);
+    if (liveChannel ? !player?.isLive : !parsed.isLive) return null;
     return {
       isLive: true,
       videoId: player?.videoId ?? videoId,
-      title: parsed.title,
+      title: liveChannel ? player?.title ?? null : parsed.title,
     };
   }
 
@@ -1829,7 +1835,7 @@ export class StreamValidationService {
    * Keyless live: channel `/live` (redirects to the current broadcast for many channels), then
    * candidate video ids from that HTML, then Atom feed. Uses ytInitialPlayerResponse when present.
    */
-  private async isYouTubeChannelLiveKeyless(channelId: string): Promise<{
+  private async isYouTubeChannelLiveKeyless(channelId: string, strict = false): Promise<{
     isLive: boolean;
     videoId: string | null;
     title: string | null;
@@ -1850,13 +1856,13 @@ export class StreamValidationService {
           this.youtubeResponseFinalUrl(liveRes),
         );
         const parsed = this.parseYouTubeWatchPage(html);
-        const player = this.parseYtInitialPlayerResponse(html);
+        const player = this.parseYtInitialPlayerResponse(html, strict ? cid : undefined);
         const vidInline = player?.videoId ?? idRedirect;
-        if (parsed.isLive && vidInline) {
+        if ((strict ? player?.isLive : parsed.isLive) && vidInline) {
           return {
             isLive: true,
             videoId: vidInline,
-            title: parsed.title,
+            title: strict ? player?.title ?? null : parsed.title,
           };
         }
 
@@ -1864,10 +1870,10 @@ export class StreamValidationService {
         if (idRedirect) tryIds.push(idRedirect);
         for (const id of this.youtubeCandidateVideoIdsFromLiveOrWatchHtml(html)) {
           if (!tryIds.includes(id)) tryIds.push(id);
-          if (tryIds.length >= 14) break;
+          if (tryIds.length >= (strict ? 2 : 14)) break;
         }
         for (const videoId of tryIds) {
-          const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId);
+          const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId, strict ? cid : undefined);
           if (hit) {
             return {
               isLive: true,
@@ -1878,9 +1884,9 @@ export class StreamValidationService {
         }
       }
 
-      const ids = await this.youtubeRecentVideoIdsFromChannelFeed(cid, 20);
+      const ids = await this.youtubeRecentVideoIdsFromChannelFeed(cid, strict ? 2 : 20);
       for (const videoId of ids) {
-        const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId);
+        const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId, strict ? cid : undefined);
         if (hit) {
           return {
             isLive: true,
@@ -1902,7 +1908,7 @@ export class StreamValidationService {
    * Live on a YouTube channel (UC…). Source from {@link YOUTUBE_STREAM_SOURCE}:
    * keyless, data_api, or both (API first, then keyless if not live or API fails).
    */
-  async isYouTubeChannelLive(channelId: string): Promise<{
+  async isYouTubeChannelLive(channelId: string, strict = false): Promise<{
     isLive: boolean;
     videoId: string | null;
     title: string | null;
@@ -1938,17 +1944,30 @@ export class StreamValidationService {
       }
     }
 
-    return this.isYouTubeChannelLiveKeyless(cid);
+    return this.isYouTubeChannelLiveKeyless(cid, strict);
+  }
+
+  async matchesMobileBroadcast(
+    platform: StreamPlatform, archiveId: string, subject: string, videoId?: string | null,
+  ) {
+    if (platform === StreamPlatform.YOUTUBE) {
+      return (!videoId || archiveId === videoId) &&
+        await this.fetchYoutubeVideoOwnerChannelId(archiveId) === subject;
+    }
+    const vod = await this.fetchTwitchVodBroadcaster(archiveId);
+    // Twitch's live stream_id and the archive video id are distinct.
+    return !!vod && vod.userLogin === subject.replace(/^#/, '').toLowerCase() &&
+      (!videoId || vod.streamId === videoId);
   }
 
   private async fetchTwitchVodBroadcaster(
     vodId: string,
-  ): Promise<{ userId: string; userLogin: string } | null> {
+  ): Promise<{ userId: string; userLogin: string; streamId?: string } | null> {
     const auth = await this.getTwitchHelixAuth();
     if (!auth) return null;
     try {
       const vodRes = await axios.get<{
-        data: Array<{ user_id?: string; user_login?: string }>;
+        data: Array<{ user_id?: string; user_login?: string; stream_id?: string }>;
       }>('https://api.twitch.tv/helix/videos', {
         params: { id: vodId },
         headers: {
@@ -1962,6 +1981,7 @@ export class StreamValidationService {
       return {
         userId: String(vod.user_id),
         userLogin: (vod.user_login ?? '').toLowerCase(),
+        streamId: vod.stream_id,
       };
     } catch {
       return null;

@@ -167,6 +167,9 @@ describe('MatchRoomService — startMatch', () => {
       roomCode,
       status: MatchRoomStatus.ACTIVE,
       matchStartedAt: null,
+      mobileLobbyRevision: 2,
+      mobileLobbyConfirmedP1: true,
+      mobileLobbyConfirmedP2: true,
       player1Side: 'HOME',
       player2Side: 'AWAY',
       player1KitColor: '#FFFFFF',
@@ -194,6 +197,7 @@ describe('MatchRoomService — startMatch', () => {
       {} as any,
       { get: jest.fn() } as any,
     );
+    prisma.$transaction = jest.fn(fn => fn(prisma));
     const snapshot = {
       atLeastOneActivated: true,
       atLeastOneLive: true,
@@ -235,10 +239,9 @@ describe('MatchRoomService — startMatch', () => {
     ['STREAM_NOT_LIVE', { atLeastOneLive: false }],
     ['STREAM_NOT_STABLE', { streamStable: false }],
     ['STREAM_SETUP_DEADLINE', { streamSetupExpired: true }],
-  ] as const)('blocks FC Mobile kickoff on %s', async (code, override) => {
+  ] as const)('blocks console kickoff on %s', async (code, override) => {
     const { service, prisma, probe, snapshot } = deps();
     prisma.matchRoom.findUnique.mockResolvedValue(activeRoom());
-    prisma.mobileDailyMatch.findUnique.mockResolvedValue({ matchId: 'match-id-1' });
     probe.mockResolvedValueOnce({ ...snapshot, ...override } as any);
 
     await expect(service.startMatch(roomCode, p1)).rejects.toMatchObject({
@@ -248,17 +251,47 @@ describe('MatchRoomService — startMatch', () => {
     expect(prisma.match.update).not.toHaveBeenCalled();
   });
 
-  it('starts FC Mobile with one stable live stream and records the title signal', async () => {
-    const { service, prisma, streamGate } = deps();
+  it.each([undefined, 1])('rejects stale or missing revision %s before probing', async revision => {
+    const { service, prisma } = deps();
     prisma.matchRoom.findUnique.mockResolvedValue(activeRoom());
     prisma.mobileDailyMatch.findUnique.mockResolvedValue({ matchId: 'match-id-1' });
-    await expect(service.startMatch(roomCode, p1)).resolves.toEqual(
+    await expect(service.startMatch(roomCode, p1, revision)).rejects.toThrow(/invitation/);
+    expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('requires both confirmations for mobile side selection and guards concurrent changes', async () => {
+    const { service, prisma } = deps();
+    const room = activeRoom({ player1Side: null });
+    room.match.mobileDailyMatch = { matchId: room.match.id };
+    prisma.matchRoom.findUnique.mockResolvedValue(room);
+    const save = () => service.setStreamPresentationForRoom(roomCode, p1, { kitColor: 'Blue', mobileLobbyRevision: 2 });
+    room.mobileLobbyConfirmedP2 = false;
+    await expect(save()).rejects.toThrow(/invitation/);
+    room.mobileLobbyConfirmedP2 = true;
+    prisma.matchRoom.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(save()).rejects.toThrow(/changed/);
+    await expect(save()).resolves.toEqual({ updated: true });
+  });
+
+  it('starts FC Mobile on one live stream and records evidence only for the probed revision', async () => {
+    const { service, prisma, streamGate } = deps();
+    const streams = [{ playerId: p2, platform: 'TWITCH' as const, subject: 'player', videoId: null }];
+    jest.spyOn(streamGate, 'assertMobileKickoffAllowed').mockResolvedValue({
+      streamTitleHadRoomOrVerificationToken: true, streams,
+    });
+    prisma.matchRoom.findUnique.mockResolvedValue(activeRoom());
+    prisma.mobileDailyMatch.findUnique.mockResolvedValue({ matchId: 'match-id-1' });
+    prisma.matchRoom.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.startMatch(roomCode, p1, 2)).rejects.toThrow(/changed/);
+    expect(prisma.match.update).not.toHaveBeenCalled();
+    await expect(service.startMatch(roomCode, p1, 2)).resolves.toEqual(
       expect.objectContaining({ startedAt: expect.any(Date) }),
     );
-    expect(streamGate.assertKickoffAllowed).toHaveBeenCalledWith(roomCode);
+    expect(streamGate.assertKickoffAllowed).not.toHaveBeenCalled();
     expect(prisma.matchRoom.updateMany).toHaveBeenCalledWith({
-      where: { id: 'room-id-1', matchStartedAt: null },
-      data: { matchStartedAt: expect.any(Date), kickoffStreamTitleHadToken: true },
+      where: expect.objectContaining({ id: 'room-id-1', matchStartedAt: null, mobileLobbyRevision: 2 }),
+      data: { matchStartedAt: expect.any(Date), kickoffStreamTitleHadToken: true,
+        mobileStreamEvidence: { streams, gaps: [], startedAt: expect.any(String) } },
     });
   });
 

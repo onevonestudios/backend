@@ -119,6 +119,17 @@ export class OllamaVisionService {
     return this.ollama !== null;
   }
 
+  async reviewMobileFrames(prompt: string, images: string[]) {
+    if (!this.ollama) throw new Error('VISION_UNAVAILABLE');
+    const response = await this.ollama.chat({
+      model: this.model,
+      format: 'json',
+      options: { temperature: 0 },
+      messages: [{ role: 'user', content: prompt, images }],
+    });
+    return { model: response.model, raw: response.message.content };
+  }
+
   /**
    * Quick local brightness/variance check — same logic as VodScoreVisionService
    * to skip the Ollama call for black transitions or flat loading screens.

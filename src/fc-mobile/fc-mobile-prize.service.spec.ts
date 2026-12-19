@@ -6,6 +6,10 @@ import {
   MobilePrizeStatus,
 } from '@prisma/client';
 import { FcMobilePrizeService } from './fc-mobile-prize.service';
+import type { CoinService } from '../coins/coin.service';
+import type { PrismaService } from '../database/prisma.service';
+import type { FcMobileConfigService } from './fc-mobile-config.service';
+import { approval, mobileFixture } from './fc-mobile-integrity.fixture';
 import {
   DEFAULT_MOBILE_PLAY_CONFIG,
   MobilePlayConfigValues,
@@ -19,14 +23,44 @@ const AFTER_DAY = new Date('2026-12-15T23:30:00Z');
 const AFTER_DAY_CUTOFF = new Date('2026-12-16T23:30:00Z');
 const AFTER_MONTH = new Date('2027-01-01T01:00:00Z');
 
-const row = (userId: string, points: number, wins = 0) => ({
+const row = (
+  userId: string,
+  points: number,
+  wins = Math.floor(points / 3),
+) => ({
   userId,
   points,
   wins,
-  goalsFor: 0,
+  draws: points - wins * 3,
+  losses: 0,
+  played: points - wins * 2,
+  goalsFor: wins,
   goalsAgainst: 0,
   lastPointsAt: null,
 });
+
+// Supply the matching ledger: 1-0 wins and scoreless draws vs non-pass holders.
+function ledger(rows: ReturnType<typeof row>[]) {
+  const standings = [...rows];
+  const matches: ReturnType<typeof mobileFixture>[] = [];
+  for (const player of rows) {
+    for (let i = 0; i < player.played; i++) {
+      const win = i < player.wins;
+      const opponent = `guest-${matches.length}`;
+      const dm = mobileFixture(win ? 1 : 0, 0);
+      dm.matchId = `match-${matches.length}`;
+      dm.player1Id = dm.match.player1Id = player.userId;
+      dm.player2Id = dm.match.player2Id = opponent;
+      matches.push(dm);
+      standings.push(
+        win
+          ? { ...row(opponent, 0), losses: 1, played: 1, goalsAgainst: 1 }
+          : row(opponent, 1),
+      );
+    }
+  }
+  return { standings, matches };
+}
 
 function createHarness(
   opts: {
@@ -38,53 +72,144 @@ function createHarness(
   } = {},
 ) {
   const kind = opts.kind ?? DAY;
-  const period: any = {
+  const period = {
     id: 'period-1',
     kind,
     periodStart: kind === DAY ? DAY_START : MONTH_START,
-    status: MobilePrizeStatus.OPEN,
+    status: MobilePrizeStatus.OPEN as MobilePrizeStatus,
     prizePoolCoins: 0,
     payouts: null,
     closedAt: null,
   };
   const passDays = Object.entries(opts.passDays ?? {});
-  const audits: any[] = [];
-  const prisma: any = {
-    $queryRaw: jest.fn(async () => []),
+  const { standings, matches } = ledger(opts.standings ?? []);
+  const audits: { action: AuditAction }[] = [];
+  const prisma = {
+    $queryRaw: jest.fn(() => []),
     mobilePrizePeriod: {
-      findUnique: jest.fn(async () => ({ ...period })),
-      findUniqueOrThrow: jest.fn(async () => ({ ...period })),
-      findMany: jest.fn(async () =>
+      findUnique: jest.fn(() => ({ ...period })),
+      findUniqueOrThrow: jest.fn(() => ({ ...period })),
+      findMany: jest.fn(() =>
         period.status === MobilePrizeStatus.OPEN ? [{ ...period }] : [],
       ),
-      update: jest.fn(async ({ data }: any) => Object.assign(period, data)),
+      update: jest.fn(({ data }: { data: object }) =>
+        Object.assign(period, data),
+      ),
     },
-    mobileStanding: { findMany: jest.fn(async () => opts.standings ?? []) },
+    mobileStanding: { findMany: jest.fn(() => standings) },
+    mobileDailyMatch: { findMany: jest.fn(() => matches) },
+    user: { findMany: jest.fn(() => []) },
     mobileDayPass: {
-      findMany: jest.fn(async () => passDays.map(([userId]) => ({ userId }))),
-      groupBy: jest.fn(async () =>
+      findMany: jest.fn(() => passDays.map(([userId]) => ({ userId }))),
+      groupBy: jest.fn(() =>
         passDays.map(([userId, days]) => ({ userId, _count: { _all: days } })),
       ),
     },
-    auditLog: { create: jest.fn(async ({ data }: any) => audits.push(data)) },
-    $transaction: jest.fn(async (fn: any) => fn(prisma)),
+    auditLog: {
+      create: jest.fn(({ data }: { data: { action: AuditAction } }) =>
+        audits.push(data),
+      ),
+    },
+    $transaction: jest.fn((fn: (tx: unknown) => unknown): unknown =>
+      fn(prisma),
+    ),
   };
-  const coins: any = {
-    ensurePrizeCovered: jest.fn(async () => undefined),
-    creditPrize: jest.fn(async () => ({ balanceCoins: 0, postingId: 'p' })),
-    releaseSurplus: jest.fn(async () => ({ surplusCoins: 0, postingId: null })),
+  const coins = {
+    ensurePrizeCovered: jest.fn(() => undefined),
+    creditPrize: jest.fn(() => ({ balanceCoins: 0, postingId: 'p' })),
+    releaseSurplus: jest.fn(() => ({ surplusCoins: 0, postingId: null })),
   };
-  const config: any = {
-    get: jest.fn(async () => ({
+  const config = {
+    get: jest.fn(() => ({
       ...DEFAULT_MOBILE_PLAY_CONFIG,
       ...opts.config,
     })),
   };
-  const service = new FcMobilePrizeService(prisma, coins, config);
-  return { service, coins, period, audits };
+  const service = new FcMobilePrizeService(
+    prisma as unknown as PrismaService,
+    coins as unknown as CoinService,
+    config as unknown as FcMobileConfigService,
+  );
+  return { service, coins, period, audits, matches, standings, prisma };
 }
 
 describe('FcMobilePrizeService', () => {
+  it.each([DAY, MONTH])(
+    'holds %s manual and cron payouts until review and score reconciliation',
+    async (kind) => {
+      const { service, period, coins, matches, prisma } = createHarness({
+        kind,
+        standings: [row('a', 3)],
+        passDays: { a: 31 },
+      });
+      const dm = matches[0];
+      const room = dm.match.matchRoom!;
+      const result = dm.match.result!;
+      room.mobileStreamEvidence = {};
+      room.review = { ...approval, decision: 'INFO_REQUESTED' };
+      result.dispute = { status: 'PENDING', resolvedBy: null };
+      const now = new Date('2027-01-03T00:00:00Z');
+      const close = () => service.closePeriod(period.id, 'admin', now);
+      expect(await service.adminSummary(period.id)).toMatchObject({
+        pendingDisputes: 1,
+        integrity: {
+          blocked: true,
+          blockers: [{ matchId: dm.matchId, reason: 'DISPUTED' }],
+        },
+      });
+      await expect(close()).rejects.toThrow('blocked');
+      expect(await service.closeDuePeriods(now)).toBe(0);
+      result.dispute = null;
+      await expect(close()).rejects.toThrow('blocked');
+      room.review = null;
+      await expect(close()).rejects.toThrow('blocked');
+      room.review = approval;
+      result.confirmedBy = 'admin';
+      dm.awardedP1Score = 2;
+      await expect(close()).rejects.toThrow('blocked');
+      dm.awardedP1Score = 1;
+      dm.pointsAwardedAt = null;
+      await expect(close()).rejects.toThrow('blocked');
+      expect(period.status).toBe('OPEN');
+      expect(coins.ensurePrizeCovered).not.toHaveBeenCalled();
+      expect(coins.releaseSurplus).not.toHaveBeenCalled();
+      expect(coins.creditPrize).not.toHaveBeenCalled();
+      dm.pointsAwardedAt = now;
+      expect(await service.closeDuePeriods(now)).toBe(1);
+      expect(coins.creditPrize).toHaveBeenCalledTimes(1);
+      expect(prisma.mobileDailyMatch.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            pairedAt:
+              kind === DAY
+                ? {
+                    gte: new Date('2026-12-14T23:00:00Z'),
+                    lt: new Date('2026-12-15T23:00:00Z'),
+                  }
+                : {
+                    gte: new Date('2026-11-30T23:00:00Z'),
+                    lt: new Date('2026-12-31T23:00:00Z'),
+                  },
+          },
+        }),
+      );
+    },
+  );
+
+  it('blocks orphan standings and missing matches before funding', async () => {
+    const { service, period, coins, matches } = createHarness({
+      standings: [row('a', 3)],
+    });
+    matches.length = 0;
+    expect(
+      (await service.adminSummary(period.id)).integrity?.mismatchedUserIds,
+    ).toContain('a');
+    await expect(
+      service.closePeriod(period.id, 'admin', AFTER_DAY),
+    ).rejects.toThrow('blocked');
+    expect(coins.ensurePrizeCovered).not.toHaveBeenCalled();
+  });
+
   it('pays the fixed daily prizes to the top 10 pass holders, funded by the house', async () => {
     const standings = [
       row('no-pass', 30, 10),
@@ -236,7 +361,7 @@ describe('FcMobilePrizeService', () => {
     expect(period.status).toBe(MobilePrizeStatus.CLOSED);
     expect(audits[0]).toMatchObject({
       actorId: 'a',
-      details: expect.objectContaining({ closedBy: 'SYSTEM' }),
+      details: { closedBy: 'SYSTEM' },
     });
     expect(
       audits.some((a) => a.action === AuditAction.FC_MOBILE_PERIOD_CLOSED),

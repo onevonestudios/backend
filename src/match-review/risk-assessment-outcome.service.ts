@@ -49,6 +49,14 @@ export class RiskAssessmentOutcomeService {
     normalizedScore: number,
     action: RiskAction,
   ): Promise<void> {
+    // A delayed risk event must never bypass the pilot's human decision gate.
+    if (action === RiskAction.AUTO_APPROVE || action === RiskAction.SOFT_FLAG) {
+      const room = await this.prisma.matchRoom.findUnique({
+        where: { id: matchRoomId },
+        select: { mobileStreamEvidence: true },
+      });
+      if (room?.mobileStreamEvidence != null) action = RiskAction.HARD_FLAG;
+    }
     if (action === RiskAction.AUTO_APPROVE) {
       if (await this.vodPipelineGate.shouldDeferMatchFinalization(matchRoomId)) {
         this.logger.log(

@@ -13,6 +13,7 @@ import { StreamValidationService } from '../match-proof/stream-validation.servic
 import { VodAnalysisQueueService } from '../match-proof/vod-analysis-queue.service';
 import { MatchRoomStreamGateService } from './match-room-stream-gate.service';
 import {
+  type MatchRoom,
   MatchRoomStatus,
   MatchStatus,
   ResultStatus,
@@ -27,6 +28,7 @@ import {
 } from '@prisma/client';
 import type { MatchRoomSideDto } from './dto/set-stream-presentation.dto';
 import { unstartedCancelForfeit } from './unstarted-cancel.util';
+import { holdMobileScore, redactSealedScores } from './mobile-score-report';
 import { MATCH_ROOM_JOIN_WINDOW_MINUTES, FORFEIT_WINDOW_MINUTES } from '../common/constants/match-room.constants';
 import { FC_MOBILE_GAME_VERSION } from '../fc-mobile/fc-mobile.helpers';
 import {
@@ -401,7 +403,7 @@ export class MatchRoomService {
 
     const reloaded = await this.loadRoomForReplayEnrichment(roomCode);
     if (!reloaded) throw new NotFoundException('Room not found');
-    return this.enrichRoomWithReplayUrls(reloaded, { bypassCache: true });
+    return this.enrichRoomWithReplayUrls(redactSealedScores(reloaded), { bypassCache: true });
   }
 
   /**
@@ -989,7 +991,7 @@ export class MatchRoomService {
     };
   }
 
-  async startMatch(roomCode: string, userId: string) {
+  async startMatch(roomCode: string, userId: string, mobileLobbyRevision?: number) {
     const room = await this.prisma.matchRoom.findUnique({
       where: { roomCode },
       include: {
@@ -1016,7 +1018,22 @@ export class MatchRoomService {
       );
     }
 
+    if (await this.isFcMobileMatch(match.id)) {
+      this.assertMobileLobby(room, mobileLobbyRevision);
+      return this.startMatchInternal(room, room.mobileLobbyRevision);
+    }
     return this.startMatchInternal(room);
+  }
+
+  private assertMobileLobby(room: {
+    mobileLobbyRevision: number;
+    mobileLobbyConfirmedP1: boolean;
+    mobileLobbyConfirmedP2: boolean;
+  }, revision?: number) {
+    if (!revision || room.mobileLobbyRevision !== revision ||
+        !room.mobileLobbyConfirmedP1 || !room.mobileLobbyConfirmedP2) {
+      throw new BadRequestException('Both players must confirm the current FC Mobile invitation.');
+    }
   }
 
   private async isFcMobileMatch(matchId: string): Promise<boolean> {
@@ -1033,30 +1050,57 @@ export class MatchRoomService {
    * (two clients click, or client + cron) only produce one authoritative start.
    */
   private async startMatchInternal(
-    room: {
-      id: string;
-      roomCode: string;
+    room: Pick<MatchRoom,
+      'id' | 'roomCode' | 'player1StreamActivatedAt' | 'player2StreamActivatedAt' |
+      'player1Side' | 'player2Side' | 'player1KitColor' | 'player2KitColor'
+    > & {
       match: { id: string };
     },
+    mobileRevision?: number,
   ): Promise<{ startedAt: Date }> {
-    const { streamTitleHadRoomOrVerificationToken } =
+    if (mobileRevision !== undefined && room.player1Side === room.player2Side) {
+      throw new BadRequestException('Choose different home and away sides.');
+    }
+    const mobile = mobileRevision !== undefined
+      ? await this.streamGate.assertMobileKickoffAllowed(room.roomCode)
+      : null;
+    const { streamTitleHadRoomOrVerificationToken } = mobile ??
       await this.streamGate.assertKickoffAllowed(room.roomCode);
     const now = new Date();
-    const started = await this.prisma.matchRoom.updateMany({
-      where: { id: room.id, matchStartedAt: null },
-      data: {
-        matchStartedAt: now,
-        kickoffStreamTitleHadToken: streamTitleHadRoomOrVerificationToken,
-      } as Prisma.MatchRoomUpdateManyMutationInput,
-    });
-    if (started.count === 0) {
-      throw new BadRequestException('Match already started');
-    }
-
-    await this.prisma.match.update({
-      where: { id: room.match.id },
-      data: { status: MatchStatus.IN_PROGRESS },
-    });
+    const persist = async (db: Prisma.TransactionClient) => {
+      const started = await db.matchRoom.updateMany({
+        where: {
+          id: room.id, matchStartedAt: null,
+          ...(mobile && {
+            status: MatchRoomStatus.ACTIVE, matchEndedAt: null,
+            mobileLobbyRevision: mobileRevision,
+            mobileLobbyConfirmedP1: true, mobileLobbyConfirmedP2: true,
+            player1Side: room.player1Side, player2Side: room.player2Side,
+            player1KitColor: room.player1KitColor, player2KitColor: room.player2KitColor,
+            player1StreamActivatedAt: room.player1StreamActivatedAt,
+            player2StreamActivatedAt: room.player2StreamActivatedAt,
+            playerAJoinedAt: { not: null }, playerBJoinedAt: { not: null },
+            OR: [{ streamSetupDeadlineAt: null }, { streamSetupDeadlineAt: { gt: now } }],
+          }),
+        },
+        data: {
+          matchStartedAt: now,
+          kickoffStreamTitleHadToken: streamTitleHadRoomOrVerificationToken,
+          ...(mobile && {
+            mobileStreamEvidence: { startedAt: now.toISOString(), streams: mobile.streams, gaps: [] },
+          }),
+        },
+      });
+      if (!started.count) {
+        throw new BadRequestException(mobile ? 'Room changed or setup expired. Refresh before kickoff.' : 'Match already started');
+      }
+      await db.match.update({
+        where: { id: room.match.id, ...(mobile && { status: MatchStatus.ROOM_ACTIVE }) },
+        data: { status: MatchStatus.IN_PROGRESS },
+      });
+    };
+    if (mobile) await this.prisma.$transaction(persist);
+    else await persist(this.prisma);
 
     this.gateway.emitToRoom(room.roomCode, 'room:match-started', {
       roomCode: room.roomCode,
@@ -1110,11 +1154,16 @@ export class MatchRoomService {
         playerAJoinedAt: true,
         playerBJoinedAt: true,
         streamGateLiveSince: true,
+        mobileLobbyRevision: true,
+        mobileLobbyConfirmedP1: true,
+        mobileLobbyConfirmedP2: true,
+        player1StreamActivatedAt: true,
+        player2StreamActivatedAt: true,
         player1Side: true,
         player2Side: true,
         player1KitColor: true,
         player2KitColor: true,
-        match: { select: { id: true } },
+        match: { select: { id: true, mobileDailyMatch: { select: { matchId: true } } } },
       },
     });
 
@@ -1135,7 +1184,9 @@ export class MatchRoomService {
       }
 
       try {
-        await this.startMatchInternal(room);
+        const mobile = !!room.match.mobileDailyMatch;
+        if (mobile) this.assertMobileLobby(room, room.mobileLobbyRevision);
+        await this.startMatchInternal(room, mobile ? room.mobileLobbyRevision : undefined);
         this.logger.log(
           `Auto-started room ${room.roomCode} for match ${room.match.id} after ${AUTO_START_READY_DELAY_MINUTES}m ready delay`,
         );
@@ -1166,7 +1217,7 @@ export class MatchRoomService {
     if (!room.matchStartedAt) {
       throw new BadRequestException('Match has not started yet');
     }
-    if (room.matchEndedAt) {
+    if (room.matchEndedAt && room.mobileStreamEvidence == null) {
       throw new BadRequestException('Match already ended');
     }
 
@@ -1193,6 +1244,62 @@ export class MatchRoomService {
         player2ConfirmedP2Score: player2Score,
         player2ScoreConfirmedAt: now,
       };
+
+    if (room.mobileStreamEvidence != null) {
+      // Both devices can still be displaying the in-play form. Only the winner
+      // opens the window; the other request is a normal second report.
+      const opened = !room.matchEndedAt && await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.matchRoom.updateMany({
+          where: {
+            id: room.id,
+            status: MatchRoomStatus.ACTIVE,
+            matchEndedAt: null,
+            player1ScoreConfirmedAt: null,
+            player2ScoreConfirmedAt: null,
+          },
+          data: {
+            matchEndedAt: now,
+            proofDeadline,
+            scoreAgreementStatus: ScoreAgreementStatus.PENDING,
+            scoreConfirmationDeadline,
+            ...confirmData,
+          },
+        });
+        if (!count) return false;
+        await tx.match.update({
+          where: { id: match.id, status: MatchStatus.IN_PROGRESS },
+          data: { status: MatchStatus.PENDING_PROOF },
+        });
+        return true;
+      });
+      if (!opened) {
+        return this.confirmScoreForRoom(roomCode, userId, player1Score, player2Score);
+      }
+
+      this.gateway.emitToRoom(roomCode, 'room:match-ended', {
+        roomCode,
+        matchId: match.id,
+        endedAt: now.toISOString(),
+        proofDeadline: proofDeadline.toISOString(),
+        scoreConfirmationDeadline: scoreConfirmationDeadline.toISOString(),
+        [isPlayer1 ? 'player1ScoreConfirmedAt' : 'player2ScoreConfirmedAt']: now.toISOString(),
+      });
+      this.gateway.broadcastToScoresFeed('scores:match-ended', { matchId: match.id });
+      try {
+        await Promise.all([
+          this.ensureImplicitTwitchStreamsFromActivation(room),
+          this.ensureImplicitYouTubeStreamsFromActivation(room),
+        ]);
+      } catch (error) {
+        this.logger.error(`Stream setup failed for ended room ${room.id}`, error);
+      } finally {
+        this.eventEmitter.emit(
+          'match.room.ended',
+          new MatchRoomEndedEvent(match.id, roomCode, room.id),
+        );
+      }
+      return { endedAt: now, proofDeadline, scoreConfirmationDeadline };
+    }
 
     await this.prisma.matchRoom.update({
       where: { id: room.id },
@@ -1323,6 +1430,40 @@ export class MatchRoomService {
         player2ConfirmedP2Score: player2Score,
         player2ScoreConfirmedAt: now,
       };
+
+    if (room.mobileStreamEvidence != null) {
+      if (!room.scoreConfirmationDeadline || room.scoreConfirmationDeadline <= now) {
+        await this.expireScoreConfirmationIfNeeded(room);
+        throw new BadRequestException('The score reporting window has closed');
+      }
+      const agrees = isPlayer1
+        ? room.player2ConfirmedP1Score === player1Score && room.player2ConfirmedP2Score === player2Score
+        : room.player1ConfirmedP1Score === player1Score && room.player1ConfirmedP2Score === player2Score;
+      await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.matchRoom.updateMany({
+          where: {
+            id: room.id,
+            status: MatchRoomStatus.ACTIVE,
+            scoreAgreementStatus: ScoreAgreementStatus.PENDING,
+            scoreConfirmationDeadline: { gt: new Date() },
+            player1ScoreConfirmedAt: isPlayer1 ? null : { not: null },
+            player2ScoreConfirmedAt: isPlayer1 ? { not: null } : null,
+          },
+          data: {
+            ...confirmData,
+            scoreAgreementStatus: agrees ? ScoreAgreementStatus.AGREED : ScoreAgreementStatus.DISPUTED,
+            ...(agrees && { livePlayer1Score: player1Score, livePlayer2Score: player2Score }),
+          },
+        });
+        if (!count) throw new BadRequestException('Score reporting already closed');
+        await holdMobileScore(tx, room.id, agrees ? 'Mobile scores agree' : 'Mobile scores differ');
+      });
+      // Agreement is evidence, not a result. Keep VOD processing active.
+      this.gateway.emitToRoom(roomCode, 'room:score-confirmed', {
+        roomCode, userId, isPlayer1, reviewPending: true,
+      });
+      return { status: 'under_review', message: 'Score reports submitted for human review.' };
+    }
 
     await this.prisma.matchRoom.update({
       where: { id: room.id },
@@ -1516,14 +1657,26 @@ export class MatchRoomService {
       return;
     }
 
-    this.logger.log(
-      `Score confirmation deadline expired for room ${room.roomCode} — enqueuing VOD`,
-    );
-    await this.prisma.matchRoom.update({
-      where: { id: room.id },
-      data: { scoreAgreementStatus: ScoreAgreementStatus.DISPUTED },
+    const enqueue = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.matchRoom.updateMany({
+        where: {
+          id: room.id,
+          scoreAgreementStatus: ScoreAgreementStatus.PENDING,
+          scoreConfirmationDeadline: { lte: new Date() },
+        },
+        data: { scoreAgreementStatus: ScoreAgreementStatus.DISPUTED },
+      });
+      if (!count) return false;
+      const current = await tx.matchRoom.findUniqueOrThrow({
+        where: { id: room.id },
+        select: { mobileStreamEvidence: true },
+      });
+      if (current.mobileStreamEvidence == null) return true;
+      await holdMobileScore(tx, room.id, 'Mobile score reporting timed out');
+      // The mobile queue upsert recovers missing jobs without resetting active ones.
+      return true;
     });
-    await this.vodAnalysisQueue.enqueueForRoom(room.id);
+    if (enqueue) await this.vodAnalysisQueue.enqueueForRoom(room.id);
   }
 
   async submitStreamForRoom(
@@ -1607,7 +1760,7 @@ export class MatchRoomService {
   async setStreamPresentationForRoom(
     roomCode: string,
     userId: string,
-    body: { side?: MatchRoomSideDto; kitColor?: string },
+    body: { side?: MatchRoomSideDto; kitColor?: string; mobileLobbyRevision?: number },
   ): Promise<{ updated: boolean }> {
     const room = await this.prisma.matchRoom.findUnique({
       where: { roomCode },
@@ -1615,9 +1768,12 @@ export class MatchRoomService {
         id: true,
         matchStartedAt: true,
         matchEndedAt: true,
+        mobileLobbyRevision: true,
+        mobileLobbyConfirmedP1: true,
+        mobileLobbyConfirmedP2: true,
         player1Side: true,
         player2Side: true,
-        match: { select: { player1Id: true, player2Id: true } },
+        match: { select: { player1Id: true, player2Id: true, mobileDailyMatch: { select: { matchId: true } } } },
       },
     });
     if (!room) throw new NotFoundException('Room not found');
@@ -1661,6 +1817,20 @@ export class MatchRoomService {
     }
     if (Object.keys(data).length === 0) {
       return { updated: false };
+    }
+    if (match.mobileDailyMatch) {
+      this.assertMobileLobby(room, body.mobileLobbyRevision);
+      const updated = await this.prisma.matchRoom.updateMany({
+        where: {
+          id: room.id, status: MatchRoomStatus.ACTIVE, matchStartedAt: null, matchEndedAt: null,
+          mobileLobbyRevision: room.mobileLobbyRevision,
+          mobileLobbyConfirmedP1: true, mobileLobbyConfirmedP2: true,
+          ...(body.side && { player1Side: room.player1Side, player2Side: room.player2Side }),
+        },
+        data: data as Prisma.MatchRoomUpdateManyMutationInput,
+      });
+      if (!updated.count) throw new BadRequestException('Lobby or side changed. Refresh and try again.');
+      return { updated: true };
     }
     await this.prisma.matchRoom.update({
       where: { id: room.id },
@@ -1779,7 +1949,7 @@ export class MatchRoomService {
       if (!reloaded) throw new NotFoundException('Room not found');
       room = reloaded;
     }
-    const enriched = await this.enrichRoomWithReplayUrls(room, {
+    const enriched = await this.enrichRoomWithReplayUrls(redactSealedScores(room), {
       bypassCache: !!room.matchEndedAt,
     });
     if (viewerUserId) {
@@ -1935,7 +2105,7 @@ export class MatchRoomService {
     }
 
     if (!room) return null;
-    return this.attachReplayUrlsToRoom(room);
+    return this.attachReplayUrlsToRoom(redactSealedScores(room));
   }
 
   async getRoomForfeitDetail(matchId: string) {
@@ -2475,6 +2645,7 @@ export class MatchRoomService {
       where: {
         status: { in: [MatchRoomStatus.WAITING, MatchRoomStatus.ACTIVE] },
         expiresAt: { lte: now },
+        NOT: { mobileStreamEvidence: { not: Prisma.DbNull }, matchEndedAt: { not: null } },
         forfeitType: RoomForfeitType.NONE,
       },
       select: {
@@ -2484,6 +2655,7 @@ export class MatchRoomService {
         expiresAt: true,
         createdAt: true,
         streamSetupDeadlineAt: true,
+        mobileStreamEvidence: true,
         matchStartedAt: true,
         matchEndedAt: true,
         playerAJoinedAt: true,
@@ -2569,6 +2741,30 @@ export class MatchRoomService {
           this.logger.debug(
             `Room ${room.roomCode} in-play grace until ${new Date(playGraceEnd).toISOString()}`,
           );
+          continue;
+        }
+        if (room.mobileStreamEvidence != null) {
+          // Neither participant reported. Preserve the footage for a reviewer;
+          // never infer a draw or discard the room on a timeout.
+          const ended = await this.prisma.$transaction(async (tx) => {
+            const { count } = await tx.matchRoom.updateMany({
+              where: {
+                id: room.id, status: MatchRoomStatus.ACTIVE, matchEndedAt: null,
+                match: { status: MatchStatus.IN_PROGRESS, result: null },
+              },
+              data: { matchEndedAt: now, scoreAgreementStatus: ScoreAgreementStatus.DISPUTED },
+            });
+            if (!count) return false;
+            await tx.match.update({
+              where: { id: room.match.id, status: MatchStatus.IN_PROGRESS },
+              data: { status: MatchStatus.PENDING_PROOF },
+            });
+            await holdMobileScore(tx, room.id, 'Neither player reported the final score');
+            return true;
+          });
+          if (ended) {
+            this.eventEmitter.emit('match.room.ended', new MatchRoomEndedEvent(room.match.id, room.roomCode, room.id));
+          }
           continue;
         }
       }

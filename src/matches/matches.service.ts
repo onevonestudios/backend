@@ -66,6 +66,7 @@ export class MatchesService {
         player1: { include: { profile: true, gamingPlatformLinks: true } },
         player2: { include: { profile: true, gamingPlatformLinks: true } },
         result: true,
+        matchRoom: { select: { mobileStreamEvidence: true } },
       },
     });
 
@@ -77,6 +78,9 @@ export class MatchesService {
       throw new ForbiddenException('You are not a participant in this match');
     }
 
+    if (match.matchRoom?.mobileStreamEvidence != null) {
+      throw new BadRequestException('Report this score in the FC Mobile room for admin review');
+    }
     if (
       match.result &&
       (match.result.status === ResultStatus.CONFIRMED ||
@@ -255,6 +259,7 @@ export class MatchesService {
           include: {
             player1: true,
             player2: true,
+            matchRoom: { select: { mobileStreamEvidence: true } },
           },
         },
       },
@@ -268,6 +273,9 @@ export class MatchesService {
       throw new ForbiddenException('You are not a participant in this match');
     }
 
+    if (result.match.matchRoom?.mobileStreamEvidence != null) {
+      throw new BadRequestException('FC Mobile results require admin review');
+    }
     if (result.status === ResultStatus.CONFIRMED) {
       throw new BadRequestException('Result has already been confirmed');
     }
@@ -1001,11 +1009,12 @@ export class MatchesService {
         },
       },
       include: {
-        match: true,
+        match: { include: { matchRoom: { select: { mobileStreamEvidence: true } } } },
       },
     });
 
     for (const result of pendingResults) {
+      if (result.match.matchRoom?.mobileStreamEvidence != null) continue;
       await this.prisma.matchResult.update({
         where: { id: result.id },
         data: {

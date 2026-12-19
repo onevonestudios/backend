@@ -244,6 +244,15 @@ export class FcMobileController {
     return response(await this.queue.join(user.id), 'Queue updated');
   }
 
+  @Post('queue/retry-room')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Retry opening the current pairing without starting a new search' })
+  async retryRoom(@CurrentUser() user: { id: string }) {
+    return response(await this.queue.retryRoom(user.id), 'Queue state');
+  }
+
   @Get('queue')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')

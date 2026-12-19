@@ -255,6 +255,33 @@ describe('FcMobileQueueService', () => {
     await expect(service.cancel('u1')).rejects.toThrow('already been paired');
   });
 
+  it('retries only the paired match and returns a concurrent winner’s room', async () => {
+    const { service, seed, matchRooms, matches } = createHarness();
+    seed('u2');
+    const paired = await service.join('u1', NOW);
+    if (paired.state !== 'MATCHED') throw new Error('Expected a pairing');
+    const missing = { ...paired, roomCode: null };
+    const state = jest.spyOn(service, 'state').mockResolvedValue(missing);
+    matchRooms.createRoom.mockClear();
+    await expect(service.retryRoom('u1')).resolves.toEqual(paired);
+    expect(matchRooms.createRoom).toHaveBeenCalledWith(paired.matchId);
+    matchRooms.createRoom.mockRejectedValueOnce(new Error('unique constraint'));
+    state.mockResolvedValueOnce(missing).mockResolvedValueOnce(paired);
+    await expect(service.retryRoom('u1')).resolves.toEqual(paired);
+    matchRooms.createRoom.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(service.retryRoom('u1')).rejects.toThrow(/pairing is saved/);
+    expect(matches).toHaveLength(1);
+  });
+
+  it('does not requeue an idle player or recreate a ready room', async () => {
+    const { service, seed, matchRooms } = createHarness();
+    await expect(service.retryRoom('u1')).resolves.toEqual({ state: 'IDLE' });
+    seed('u2');
+    const paired = await service.join('u1', NOW);
+    await expect(service.retryRoom('u1')).resolves.toEqual(paired);
+    expect(matchRooms.createRoom).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the pairing when room creation fails so the lifecycle cron can retry', async () => {
     const { service, seed, matchRooms, matches } = createHarness();
     matchRooms.createRoom.mockRejectedValueOnce(new Error('boom'));

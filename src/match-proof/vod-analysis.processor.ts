@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   ContentAnalysisStatus,
+  Prisma,
   ProofValidationStatus,
   StreamPlatform,
 } from '@prisma/client';
@@ -32,6 +33,7 @@ import { selectEffectiveFinalHud } from './vod-final-hud-selection.util';
 import { TeamColorAgentService } from './team-color-agent.service';
 import { VOD_FORCE_REANALYZE_SENTINEL } from './vod-analysis-queue.service';
 import { VodEscalationService } from './vod-escalation.service';
+import { MobileVodReviewService } from './mobile-vod-review.service';
 
 @Injectable()
 export class VodAnalysisProcessor {
@@ -50,6 +52,7 @@ export class VodAnalysisProcessor {
     private readonly vodScoreAgent: VodScoreAgentService,
     private readonly teamColorAgent: TeamColorAgentService,
     private readonly vodEscalation: VodEscalationService,
+    private readonly mobileReview: MobileVodReviewService,
   ) {}
 
   @Cron(CronExpression.EVERY_30_SECONDS)
@@ -80,11 +83,12 @@ export class VodAnalysisProcessor {
     });
     if (!job) return;
 
+    const lockedAt = new Date();
     const locked = await jobs.updateMany({
       where: { id: job.id, status: 'PENDING' },
       data: {
         status: 'PROCESSING',
-        lockedAt: new Date(),
+        lockedAt,
         attempts: { increment: 1 },
       },
     });
@@ -95,16 +99,16 @@ export class VodAnalysisProcessor {
         forceReanalysis: job.lastError === VOD_FORCE_REANALYZE_SENTINEL,
         targetPlayerId: job.targetPlayerId ?? null,
       });
-      await jobs.update({
-        where: { id: job.id },
+      await jobs.updateMany({
+        where: { id: job.id, status: 'PROCESSING', lockedAt },
         data: { status: 'COMPLETED', lastError: null },
       });
       await this.vodEscalation.checkAndEscalateIfNoResult(job.matchRoomId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`VOD analysis job ${job.id} failed: ${msg}`);
-      await jobs.update({
-        where: { id: job.id },
+      await jobs.updateMany({
+        where: { id: job.id, status: 'PROCESSING', lockedAt },
         data: {
           status: 'FAILED',
           lastError: msg.slice(0, 2000),
@@ -132,6 +136,7 @@ export class VodAnalysisProcessor {
 
     const rooms = await this.prisma.matchRoom.findMany({
       where: {
+        mobileStreamEvidence: { equals: Prisma.DbNull },
         matchEndedAt: { not: null },
         vodAnalysisJobs: {
           some: {
@@ -210,6 +215,13 @@ export class VodAnalysisProcessor {
     });
     if (!room?.matchEndedAt || !room.matchStartedAt) {
       throw new Error('Room missing match window');
+    }
+
+    if (room.mobileStreamEvidence != null) {
+      const retry = await this.mobileReview.review(room);
+      await this.riskScoring.assessMatch(matchRoomId);
+      if (retry) throw new Error('Mobile recording unavailable; see review evidence');
+      return;
     }
 
     if (room.scoreAgreementStatus === 'AGREED' && !options?.forceReanalysis) {

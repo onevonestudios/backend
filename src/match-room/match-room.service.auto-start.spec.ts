@@ -10,6 +10,9 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
   const makeRoom = (over?: Partial<Record<string, unknown>>) =>
     ({
       id: roomId,
+      mobileLobbyRevision: 2,
+      mobileLobbyConfirmedP1: true,
+      mobileLobbyConfirmedP2: true,
       roomCode,
       playerAJoinedAt: new Date('2026-06-01T10:00:00.000Z'),
       playerBJoinedAt: new Date('2026-06-01T10:01:00.000Z'),
@@ -33,6 +36,7 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
         update: jest.fn().mockResolvedValue({}),
       },
     };
+    prisma.$transaction = jest.fn(fn => fn(prisma));
     const gateway: any = {
       emitToRoom: jest.fn(),
       broadcastToScoresFeed: jest.fn(),
@@ -43,6 +47,10 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
     const eventEmitter = { emit: jest.fn() } as unknown as EventEmitter2;
     const streamValidation: any = {};
     const streamGate: any = {
+      assertMobileKickoffAllowed: jest.fn().mockResolvedValue({
+        streamTitleHadRoomOrVerificationToken: true,
+        streams: [{ playerId: 'p1', platform: 'TWITCH', subject: 'player' }],
+      }),
       assertKickoffAllowed: jest
         .fn()
         .mockResolvedValue({ streamTitleHadRoomOrVerificationToken: true }),
@@ -139,7 +147,17 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
     expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
   });
 
-  it.each(['STREAM_NOT_LIVE', 'STREAM_NOT_STABLE', 'STREAM_SETUP_DEADLINE'])(
+  it('never auto-starts an unconfirmed mobile lobby', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-01T10:05:00.000Z'));
+    const { service, prisma } = deps();
+    prisma.matchRoom.findMany.mockResolvedValue([
+      makeRoom({ mobileLobbyConfirmedP2: false, match: { id: matchId, mobileDailyMatch: { matchId } } }),
+    ]);
+    await service.autoStartReadyRooms();
+    expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each(['STREAM_NOT_LIVE', 'STREAM_ACTIVATION_INCOMPLETE', 'STREAM_SETUP_DEADLINE'])(
     'skips FC Mobile auto-start on %s',
     async (code) => {
       jest.useFakeTimers().setSystemTime(new Date('2026-06-01T10:05:00.000Z'));
@@ -147,11 +165,11 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
       prisma.matchRoom.findMany.mockResolvedValue([
         makeRoom({ match: { id: matchId, mobileDailyMatch: { matchId } } }),
       ]);
-      streamGate.assertKickoffAllowed.mockRejectedValueOnce(new Error(code));
+      streamGate.assertMobileKickoffAllowed.mockRejectedValueOnce(new Error(code));
 
       await service.autoStartReadyRooms();
 
-      expect(streamGate.assertKickoffAllowed).toHaveBeenCalledWith(roomCode);
+      expect(streamGate.assertMobileKickoffAllowed).toHaveBeenCalledWith(roomCode);
       expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
       expect(prisma.match.update).not.toHaveBeenCalled();
     },
@@ -172,10 +190,10 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
 
     await service.autoStartReadyRooms();
 
-    expect(streamGate.assertKickoffAllowed).toHaveBeenCalledWith(roomCode);
+    expect(streamGate.assertMobileKickoffAllowed).toHaveBeenCalledWith(roomCode);
     expect(prisma.matchRoom.updateMany).toHaveBeenCalledWith({
-      where: { id: roomId, matchStartedAt: null },
-      data: { matchStartedAt: expect.any(Date), kickoffStreamTitleHadToken: true },
+      where: expect.objectContaining({ id: roomId, matchStartedAt: null, mobileLobbyRevision: 2 }),
+      data: expect.objectContaining({ matchStartedAt: expect.any(Date), mobileStreamEvidence: expect.any(Object) }),
     });
   });
 });

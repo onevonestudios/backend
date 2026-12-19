@@ -3,6 +3,7 @@ import { FcMobilePointsService } from './fc-mobile-points.service';
 import { FcMobilePrizeService } from './fc-mobile-prize.service';
 import { MatchResultConfirmedEvent } from '../common/events/match-result-confirmed.event';
 import { DEFAULT_MOBILE_PLAY_CONFIG } from './fc-mobile.helpers';
+import { approval, mobileFixture } from './fc-mobile-integrity.fixture';
 import type { PrismaService } from '../database/prisma.service';
 import type { FcMobileConfigService } from './fc-mobile-config.service';
 
@@ -13,15 +14,12 @@ const NOW = new Date('2026-12-15T10:20:00Z');
 const DAY_START = new Date('2026-12-15T00:00:00Z');
 const MONTH_START = new Date('2026-12-01T00:00:00Z');
 
-function createHarness(pairedAt = PAIRED_AT) {
-  const daily = new Map<string, any>([
+function createHarness(pairedAt = PAIRED_AT, fixture = mobileFixture()) {
+  const daily = new Map<string, ReturnType<typeof mobileFixture>>([
     [
       'm1',
       {
-        id: 'dm1',
-        matchId: 'm1',
-        player1Id: 'p1',
-        player2Id: 'p2',
+        ...fixture,
         pairedAt,
         awardedP1Score: null,
         awardedP2Score: null,
@@ -30,28 +28,38 @@ function createHarness(pairedAt = PAIRED_AT) {
       },
     ],
   ]);
-  const standings = new Map<string, any>();
-  const periods = new Map<string, any>();
+  type Period = { kind: MobilePrizePeriodKind; periodStart: Date };
+  type Standing = Record<string, string | number | Date | null>;
+  const standings = new Map<string, Standing>();
+  const periods = new Map<
+    string,
+    Period & { id: string; status: MobilePrizeStatus }
+  >();
   const key = (...parts: Array<string | Date>) =>
     parts.map((p) => (p instanceof Date ? p.toISOString() : p)).join(':');
 
-  const prisma: any = {
-    $queryRaw: jest.fn(async () => []),
+  const prisma = {
+    $queryRaw: jest.fn((_sql: unknown, id: string) =>
+      periods.has(id) ? [periods.get(id)] : [],
+    ),
     mobileDailyMatch: {
       findUnique: jest.fn(
-        async ({ where }: any) => daily.get(where.matchId) ?? null,
+        ({ where }: { where: { matchId: string } }) =>
+          daily.get(where.matchId) ?? null,
       ),
-      findUniqueOrThrow: jest.fn(async ({ where }: any) => ({
+      findUniqueOrThrow: jest.fn(({ where }: { where: { id: string } }) => ({
         ...[...daily.values()].find((d) => d.id === where.id),
       })),
-      update: jest.fn(async ({ where, data }: any) => {
-        const row = [...daily.values()].find((d) => d.id === where.id);
-        Object.assign(row, data);
-        return row;
-      }),
+      update: jest.fn(
+        ({ where, data }: { where: { id: string }; data: object }) => {
+          const row = [...daily.values()].find((d) => d.id === where.id)!;
+          Object.assign(row, data);
+          return row;
+        },
+      ),
     },
     mobilePrizePeriod: {
-      upsert: jest.fn(async ({ where }: any) => {
+      upsert: jest.fn(({ where }: { where: { kind_periodStart: Period } }) => {
         const { kind, periodStart } = where.kind_periodStart;
         const k = key(kind, periodStart);
         if (!periods.has(k)) {
@@ -66,37 +74,56 @@ function createHarness(pairedAt = PAIRED_AT) {
       }),
     },
     mobileStanding: {
-      upsert: jest.fn(async ({ where, create, update }: any) => {
-        const { userId, kind, periodStart } = where.userId_kind_periodStart;
-        const k = key(userId, kind, periodStart);
-        const row = standings.get(k);
-        if (!row) {
-          standings.set(k, { ...create });
-          return;
-        }
-        for (const [field, value] of Object.entries<any>(update)) {
-          row[field] =
-            value?.increment !== undefined
-              ? row[field] + value.increment
-              : value;
-        }
-      }),
+      upsert: jest.fn(
+        ({
+          where,
+          create,
+          update,
+        }: {
+          where: { userId_kind_periodStart: Period & { userId: string } };
+          create: Standing;
+          update: Record<string, Date | { increment: number }>;
+        }) => {
+          const { userId, kind, periodStart } = where.userId_kind_periodStart;
+          const k = key(userId, kind, periodStart);
+          const row = standings.get(k);
+          if (!row) {
+            standings.set(k, { ...create });
+            return;
+          }
+          for (const [field, value] of Object.entries(update)) {
+            row[field] =
+              value instanceof Date
+                ? value
+                : Number(row[field]) + value.increment;
+          }
+        },
+      ),
     },
-    $transaction: jest.fn(async (fn: any) => fn(prisma)),
+    $transaction: jest.fn((fn: (tx: unknown) => unknown): unknown =>
+      fn(prisma),
+    ),
   };
-  const config: any = {
-    get: jest.fn(async () => ({ ...DEFAULT_MOBILE_PLAY_CONFIG })),
+  const config = {
+    get: jest.fn().mockResolvedValue(DEFAULT_MOBILE_PLAY_CONFIG),
   };
   const service = new FcMobilePointsService(
-    prisma,
-    config,
+    prisma as unknown as PrismaService,
+    config as unknown as FcMobileConfigService,
     {} as FcMobilePrizeService,
   );
   return {
     service,
     daily,
+    correct: (p1: number, p2: number) => {
+      daily.get('m1')!.match.result = {
+        ...mobileFixture(p1, p2).match.result!,
+        status: 'ADMIN_OVERRIDE',
+        confirmedBy: 'admin',
+      };
+    },
     closePeriod: (kind: MobilePrizePeriodKind, start: Date) => {
-      periods.get(key(kind, start)).status = MobilePrizeStatus.CLOSED;
+      periods.get(key(kind, start))!.status = MobilePrizeStatus.CLOSED;
     },
     standing: (userId: string, kind: MobilePrizePeriodKind, start: Date) =>
       standings.get(key(userId, kind, start)),
@@ -181,6 +208,32 @@ describe('FcMobilePointsService.recentMatches', () => {
 });
 
 describe('FcMobilePointsService', () => {
+  it('holds pilot points until a human approves the current result', async () => {
+    const fixture = mobileFixture();
+    const room = fixture.match.matchRoom!;
+    room.mobileStreamEvidence = {};
+    const { service, standing } = createHarness(PAIRED_AT, fixture);
+    await expect(service.award('m1', 2, 1, false)).resolves.toBe('held');
+    room.review = { ...approval, reviewerId: null };
+    await expect(service.award('m1', 2, 1, false)).resolves.toBe('held');
+    room.review = approval;
+    await expect(service.award('m1', 2, 1, false)).resolves.toBe('held');
+    expect(standing('p1', DAY, DAY_START)).toBeUndefined();
+    fixture.match.result!.confirmedBy = 'admin';
+    await expect(service.award('m1', 2, 1, false)).resolves.toBe('awarded');
+    expect(standing('p1', MONTH, MONTH_START)?.points).toBe(3);
+  });
+
+  it('ignores stale or disputed events without undoing a valid award', async () => {
+    const fixture = mobileFixture();
+    const { service, standing } = createHarness(PAIRED_AT, fixture);
+    await service.award('m1', 2, 1, false);
+    await expect(service.award('m1', 0, 1, false)).resolves.toBe('held');
+    fixture.match.result!.dispute = { status: 'PENDING', resolvedBy: null };
+    await expect(service.award('m1', 2, 1, false)).resolves.toBe('held');
+    expect(standing('p1', DAY, DAY_START)?.points).toBe(3);
+  });
+
   it('ignores matches that are not FC Mobile daily matches', async () => {
     const { service } = createHarness();
     await expect(
@@ -220,7 +273,7 @@ describe('FcMobilePointsService', () => {
   });
 
   it('adds 1 point each for a draw', async () => {
-    const { service, standing } = createHarness();
+    const { service, standing } = createHarness(PAIRED_AT, mobileFixture(1, 1));
     await service.award('m1', 1, 1, false, NOW);
     expect(standing('p1', DAY, DAY_START)).toMatchObject({
       points: 1,
@@ -252,6 +305,7 @@ describe('FcMobilePointsService', () => {
     // Paired 23:55 Lagos on 31 Dec, confirmed 00:10 Lagos on 1 Jan.
     const { service, standing } = createHarness(
       new Date('2026-12-31T22:55:00Z'),
+      mobileFixture(1, 0),
     );
     await service.award('m1', 1, 0, false, new Date('2026-12-31T23:10:00Z'));
     expect(standing('p1', DAY, new Date('2026-12-31T00:00:00Z'))).toMatchObject(
@@ -267,8 +321,9 @@ describe('FcMobilePointsService', () => {
   });
 
   it('reverses the old result when a dispute corrects the score', async () => {
-    const { service, standing } = createHarness();
+    const { service, standing, correct } = createHarness();
     await service.award('m1', 2, 1, false, NOW);
+    correct(0, 2);
     await service.award('m1', 0, 2, false, new Date('2026-12-15T18:00:00Z'));
     expect(standing('p1', DAY, DAY_START)).toMatchObject({
       points: 0,
@@ -287,7 +342,11 @@ describe('FcMobilePointsService', () => {
   });
 
   it('counts a no-show forfeit as a win and a mutual forfeit as no contest', async () => {
-    const win = createHarness();
+    const noShow = mobileFixture(3, 0);
+    noShow.match.result!.status = 'FORFEIT';
+    noShow.match.matchRoom!.forfeitType = 'OPPONENT_NO_SHOW';
+    noShow.match.matchRoom!.forfeitWinnerId = 'p1';
+    const win = createHarness(PAIRED_AT, noShow);
     await win.service.onResultConfirmed(
       new MatchResultConfirmedEvent(
         'm1',
@@ -310,7 +369,10 @@ describe('FcMobilePointsService', () => {
       wins: 1,
     });
 
-    const mutual = createHarness();
+    const noContest = mobileFixture(0, 0);
+    noContest.match.result!.status = 'FORFEIT';
+    noContest.match.matchRoom!.forfeitType = 'MUTUAL_NO_SHOW';
+    const mutual = createHarness(PAIRED_AT, noContest);
     await mutual.service.onResultConfirmed(
       new MatchResultConfirmedEvent(
         'm1',
@@ -330,14 +392,15 @@ describe('FcMobilePointsService', () => {
     expect(mutual.standing('p1', DAY, DAY_START)).toBeUndefined();
     expect(mutual.daily.get('m1')).toMatchObject({
       awardedNoContest: true,
-      pointsAwardedAt: expect.any(Date),
+      pointsAwardedAt: expect.any(Date) as Date,
     });
   });
 
   it('keeps a closed day frozen but still corrects the open month', async () => {
-    const { service, standing, closePeriod } = createHarness();
+    const { service, standing, closePeriod, correct } = createHarness();
     await service.award('m1', 2, 1, false, NOW);
     closePeriod(DAY, DAY_START);
+    correct(0, 3);
     await expect(service.award('m1', 0, 3, false, NOW)).resolves.toBe(
       'awarded',
     );
@@ -353,10 +416,11 @@ describe('FcMobilePointsService', () => {
   });
 
   it('changes nothing once both the day and the month are closed', async () => {
-    const { service, standing, closePeriod, daily } = createHarness();
+    const { service, standing, closePeriod, daily, correct } = createHarness();
     await service.award('m1', 2, 1, false, NOW);
     closePeriod(DAY, DAY_START);
     closePeriod(MONTH, MONTH_START);
+    correct(0, 3);
     await expect(service.award('m1', 0, 3, false, NOW)).resolves.toBe(
       'period_closed',
     );

@@ -22,7 +22,7 @@ import { ConfirmScoreDto } from './dto/confirm-score.dto';
 import { SubmitStreamDto } from './dto/submit-stream.dto';
 import { ActivateStreamDto } from './dto/activate-stream.dto';
 import { ConfirmTeamDto } from './dto/confirm-team.dto';
-import { SetStreamPresentationDto } from './dto/set-stream-presentation.dto';
+import { KickoffDto, SetStreamPresentationDto } from './dto/set-stream-presentation.dto';
 import { response } from '../common/utils/response.util';
 
 @ApiTags('Match Rooms')
@@ -167,13 +167,14 @@ export class MatchRoomController {
   @Post(':roomCode/start')
   @ApiOperation({
     summary:
-      'Start the match (both joined, sides and kits set, one stable Twitch or YouTube stream required)',
+      'Start the match (FC Mobile requires a confirmed lobby and one live stream; console requires stability)',
   })
   async startMatch(
     @CurrentUser() user: { id: string },
     @Param('roomCode') roomCode: string,
+    @Body() dto: KickoffDto = {},
   ) {
-    const result = await this.matchRoomService.startMatch(roomCode, user.id);
+    const result = await this.matchRoomService.startMatch(roomCode, user.id, dto.mobileLobbyRevision);
     return response(result, 'Match started');
   }
 
@@ -223,7 +224,7 @@ export class MatchRoomController {
     const result = await this.matchRoomService.setStreamPresentationForRoom(
       roomCode,
       user.id,
-      { side: dto.side, kitColor: dto.kitColor },
+      { side: dto.side, kitColor: dto.kitColor, mobileLobbyRevision: dto.mobileLobbyRevision },
     );
     return response(result, 'Stream presentation updated');
   }

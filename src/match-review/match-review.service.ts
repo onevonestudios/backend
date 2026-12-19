@@ -8,6 +8,7 @@ import { Cron } from '@nestjs/schedule';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../database/prisma.service';
 import {
+  Prisma,
   ReviewDecision,
   MatchStatus,
   MatchRoomStatus,
@@ -238,6 +239,12 @@ export class MatchReviewService {
     const reviewInclude = {
       matchRoom: {
         select: {
+          mobileStreamEvidence: true,
+          matchEndedAt: true,
+          scoreConfirmationDeadline: true,
+          player1ScoreConfirmedAt: true,
+          player2ScoreConfirmedAt: true,
+          vodAnalysisJobs: { select: { status: true } },
           matchId: true,
           roomCode: true,
           livePlayer1Score: true,
@@ -285,62 +292,87 @@ export class MatchReviewService {
       throw new BadRequestException('Review has already been decided');
     }
 
-    const updated = await this.prisma.matchReview.update({
-      where: { matchRoomId },
-      data: {
-        decision,
-        reviewerId,
-        notes,
-        reviewedAt: new Date(),
-      },
-    });
-
     const { matchRoom } = review;
     const matchId = matchRoom.matchId;
+    const mobile = matchRoom.mobileStreamEvidence != null;
+    if (mobile && decision === ReviewDecision.APPROVED) {
+      if (
+        matchRoom.scoreConfirmationDeadline &&
+        matchRoom.scoreConfirmationDeadline > new Date() &&
+        (!matchRoom.player1ScoreConfirmedAt || !matchRoom.player2ScoreConfirmedAt)
+      ) {
+        throw new BadRequestException('Wait for both reports or the FC Mobile reporting deadline');
+      }
+      const job = matchRoom.vodAnalysisJobs[0];
+      if (!matchRoom.matchEndedAt || !job || !['FAILED', 'COMPLETED'].includes(job.status)) {
+        throw new BadRequestException('Wait for the FC Mobile recording review to finish');
+      }
+      if (player1Score == null && player2Score == null) {
+        const scores = await this.vodAuthoritativeScores.resolveForRoom(matchRoomId);
+        player1Score = scores?.player1Score;
+        player2Score = scores?.player2Score;
+      }
+      if (player1Score == null || player2Score == null) {
+        throw new BadRequestException(
+          'Inconclusive FC Mobile evidence: enter both verified scores',
+        );
+      }
+    }
+
+    const saveDecision = (db: Prisma.TransactionClient) =>
+      db.matchReview.update({
+        where: { matchRoomId, ...(mobile ? { decision: review.decision } : {}) },
+        data: {
+          decision,
+          reviewerId,
+          notes,
+          reviewedAt: new Date(),
+        },
+      });
+
+    let updated;
 
     if (decision === ReviewDecision.APPROVED) {
       const vodBaseline =
         player1Score == null && player2Score == null
           ? await this.vodAuthoritativeScores.resolveForRoom(matchRoomId)
           : null;
-      const p1 =
-        player1Score ??
-        vodBaseline?.player1Score ??
-        matchRoom.livePlayer1Score;
-      const p2 =
-        player2Score ??
-        vodBaseline?.player2Score ??
-        matchRoom.livePlayer2Score;
+      const p1 = player1Score ?? vodBaseline?.player1Score ?? matchRoom.livePlayer1Score;
+      const p2 = player2Score ?? vodBaseline?.player2Score ?? matchRoom.livePlayer2Score;
 
-      await this.prisma.matchResult.upsert({
-        where: { matchId },
-        create: {
-          matchId,
-          player1Score: p1,
-          player2Score: p2,
-          submittedBy: matchRoom.match.player1Id,
-          confirmedBy: reviewerId,
-          confirmedBySystem: false,
-          status: ResultStatus.CONFIRMED,
-          confirmedAt: new Date(),
-        },
-        update: {
-          player1Score: p1,
-          player2Score: p2,
-          confirmedBy: reviewerId,
-          confirmedBySystem: false,
-          status: ResultStatus.CONFIRMED,
-          confirmedAt: new Date(),
-        },
-      });
+      updated = await this.prisma.$transaction(async (tx) => {
+        const approved = await saveDecision(tx);
+        await tx.matchResult.upsert({
+          where: { matchId },
+          create: {
+            matchId,
+            player1Score: p1,
+            player2Score: p2,
+            submittedBy: matchRoom.match.player1Id,
+            confirmedBy: reviewerId,
+            confirmedBySystem: false,
+            status: ResultStatus.CONFIRMED,
+            confirmedAt: new Date(),
+          },
+          update: {
+            player1Score: p1,
+            player2Score: p2,
+            confirmedBy: reviewerId,
+            confirmedBySystem: false,
+            status: ResultStatus.CONFIRMED,
+            confirmedAt: new Date(),
+          },
+        });
 
-      await this.prisma.matchRoom.update({
-        where: { id: matchRoomId },
-        data: { status: MatchRoomStatus.COMPLETED },
-      });
-      await this.prisma.match.update({
-        where: { id: matchId },
-        data: { status: MatchStatus.COMPLETED },
+        await tx.matchRoom.update({
+          where: { id: matchRoomId },
+          data: { status: MatchRoomStatus.COMPLETED },
+        });
+        await tx.match.update({
+          where: { id: matchId },
+          data: { status: MatchStatus.COMPLETED },
+        });
+        return approved;
       });
 
       this.matchGateway.broadcastToScoresFeed('scores:result-confirmed', {
@@ -368,6 +400,8 @@ export class MatchReviewService {
         matchRoomId,
         'Admin approved — VOD analysis not required',
       );
+    } else {
+      updated = await saveDecision(this.prisma);
     }
 
     if (decision === ReviewDecision.REJECTED) {
@@ -608,6 +642,7 @@ export class MatchReviewService {
       where: { id: matchRoomId },
       select: {
         id: true,
+        mobileStreamEvidence: true,
         match: { select: { player1Id: true, player2Id: true } },
       },
     });
@@ -625,7 +660,7 @@ export class MatchReviewService {
           'targetPlayerId must be this match’s player 1 or player 2',
         );
       }
-      targetPlayerId = pid;
+      if (room.mobileStreamEvidence == null) targetPlayerId = pid;
     }
 
     const result = await this.vodAnalysisQueue.enqueueForRoom(matchRoomId, {
@@ -666,6 +701,7 @@ export class MatchReviewService {
       include: {
         matchRoom: {
           select: {
+            mobileStreamEvidence: true,
             id: true,
             matchId: true,
             roomCode: true,
@@ -686,9 +722,11 @@ export class MatchReviewService {
       },
     });
 
+    let approved = 0;
     for (const review of expiredReviews) {
       try {
         const { matchRoom } = review;
+        if (matchRoom.mobileStreamEvidence != null) continue;
         const matchId = matchRoom.matchId;
         if (await this.vodPipelineGate.shouldDeferMatchFinalization(matchRoom.id)) {
           this.logger.debug(
@@ -788,6 +826,7 @@ export class MatchReviewService {
           ),
         );
 
+        approved++;
         this.logger.log(
           `SOFT_FLAG auto-approved match ${matchId}: ${p1}-${p2} (review window expired)`,
         );
@@ -798,9 +837,9 @@ export class MatchReviewService {
       }
     }
 
-    if (expiredReviews.length > 0) {
+    if (approved > 0) {
       this.logger.log(
-        `Auto-approved ${expiredReviews.length} soft-flagged review(s)`,
+        `Auto-approved ${approved} soft-flagged review(s)`,
       );
     }
   }

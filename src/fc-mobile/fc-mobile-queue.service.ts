@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   MatchRoomStatus,
@@ -118,6 +119,26 @@ export class FcMobileQueueService {
       await this.tryPair(userId, now);
     }
     return this.state(userId);
+  }
+
+  async retryRoom(userId: string): Promise<QueueState> {
+    const current = await this.state(userId);
+    if (current.state !== 'MATCHED' || current.roomCode) return current;
+    if (current.matchStatus !== MatchStatus.SCHEDULED) {
+      throw new BadRequestException('This match is no longer awaiting a room.');
+    }
+    try {
+      const { roomCode } = await this.matchRooms.createRoom(current.matchId);
+      return { ...current, roomCode };
+    } catch (error) {
+      // The opponent or lifecycle worker may have created the same room.
+      const latest = await this.state(userId);
+      if (latest.state !== 'MATCHED' || latest.matchId !== current.matchId || latest.roomCode) {
+        return latest;
+      }
+      this.logger.error(`Room retry failed for ${current.matchId}: ${(error as Error).message}`);
+      throw new ServiceUnavailableException('Room unavailable. Your pairing is saved. Try again shortly.');
+    }
   }
 
   async cancel(userId: string): Promise<QueueState> {

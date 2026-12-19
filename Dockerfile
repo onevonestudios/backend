@@ -36,6 +36,7 @@ ENV FFMPEG_PATH=/usr/local/bin/ffmpeg
 # Static ffmpeg (~one binary). The Alpine ffmpeg package pulls OpenEXR
 # and other codec libs and often fills small Docker hosts on export.
 COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /usr/local/bin/ffmpeg
+RUN apk add --no-cache yt-dlp
 
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nestjs

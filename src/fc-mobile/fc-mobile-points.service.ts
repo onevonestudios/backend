@@ -9,6 +9,7 @@ import { PrismaService } from '../database/prisma.service';
 import { MatchResultConfirmedEvent } from '../common/events/match-result-confirmed.event';
 import { MatchDisputeResolvedEvent } from '../common/events/match-dispute-resolved.event';
 import { FcMobileConfigService } from './fc-mobile-config.service';
+import { checkOutcome, integritySelect } from './fc-mobile-integrity';
 import { FcMobilePrizeService, prizesFor } from './fc-mobile-prize.service';
 import {
   FC_MOBILE_GAME_VERSION,
@@ -87,7 +88,9 @@ export class FcMobilePointsService {
     player2Score: number,
     noContest: boolean,
     now: Date = new Date(),
-  ): Promise<'awarded' | 'unchanged' | 'not_mobile' | 'period_closed'> {
+  ): Promise<
+    'awarded' | 'unchanged' | 'not_mobile' | 'period_closed' | 'held'
+  > {
     return this.prisma.$transaction(async (tx) => {
       const found = await tx.mobileDailyMatch.findUnique({
         where: { matchId },
@@ -99,7 +102,18 @@ export class FcMobilePointsService {
       await tx.$queryRaw`SELECT id FROM mobile_daily_matches WHERE id = ${found.id} FOR UPDATE`;
       const dm = await tx.mobileDailyMatch.findUniqueOrThrow({
         where: { id: found.id },
+        select: integritySelect,
       });
+
+      const outcome = checkOutcome(dm);
+      if (
+        outcome !== (noContest ? 'NO_CONTEST' : 'SCORED') ||
+        dm.match.result?.player1Score !== player1Score ||
+        dm.match.result?.player2Score !== player2Score
+      ) {
+        this.logger.warn(`FC Mobile award held for ${matchId}: ${outcome}`);
+        return 'held';
+      }
 
       const alreadyAwarded = !!dm.pointsAwardedAt;
       if (
@@ -122,7 +136,10 @@ export class FcMobilePointsService {
           create: { kind, periodStart: start },
           update: {},
         });
-        if (period.status === MobilePrizeStatus.OPEN) {
+        // Empty-update upserts need not lock existing rows. Serialize with close.
+        const [locked] = await tx.$queryRaw<{ status: MobilePrizeStatus }[]>`
+          SELECT status FROM mobile_prize_periods WHERE id = ${period.id} FOR UPDATE`;
+        if (locked?.status === MobilePrizeStatus.OPEN) {
           openPeriods.push({ kind, start });
         }
       }

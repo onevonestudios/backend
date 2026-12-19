@@ -18,6 +18,7 @@ import { PrismaService } from '../database/prisma.service';
 import { CoinService } from '../coins/coin.service';
 import { WAT_TZ } from '../trivia/trivia.helpers';
 import { FcMobileConfigService } from './fc-mobile-config.service';
+import { integritySelect, periodIntegrity } from './fc-mobile-integrity';
 import {
   MobilePlayConfigValues,
   PlannedPayout,
@@ -166,7 +167,14 @@ export class FcMobilePrizeService {
           );
         }
 
-        const payouts = await this.planFor(tx, period, config);
+        const { integrity, payouts } = await this.planFor(tx, period, config);
+        if (integrity.blocked) {
+          throw new BadRequestException({
+            message:
+              'Prize settlement blocked: resolve mobile match reviews, disputes or score discrepancies',
+            integrity,
+          });
+        }
         const prizePoolCoins = payouts.reduce((sum, p) => sum + p.coins, 0);
         const competition = {
           competitionType: COMPETITION_TYPE[period.kind],
@@ -241,7 +249,10 @@ export class FcMobilePrizeService {
           prizePoolCoins,
         };
       },
-      { timeout: 30_000 },
+      {
+        timeout: 30_000,
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
     );
   }
 
@@ -249,12 +260,17 @@ export class FcMobilePrizeService {
     client: Client,
     period: Pick<MobilePrizePeriod, 'kind' | 'periodStart'>,
     config: MobilePlayConfigValues,
-  ): Promise<PlannedPayout[]> {
-    const [standings, passDays] = await Promise.all([
+  ) {
+    const { startsAt, endsAt } = periodBounds(period.kind, period.periodStart);
+    const [standings, passDays, matches] = await Promise.all([
       client.mobileStanding.findMany({
         where: { kind: period.kind, periodStart: period.periodStart },
       }),
       this.passDays(period.kind, period.periodStart, client),
+      client.mobileDailyMatch.findMany({
+        where: { pairedAt: { gte: startsAt, lt: endsAt } },
+        select: integritySelect,
+      }),
     ]);
     const qualified = this.qualifiedFrom(
       period.kind,
@@ -262,7 +278,15 @@ export class FcMobilePrizeService {
       passDays,
       config.monthlyMinPassDays,
     );
-    return planPayouts(standings, qualified, prizesFor(period.kind, config));
+    return {
+      payouts: planPayouts(
+        standings,
+        qualified,
+        prizesFor(period.kind, config),
+      ),
+      integrity: periodIntegrity(matches, standings, endsAt),
+      passDays,
+    };
   }
 
   /** Admin view: planned or paid prizes with player names, qualification, and open disputes. */
@@ -275,9 +299,9 @@ export class FcMobilePrizeService {
     }
     const config = await this.config.get();
     const open = period.status === MobilePrizeStatus.OPEN;
-    const payouts = open
-      ? await this.planFor(this.prisma, period, config)
-      : ((period.payouts ?? []) as unknown as PlannedPayout[]);
+    const plan = open ? await this.planFor(this.prisma, period, config) : null;
+    const payouts =
+      plan?.payouts ?? ((period.payouts ?? []) as unknown as PlannedPayout[]);
     const { startsAt, endsAt } = periodBounds(period.kind, period.periodStart);
     const [players, passDays, pendingDisputes] = await Promise.all([
       this.prisma.user.findMany({
@@ -288,17 +312,18 @@ export class FcMobilePrizeService {
           profile: { select: { displayName: true } },
         },
       }),
-      this.passDays(period.kind, period.periodStart),
-      this.prisma.matchDispute.count({
-        where: {
-          status: DisputeStatus.PENDING,
-          matchResult: {
-            match: {
-              mobileDailyMatch: { pairedAt: { gte: startsAt, lt: endsAt } },
+      plan?.passDays ?? this.passDays(period.kind, period.periodStart),
+      plan?.integrity.pendingDisputes ??
+        this.prisma.matchDispute.count({
+          where: {
+            status: DisputeStatus.PENDING,
+            matchResult: {
+              match: {
+                mobileDailyMatch: { pairedAt: { gte: startsAt, lt: endsAt } },
+              },
             },
           },
-        },
-      }),
+        }),
     ]);
     const byId = new Map(players.map((p) => [p.id, p]));
     const qualified = this.qualifiedFrom(
@@ -329,6 +354,7 @@ export class FcMobilePrizeService {
           : null,
       qualifiedCount: qualified.size,
       pendingDisputes,
+      integrity: plan?.integrity ?? null,
       payouts: payouts.map((p) => ({
         ...p,
         displayName: byId.get(p.userId)?.profile?.displayName ?? null,

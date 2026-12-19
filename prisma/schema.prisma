@@ -1771,6 +1771,11 @@ model MatchRoom {
   player2Side                 MatchRoomSide?
   player1KitColor             String?
   player2KitColor             String?
+  mobileLobbyRevision         Int     @default(0)
+  mobileLobbyConfirmedP1      Boolean @default(false)
+  mobileLobbyConfirmedP2      Boolean @default(false)
+  mobileStreamEvidence        Json?
+  mobileLobby                 MobileLobby?
   forfeitType              RoomForfeitType @default(NONE)
   forfeitResolvedAt        DateTime?
   forfeitWinnerId          String?
@@ -1823,6 +1828,20 @@ model MatchRoom {
   @@index([status])
   @@index([expiresAt])
   @@map("match_rooms")
+}
+
+/// Never include in general room responses. Only unshared claims have a deadline.
+model MobileLobby {
+  matchRoomId String    @id
+  hostId      String
+  expiresAt   DateTime?
+  code        String?
+  codeKey     String?   @unique
+  url         String?   @unique
+  matchRoom   MatchRoom @relation(fields: [matchRoomId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("mobile_lobbies")
 }
 
 /// Private chat between the two match players and admins, scoped to a single match.

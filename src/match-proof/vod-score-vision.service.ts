@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import sharp from 'sharp';
 import { ConfigService } from '../config/config.service';
 import { OllamaVisionService } from './ollama-vision.service';
+import { mobilePrompt, mobileRead } from './mobile-vod.util';
 
 const REFERENCE_WIDTH = 1920;
 const REFERENCE_HEIGHT = 1080;
@@ -158,6 +159,37 @@ export class VodScoreVisionService {
 
   isConfigured(): boolean {
     return this.resolveVisionProvider() !== 'none';
+  }
+
+  /** Keep the whole mobile screen so touch controls and the result panel survive cropping. */
+  async reviewMobileFrames(frames: Buffer[], offsets: number[], kits: string[]) {
+    const provider = this.resolveVisionProvider();
+    if (!this.configService.get('VOD_SCORE_AGENT_ENABLED') ||
+        this.configService.get('VOD_SCORE_AGENT_PROVIDER') === 'ocr' || provider === 'none') {
+      throw new Error('VISION_UNAVAILABLE');
+    }
+    const prompt = mobilePrompt(offsets, kits);
+    const images = await Promise.all(frames.map(async frame =>
+      (await sharp(frame).resize({ width: 1280, withoutEnlargement: true }).jpeg().toBuffer()).toString('base64'),
+    ));
+    const { model, raw } = await this.withRetries(async () => {
+      if (provider === 'ollama') return this.ollamaVisionService.reviewMobileFrames(prompt, images);
+      const result = await this.anthropic!.messages.create({
+        model: this.configService.get('VOD_SCORE_AGENT_ANTHROPIC_MODEL'),
+        max_tokens: 1500,
+        messages: [{ role: 'user', content: [
+          { type: 'text', text: prompt },
+          ...images.map(data => ({
+            type: 'image' as const,
+            source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data },
+          })),
+        ] }],
+      });
+      return { model: result.model, raw: result.content.map(b => b.type === 'text' ? b.text : '').join('') };
+    }, this.configService.get('VOD_SCORE_AGENT_RETRY_COUNT'));
+    const parsed = mobileRead.safeParse(this.parseJsonObject(raw));
+    if (!parsed.success) throw new Error('INVALID_VISION_RESPONSE');
+    return { model, read: parsed.data };
   }
 
   /**

@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   BadRequestException,
   ForbiddenException,
   NotFoundException,
@@ -7,7 +8,9 @@ import {
 import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
 import { StreamValidationService } from '../match-proof/stream-validation.service';
-import { MatchRoomStatus, MatchStatus, StreamPlatform } from '@prisma/client';
+import { MatchRoomStatus, MatchStatus, Prisma, StreamPlatform } from '@prisma/client';
+import { Interval } from '@nestjs/schedule';
+import { mobileEvidence } from '../match-proof/mobile-vod.util';
 
 export type TrustLevel = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'VERY_HIGH';
 
@@ -60,6 +63,15 @@ export interface StreamGateSnapshot {
 
 const STABILITY_MS = 25_000;
 const MIN_CONSECUTIVE = 2;
+const MONITOR_INTERVAL_MS = 30_000;
+const activePilot = {
+  status: MatchRoomStatus.ACTIVE,
+  matchStartedAt: { not: null },
+  matchEndedAt: null,
+  match: { status: MatchStatus.IN_PROGRESS },
+  mobileStreamEvidence: { not: Prisma.AnyNull },
+} satisfies Prisma.MatchRoomWhereInput;
+type Binding = ReturnType<typeof mobileEvidence.parse>['streams'][number];
 
 type RoomWithMatch = {
   id: string;
@@ -80,11 +92,15 @@ type RoomWithMatch = {
   streamFeaturedTwitchLogin: string | null;
   streamFeaturedYoutubeVideoId: string | null;
   streamLastProbeAt: Date | null;
+  mobileStreamEvidence: Prisma.JsonValue;
   match: { player1Id: string; player2Id: string; status: MatchStatus };
 };
 
 @Injectable()
 export class MatchRoomStreamGateService {
+  private readonly logger = new Logger(MatchRoomStreamGateService.name);
+  private monitoring = false;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly streamValidation: StreamValidationService,
@@ -106,12 +122,15 @@ export class MatchRoomStreamGateService {
       throw new ForbiddenException('You are not a participant in this match');
     }
 
-    if (room.matchStartedAt) {
+    const reconnect = room.mobileStreamEvidence != null && !!room.matchStartedAt &&
+      !room.matchEndedAt && room.status === MatchRoomStatus.ACTIVE &&
+      match.status === MatchStatus.IN_PROGRESS;
+    if (room.matchStartedAt && !reconnect) {
       throw new BadRequestException('Cannot change stream activation after the match has started');
     }
 
     if (
-      room.streamSetupDeadlineAt &&
+      !reconnect && room.streamSetupDeadlineAt &&
       Date.now() > room.streamSetupDeadlineAt.getTime()
     ) {
       throw new BadRequestException({
@@ -164,10 +183,11 @@ export class MatchRoomStreamGateService {
           player2StreamActivatedAt: new Date(),
         };
 
-    await this.prisma.matchRoom.update({
-      where: { id: room.id },
+    const updated = await this.prisma.matchRoom.updateMany({
+      where: { id: room.id, ...(reconnect ? activePilot : { matchStartedAt: null }) },
       data,
     });
+    if (!updated.count) throw new BadRequestException('Room is no longer open for stream activation.');
 
     return { activated: true, platform, subject };
   }
@@ -189,7 +209,7 @@ export class MatchRoomStreamGateService {
 
     if (!room) throw new NotFoundException('Room not found');
 
-    const snapshot = await this.probeAndPersist(room as RoomWithMatch);
+    const { snapshot } = await this.probeAndPersist(room);
     return this.maybeRedactVerification(
       snapshot,
       room.match,
@@ -296,7 +316,101 @@ export class MatchRoomStreamGateService {
     return { gateAllowsKickoff, containsTokenInLiveTitle };
   }
 
-  private async probeAndPersist(room: RoomWithMatch): Promise<StreamGateSnapshot> {
+  async assertMobileKickoffAllowed(roomCode: string): Promise<{
+    streamTitleHadRoomOrVerificationToken: boolean;
+    streams: Binding[];
+  }> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { roomCode },
+      include: { match: { select: { player1Id: true, player2Id: true, status: true } } },
+    });
+    if (!room) throw new NotFoundException('Room not found');
+    const { snapshot, streams } = await this.probeAndPersist(room, true);
+    if (snapshot.streamSetupExpired) {
+      throw new BadRequestException({
+        code: 'STREAM_SETUP_DEADLINE',
+        message: 'Stream setup deadline passed. This room can no longer be started.',
+      });
+    }
+    if (!streams.length) {
+      throw new BadRequestException({
+        code: snapshot.atLeastOneActivated ? 'STREAM_NOT_LIVE' : 'STREAM_ACTIVATION_INCOMPLETE',
+        message: 'An activated participant must be live on Twitch or YouTube before kickoff.',
+      });
+    }
+    return {
+      streamTitleHadRoomOrVerificationToken: snapshot.streamTitleContainsRoomOrVerificationToken,
+      streams,
+    };
+  }
+
+  @Interval(MONITOR_INTERVAL_MS)
+  async monitorMobileStreams() {
+    if (this.monitoring) return;
+    this.monitoring = true;
+    try {
+      const rooms = await this.prisma.matchRoom.findMany({
+        where: {
+          ...activePilot,
+          OR: [
+            { streamLastProbeAt: null },
+            { streamLastProbeAt: { lte: new Date(Date.now() - MONITOR_INTERVAL_MS) } },
+          ],
+        },
+        orderBy: [{ streamLastProbeAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+        take: 8,
+        include: { match: { select: { player1Id: true, player2Id: true, status: true } } },
+      });
+      await Promise.all(rooms.map(async (room) => {
+        try {
+          await this.probeAndPersist(room);
+        } catch (error) {
+          this.logger.warn(`Mobile stream check failed for ${room.id}: ${String(error)}`);
+        }
+      }));
+    } finally {
+      this.monitoring = false;
+    }
+  }
+
+  private advanceEvidence(room: RoomWithMatch, live: Binding[], at: Date) {
+    const parsed = mobileEvidence.safeParse(room.mobileStreamEvidence);
+    if (!parsed.success) return undefined;
+    const { streams, gaps } = parsed.data;
+    const last = gaps[gaps.length - 1];
+    const timestamp = at.toISOString();
+    if (!live.length) {
+      if (last?.to === null) return undefined;
+      gaps.push({ from: timestamp, to: null });
+      return parsed.data;
+    }
+    let changed = false;
+    if (last?.to === null) {
+      last.to = timestamp;
+      changed = true;
+    }
+    // Review accepts one binding per participant. Keep offline players' IDs
+    // and never weaken an existing binding on a missing provider ID.
+    for (const binding of live) {
+      const index = streams.findIndex((s) => s.playerId === binding.playerId);
+      const old = streams[index];
+      if (!old) {
+        streams.push(binding);
+      } else if (old.platform !== binding.platform || old.subject !== binding.subject ||
+        (binding.videoId && old.videoId !== binding.videoId)) {
+        streams[index] = binding;
+      } else continue;
+      changed = true;
+    }
+    return changed ? parsed.data : undefined;
+  }
+
+  private async probeAndPersist(room: RoomWithMatch, mobileKickoff = false): Promise<{
+    snapshot: StreamGateSnapshot;
+    streams: Binding[];
+  }> {
+    const pilot = room.mobileStreamEvidence != null;
+    const streams: Binding[] = [];
     const p1Act =
       !!room.player1StreamPlatform &&
       !!room.player1StreamSubject &&
@@ -314,6 +428,7 @@ export class MatchRoomStreamGateService {
     let featuredYoutube: string | null = null;
 
     const probePlayer = async (
+      playerId: string,
       platform: StreamPlatform | null,
       subject: string | null,
     ): Promise<{
@@ -326,6 +441,7 @@ export class MatchRoomStreamGateService {
       }
       if (platform === StreamPlatform.TWITCH) {
         const r = await this.streamValidation.isTwitchUserLive(subject);
+        if (r.isLive) streams.push({ playerId, platform, subject, videoId: r.streamId ?? null });
         return {
           live: r.isLive,
           youtubeVideoId: null,
@@ -333,7 +449,10 @@ export class MatchRoomStreamGateService {
         };
       }
       if (platform === StreamPlatform.YOUTUBE) {
-        const r = await this.streamValidation.isYouTubeChannelLive(subject);
+        const r = pilot || mobileKickoff
+          ? await this.streamValidation.isYouTubeChannelLive(subject, true)
+          : await this.streamValidation.isYouTubeChannelLive(subject);
+        if (r.isLive) streams.push({ playerId, platform, subject, videoId: r.videoId ?? null });
         return {
           live: r.isLive,
           youtubeVideoId: r.videoId,
@@ -350,6 +469,7 @@ export class MatchRoomStreamGateService {
 
     if (p1Act && room.player1StreamPlatform && room.player1StreamSubject) {
       const r1 = await probePlayer(
+        room.match.player1Id,
         room.player1StreamPlatform,
         room.player1StreamSubject,
       );
@@ -360,6 +480,7 @@ export class MatchRoomStreamGateService {
 
     if (p2Act && room.player2StreamPlatform && room.player2StreamSubject) {
       const r2 = await probePlayer(
+        room.match.player2Id,
         room.player2StreamPlatform,
         room.player2StreamSubject,
       );
@@ -426,16 +547,43 @@ export class MatchRoomStreamGateService {
       now > room.streamSetupDeadlineAt.getTime() &&
       !room.matchStartedAt;
 
-    await this.prisma.matchRoom.update({
-      where: { id: room.id },
-      data: {
-        streamGateLiveSince: nextLiveSince,
-        streamGateConsecutiveLive: nextConsecutive,
-        streamFeaturedTwitchLogin: featuredTwitch,
-        streamFeaturedYoutubeVideoId: featuredYoutube,
-        streamLastProbeAt: new Date(),
-      },
-    });
+    const data = {
+      streamGateLiveSince: nextLiveSince,
+      streamGateConsecutiveLive: nextConsecutive,
+      streamFeaturedTwitchLogin: featuredTwitch,
+      streamFeaturedYoutubeVideoId: featuredYoutube,
+      streamLastProbeAt: new Date(now),
+    };
+    if (pilot || mobileKickoff) {
+      // Compare the exact observation inputs after provider I/O. Never replay
+      // stale results over a reconnect, another probe, or full-time.
+      const updated = await this.prisma.matchRoom.updateMany({
+        where: {
+          id: room.id,
+          ...(pilot ? activePilot : { matchStartedAt: null, matchEndedAt: null }),
+          mobileStreamEvidence: { equals: room.mobileStreamEvidence ?? Prisma.DbNull },
+          streamLastProbeAt: room.streamLastProbeAt,
+          player1StreamActivatedAt: room.player1StreamActivatedAt,
+          player1StreamSubject: room.player1StreamSubject,
+          player1StreamPlatform: room.player1StreamPlatform,
+          player2StreamActivatedAt: room.player2StreamActivatedAt,
+          player2StreamSubject: room.player2StreamSubject,
+          player2StreamPlatform: room.player2StreamPlatform,
+        },
+        data: {
+          ...data,
+          mobileStreamEvidence: pilot ? this.advanceEvidence(room, streams, data.streamLastProbeAt) : undefined,
+        },
+      });
+      if (mobileKickoff && !updated.count) {
+        throw new BadRequestException('Stream state changed. Retry kickoff.');
+      }
+    } else {
+      await this.prisma.matchRoom.updateMany({
+        where: { id: room.id, mobileStreamEvidence: { equals: Prisma.DbNull } },
+        data,
+      });
+    }
 
     const { trustLevel, confidence } = this.computeTrust(
       atLeastOneActivated,
@@ -488,7 +636,7 @@ export class MatchRoomStreamGateService {
       return null;
     })();
 
-    return {
+    const snapshot: StreamGateSnapshot = {
       verificationCode: room.verificationCode,
       bothActivated,
       atLeastOneActivated,
@@ -523,6 +671,7 @@ export class MatchRoomStreamGateService {
       streamTitleTokenValid,
       streamTitleContainsRoomOrVerificationToken,
     };
+    return { snapshot, streams };
   }
 
   private computeTrust(

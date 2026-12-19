@@ -3,6 +3,7 @@ import { PrismaService } from '../database/prisma.service';
 import { ConfigService } from '../config/config.service';
 import { ResultStatus, StreamPlatform } from '@prisma/client';
 import { vodBroadcastToPlayerScores } from './vod-gaming-identity.util';
+import { mobileEvidence, reportConflict } from './mobile-vod.util';
 
 export type VodAuthoritativeScores = {
   player1Score: number;
@@ -67,6 +68,11 @@ export class VodAuthoritativeScoresService {
     const room = await this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
       select: {
+        mobileStreamEvidence: true,
+        player1ConfirmedP1Score: true,
+        player1ConfirmedP2Score: true,
+        player2ConfirmedP1Score: true,
+        player2ConfirmedP2Score: true,
         player1Side: true,
         player2Side: true,
         match: { select: { player1Id: true, player2Id: true } },
@@ -79,9 +85,32 @@ export class VodAuthoritativeScoresService {
 
     const streams = await this.prisma.matchStream.findMany({
       where: { matchRoomId, contentAnalysisStatus: 'COMPLETED' },
-      select: { contentAnalysisSummary: true },
+      select: { contentAnalysisSummary: true, playerId: true, platform: true, streamId: true },
     });
     if (streams.length === 0) return null;
+
+    if (room.mobileStreamEvidence != null) {
+      // Never use console home/away assumptions, relaxed dispute thresholds or
+      // an earlier successful run when newer footage is unavailable.
+      const evidence = mobileEvidence.safeParse(room.mobileStreamEvidence);
+      if (!evidence.success || evidence.data.gaps.length) return null;
+      const job = await this.prisma.vodAnalysisJob.findUnique({ where: { matchRoomId } });
+      if (job?.status !== 'COMPLETED') return null;
+      let candidate: VodAuthoritativeScores | null = null;
+      for (const binding of evidence.data.streams) {
+        const matches = streams.filter(s => s.playerId === binding.playerId && s.platform === binding.platform);
+        if (matches.length !== 1) return null;
+        const summary = matches[0].contentAnalysisSummary as StreamSummary | null;
+        if (!summary?.mobilePilot || summary.validity !== 'VALID' ||
+            summary.archiveId !== matches[0].streamId || summary.dualStreamDivergent) return null;
+        const player1Score = asNumber(summary.resolvedPlayer1Score);
+        const player2Score = asNumber(summary.resolvedPlayer2Score);
+        if (player1Score == null || player2Score == null ||
+            (candidate && (candidate.player1Score !== player1Score || candidate.player2Score !== player2Score))) return null;
+        candidate = { player1Score, player2Score };
+      }
+      return candidate && !reportConflict(room, candidate) ? candidate : null;
+    }
 
     const candidates: VodAuthoritativeScores[] = [];
 
@@ -214,12 +243,13 @@ export class VodAuthoritativeScoresService {
     const room = await this.prisma.matchRoom.findUnique({
       where: { id: matchRoomId },
       select: {
+        mobileStreamEvidence: true,
         player1Side: true,
         player2Side: true,
         match: { select: { player1Id: true, player2Id: true } },
       },
     });
-    if (!room) return null;
+    if (!room || room.mobileStreamEvidence != null) return null;
 
     const streams = await this.prisma.matchStream.findMany({
       where: { matchRoomId, contentAnalysisStatus: 'COMPLETED' },

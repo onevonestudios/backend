@@ -10,6 +10,7 @@ import { StreamContentAnalysisService } from './stream-content-analysis.service'
 import { DualStreamFusionService } from './dual-stream-fusion.service';
 import { VodAnalysisQueueService } from './vod-analysis-queue.service';
 import { VodAnalysisProcessor } from './vod-analysis.processor';
+import { MobileVodReviewService } from './mobile-vod-review.service';
 import { VodAuthoritativeScoresService } from './vod-authoritative-scores.service';
 import { VodPipelineGateService } from './vod-pipeline-gate.service';
 import { VodScoreAgentService } from './vod-score-agent.service';
@@ -48,6 +49,7 @@ import { RiskScoringModule } from '../risk-scoring/risk-scoring.module';
     TeamColorAgentService,
     VodAnalysisQueueService,
     VodAnalysisProcessor,
+    MobileVodReviewService,
     VodAuthoritativeScoresService,
     VodPipelineGateService,
     VodEscalationService,

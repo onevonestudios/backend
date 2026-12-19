@@ -1,10 +1,18 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 
 const matchRoomSides = ['HOME', 'AWAY'] as const;
 export type MatchRoomSideDto = (typeof matchRoomSides)[number];
 
-export class SetStreamPresentationDto {
+export class KickoffDto {
+  @ApiPropertyOptional({ description: 'Current confirmed FC Mobile invitation revision' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  mobileLobbyRevision?: number;
+}
+
+export class SetStreamPresentationDto extends KickoffDto {
   @ApiPropertyOptional({ enum: matchRoomSides })
   @IsOptional()
   @IsIn(matchRoomSides)

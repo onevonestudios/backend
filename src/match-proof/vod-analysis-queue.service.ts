@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { MatchRoomEndedEvent } from '../common/events';
 import {
   ContentAnalysisStatus,
+  Prisma,
   StreamPlatform,
 } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -17,6 +21,69 @@ export class VodAnalysisQueueService {
     private readonly configService: ConfigService,
   ) {}
 
+  @OnEvent('match.room.ended')
+  async onMatchEnded({ matchRoomId }: MatchRoomEndedEvent) {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
+      select: { mobileStreamEvidence: true, matchEndedAt: true },
+    });
+    if (room?.mobileStreamEvidence != null && room.matchEndedAt) {
+      await this.queueMobileReview(matchRoomId);
+    }
+  }
+
+  private async queueMobileReview(matchRoomId: string) {
+    await this.prisma.$transaction([
+      this.prisma.matchReview.upsert({
+        where: { matchRoomId },
+        create: { matchRoomId, reason: 'MOBILE_PILOT: VOD_PENDING' },
+        update: { autoApproveAt: null },
+      }),
+      this.prisma.vodAnalysisJob.upsert({
+        where: { matchRoomId },
+        create: { matchRoomId, status: 'PENDING' },
+        update: {},
+      }),
+    ]);
+  }
+
+  @Cron(CronExpression.EVERY_5_MINUTES)
+  async recoverMobileReviews() {
+    const pilot = {
+      mobileStreamEvidence: { not: Prisma.DbNull },
+      matchEndedAt: { not: null },
+      status: { not: 'COMPLETED' as const },
+    };
+    const missing = await this.prisma.matchRoom.findMany({
+      where: { ...pilot, vodAnalysisJobs: { none: {} } },
+      select: { id: true },
+      take: 25,
+    });
+    for (const { id } of missing) await this.queueMobileReview(id);
+
+    const cooldown = this.configService.get('VOD_STALE_REANALYSIS_COOLDOWN_MINUTES');
+    const runs = this.configService.get('VOD_STALE_REANALYSIS_MAX_JOB_RUNS');
+    const window = this.configService.get('VOD_PIPELINE_FALLBACK_AFTER_MINUTES');
+    // A crashed worker must not leave admins permanently blocked at PROCESSING.
+    await this.prisma.vodAnalysisJob.updateMany({
+      where: {
+        matchRoom: pilot,
+        status: 'PROCESSING',
+        lockedAt: { lt: new Date(Date.now() - Math.max(window, 30) * 60_000) },
+      },
+      data: { status: 'FAILED', lastError: 'Mobile VOD worker timed out', lockedAt: null },
+    });
+    await this.prisma.vodAnalysisJob.updateMany({
+      where: {
+        matchRoom: { ...pilot, matchEndedAt: { gte: new Date(Date.now() - window * 60_000) } },
+        status: 'FAILED',
+        attempts: { lt: runs },
+        updatedAt: { lte: new Date(Date.now() - cooldown * 60_000) },
+      },
+      data: { status: 'PENDING', lockedAt: null },
+    });
+  }
+
   /**
    * Upsert a pending job for the room (one row per room).
    * @param force - When true, enqueue even if VOD_ANALYSIS_ENABLED is off (admin retries).
@@ -25,6 +92,22 @@ export class VodAnalysisQueueService {
     matchRoomId: string,
     options?: { force?: boolean; targetPlayerId?: string | null },
   ): Promise<{ ok: boolean; reason?: string }> {
+    const room = await this.prisma.matchRoom.findUnique({
+      where: { id: matchRoomId },
+      select: { mobileStreamEvidence: true, matchEndedAt: true },
+    });
+    if (room?.mobileStreamEvidence != null) {
+      if (!room.matchEndedAt) return { ok: false, reason: 'Match not ended' };
+      await this.queueMobileReview(matchRoomId);
+      if (options?.force) {
+        // Never reset a worker's lock or drop the other broadcaster on a targeted rerun.
+        await this.prisma.vodAnalysisJob.updateMany({
+          where: { matchRoomId, status: { in: ['COMPLETED', 'FAILED'] } },
+          data: { status: 'PENDING', lockedAt: null, targetPlayerId: null, lastError: null },
+        });
+      }
+      return { ok: true };
+    }
     const envOn = this.configService.get('VOD_ANALYSIS_ENABLED');
     const streamCount = await this.prisma.matchStream.count({
       where: { matchRoomId },

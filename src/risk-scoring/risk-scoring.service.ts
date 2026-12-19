@@ -512,7 +512,7 @@ export class RiskScoringService {
       normalizedScore,
       thresholdConfig,
     );
-    if (dualStreamDivergent) {
+    if (dualStreamDivergent || room.mobileStreamEvidence != null) {
       action = RiskAction.HARD_FLAG;
     }
 
