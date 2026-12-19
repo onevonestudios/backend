@@ -1016,17 +1016,7 @@ export class MatchRoomService {
       );
     }
 
-    const isFcMobile = await this.isFcMobileMatch(match.id);
-    if (isFcMobile) {
-      // Phone matches: streaming is optional. Kick off as soon as sides/kits are set.
-      return this.startMatchInternal(room, false);
-    }
-
-    const kickoffGate = await this.streamGate.assertKickoffAllowed(roomCode);
-    return this.startMatchInternal(
-      room,
-      kickoffGate.streamTitleHadRoomOrVerificationToken,
-    );
+    return this.startMatchInternal(room);
   }
 
   private async isFcMobileMatch(matchId: string): Promise<boolean> {
@@ -1048,8 +1038,9 @@ export class MatchRoomService {
       roomCode: string;
       match: { id: string };
     },
-    streamTitleHadRoomOrVerificationToken: boolean,
   ): Promise<{ startedAt: Date }> {
+    const { streamTitleHadRoomOrVerificationToken } =
+      await this.streamGate.assertKickoffAllowed(room.roomCode);
     const now = new Date();
     const started = await this.prisma.matchRoom.updateMany({
       where: { id: room.id, matchStartedAt: null },
@@ -1119,18 +1110,11 @@ export class MatchRoomService {
         playerAJoinedAt: true,
         playerBJoinedAt: true,
         streamGateLiveSince: true,
-        streamSetupDeadlineAt: true,
         player1Side: true,
         player2Side: true,
         player1KitColor: true,
         player2KitColor: true,
-        match: {
-          select: {
-            id: true,
-            status: true,
-            mobileDailyMatch: { select: { matchId: true } },
-          },
-        },
+        match: { select: { id: true } },
       },
     });
 
@@ -1151,14 +1135,7 @@ export class MatchRoomService {
       }
 
       try {
-        const isFcMobile = !!room.match.mobileDailyMatch;
-        const kickoffGate = isFcMobile
-          ? { streamTitleHadRoomOrVerificationToken: false }
-          : await this.streamGate.assertKickoffAllowed(room.roomCode);
-        await this.startMatchInternal(
-          room,
-          kickoffGate.streamTitleHadRoomOrVerificationToken,
-        );
+        await this.startMatchInternal(room);
         this.logger.log(
           `Auto-started room ${room.roomCode} for match ${room.match.id} after ${AUTO_START_READY_DELAY_MINUTES}m ready delay`,
         );

@@ -1,6 +1,7 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { MatchStatus, MatchRoomStatus, NotificationType } from '@prisma/client';
 import { MatchRoomService } from './match-room.service';
+import { MatchRoomStreamGateService } from './match-room-stream-gate.service';
 import { MatchRoomBothJoinedEvent } from '../common/events';
 
 describe('MatchRoomService — joinRoom opponent nudge', () => {
@@ -101,6 +102,24 @@ describe('MatchRoomService — joinRoom opponent nudge', () => {
     );
   });
 
+  it('sets and broadcasts the FC Mobile stream deadline on the second join', async () => {
+    const { service, prisma, gateway } = deps();
+    const room = baseRoom();
+    room.match.mobileDailyMatch = { matchId };
+    prisma.matchRoom.findUnique.mockResolvedValue(room);
+    const beforeJoin = Date.now();
+
+    await service.joinRoom(roomCode, p2);
+
+    const { streamSetupDeadlineAt } = prisma.matchRoom.update.mock.calls[0][0].data;
+    expect(streamSetupDeadlineAt.getTime()).toBeGreaterThan(beforeJoin);
+    expect(gateway.emitToRoom).toHaveBeenCalledWith(roomCode, 'room:both-ready', {
+      roomCode,
+      matchId,
+      streamSetupDeadlineAt: streamSetupDeadlineAt.toISOString(),
+    });
+  });
+
   it('skips the nudge when opponent is present in the match socket room', async () => {
     const { service, prisma, gateway, notifications } = deps();
     prisma.matchRoom.findUnique.mockResolvedValue(baseRoom());
@@ -170,11 +189,21 @@ describe('MatchRoomService — startMatch', () => {
       broadcastToScoresFeed: jest.fn(),
     };
     const eventEmitter = { emit: jest.fn() } as unknown as EventEmitter2;
-    const streamGate: any = {
-      assertKickoffAllowed: jest
-        .fn()
-        .mockResolvedValue({ streamTitleHadRoomOrVerificationToken: true }),
+    const streamGate = new MatchRoomStreamGateService(
+      prisma,
+      {} as any,
+      { get: jest.fn() } as any,
+    );
+    const snapshot = {
+      atLeastOneActivated: true,
+      atLeastOneLive: true,
+      liveCount: 1,
+      streamStable: true,
+      streamSetupExpired: false,
+      streamTitleContainsRoomOrVerificationToken: true,
     };
+    const probe = jest.spyOn(streamGate, 'probeByRoomCode').mockResolvedValue(snapshot as any);
+    jest.spyOn(streamGate, 'assertKickoffAllowed');
     const service = new MatchRoomService(
       prisma,
       gateway,
@@ -187,7 +216,7 @@ describe('MatchRoomService — startMatch', () => {
       { create: jest.fn() } as any,
       {} as any,
     );
-    return { service, prisma, streamGate };
+    return { service, prisma, streamGate, probe, snapshot };
   };
 
   it('requires home/away and jersey colour before kickoff', async () => {
@@ -201,15 +230,36 @@ describe('MatchRoomService — startMatch', () => {
     expect(streamGate.assertKickoffAllowed).not.toHaveBeenCalled();
   });
 
-  it('skips the stream gate for FC Mobile daily matches', async () => {
+  it.each([
+    ['STREAM_ACTIVATION_INCOMPLETE', { atLeastOneActivated: false }],
+    ['STREAM_NOT_LIVE', { atLeastOneLive: false }],
+    ['STREAM_NOT_STABLE', { streamStable: false }],
+    ['STREAM_SETUP_DEADLINE', { streamSetupExpired: true }],
+  ] as const)('blocks FC Mobile kickoff on %s', async (code, override) => {
+    const { service, prisma, probe, snapshot } = deps();
+    prisma.matchRoom.findUnique.mockResolvedValue(activeRoom());
+    prisma.mobileDailyMatch.findUnique.mockResolvedValue({ matchId: 'match-id-1' });
+    probe.mockResolvedValueOnce({ ...snapshot, ...override } as any);
+
+    await expect(service.startMatch(roomCode, p1)).rejects.toMatchObject({
+      response: { code },
+    });
+    expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
+    expect(prisma.match.update).not.toHaveBeenCalled();
+  });
+
+  it('starts FC Mobile with one stable live stream and records the title signal', async () => {
     const { service, prisma, streamGate } = deps();
     prisma.matchRoom.findUnique.mockResolvedValue(activeRoom());
     prisma.mobileDailyMatch.findUnique.mockResolvedValue({ matchId: 'match-id-1' });
     await expect(service.startMatch(roomCode, p1)).resolves.toEqual(
       expect.objectContaining({ startedAt: expect.any(Date) }),
     );
-    expect(streamGate.assertKickoffAllowed).not.toHaveBeenCalled();
-    expect(prisma.matchRoom.updateMany).toHaveBeenCalled();
+    expect(streamGate.assertKickoffAllowed).toHaveBeenCalledWith(roomCode);
+    expect(prisma.matchRoom.updateMany).toHaveBeenCalledWith({
+      where: { id: 'room-id-1', matchStartedAt: null },
+      data: { matchStartedAt: expect.any(Date), kickoffStreamTitleHadToken: true },
+    });
   });
 
   it('still runs the stream gate for console matches', async () => {

@@ -1,5 +1,5 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { MatchRoomStatus, MatchStatus } from '@prisma/client';
+import { MatchStatus } from '@prisma/client';
 import { MatchRoomService } from './match-room.service';
 
 describe('MatchRoomService.autoStartReadyRooms', () => {
@@ -139,12 +139,29 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
     expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
   });
 
-  it('auto-starts FC Mobile rooms without a live stream once presentation is complete', async () => {
+  it.each(['STREAM_NOT_LIVE', 'STREAM_NOT_STABLE', 'STREAM_SETUP_DEADLINE'])(
+    'skips FC Mobile auto-start on %s',
+    async (code) => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-01T10:05:00.000Z'));
+      const { service, prisma, streamGate } = deps();
+      prisma.matchRoom.findMany.mockResolvedValue([
+        makeRoom({ match: { id: matchId, mobileDailyMatch: { matchId } } }),
+      ]);
+      streamGate.assertKickoffAllowed.mockRejectedValueOnce(new Error(code));
+
+      await service.autoStartReadyRooms();
+
+      expect(streamGate.assertKickoffAllowed).toHaveBeenCalledWith(roomCode);
+      expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
+      expect(prisma.match.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('auto-starts FC Mobile after the ready delay when the stream gate passes', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-06-01T10:05:00.000Z'));
     const { service, prisma, streamGate } = deps();
     prisma.matchRoom.findMany.mockResolvedValue([
       makeRoom({
-        streamGateLiveSince: null,
         match: {
           id: matchId,
           status: MatchStatus.ROOM_ACTIVE,
@@ -155,8 +172,11 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
 
     await service.autoStartReadyRooms();
 
-    expect(streamGate.assertKickoffAllowed).not.toHaveBeenCalled();
-    expect(prisma.matchRoom.updateMany).toHaveBeenCalled();
+    expect(streamGate.assertKickoffAllowed).toHaveBeenCalledWith(roomCode);
+    expect(prisma.matchRoom.updateMany).toHaveBeenCalledWith({
+      where: { id: roomId, matchStartedAt: null },
+      data: { matchStartedAt: expect.any(Date), kickoffStreamTitleHadToken: true },
+    });
   });
 });
 

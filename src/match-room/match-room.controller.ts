@@ -123,7 +123,7 @@ export class MatchRoomController {
 
   @Post(':roomCode/stream-activation')
   @ApiOperation({
-    summary: 'Activate Twitch or YouTube for this match (optional on FC Mobile; one live stream is enough on console)',
+    summary: 'Activate Twitch or YouTube for this match (one stable live stream is required)',
   })
   async activateStream(
     @CurrentUser() user: { id: string },
@@ -167,7 +167,7 @@ export class MatchRoomController {
   @Post(':roomCode/start')
   @ApiOperation({
     summary:
-      'Start the match (both joined, activations complete, stable live stream required)',
+      'Start the match (both joined, sides and kits set, one stable Twitch or YouTube stream required)',
   })
   async startMatch(
     @CurrentUser() user: { id: string },
