@@ -11,7 +11,7 @@ export type TemporalStreamInput = {
   durationSec?: number | null;
 };
 
-const DEFAULT_START_GRACE_MS = 5 * 60 * 1000;
+const DEFAULT_START_GRACE_MS = 15 * 60 * 1000;
 const DEFAULT_EARLY_END_MS = 2 * 60 * 1000;
 /** Reject archives that started long before kickoff (catches unrelated past broadcasts). */
 const DEFAULT_PRE_START_GRACE_MS = 3 * 60 * 60 * 1000;
@@ -93,23 +93,15 @@ export function performMatchWindowTemporalValidation(
   const matchDur = matchEnd - matchStart;
   const streamStart = metadata.startedAt.getTime();
 
-  if (metadata.isLive) {
-    if (streamStart > matchStart + startGraceMs) {
-      return 'Stream started too late (must start within 5 minutes of match start)';
-    }
-    if (streamStart < matchStart - preStartGraceMs) {
-      return 'Broadcast started too long before this match — not from this session';
-    }
-    return undefined;
-  }
-
   if (streamStart > matchStart + startGraceMs) {
-    return 'Stream started too late (must start within 5 minutes of match start)';
+    return `Stream started too late (must start within ${startGraceMs / 60000} minutes of match start)`;
   }
 
   if (streamStart < matchStart - preStartGraceMs) {
     return 'Broadcast started too long before this match — not from this session';
   }
+
+  if (metadata.isLive) return undefined;
 
   if (streamStart > matchEnd + postEndGraceMs) {
     return 'Broadcast started after this match ended';

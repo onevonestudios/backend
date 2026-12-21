@@ -56,6 +56,28 @@ describe('performMatchWindowTemporalValidation', () => {
   const matchStart = new Date('2026-04-16T12:00:00.000Z');
   const matchEnd = new Date('2026-04-16T12:30:00.000Z');
 
+  it.each([true, false])('allows exactly 15 minutes of delay but no more (live=%s)', (isLive) => {
+    const end = new Date('2026-04-16T13:30:00.000Z');
+    const validate = (startedAt: Date) =>
+      performMatchWindowTemporalValidation(
+        { isLive, startedAt, endedAt: isLive ? null : end },
+        matchStart,
+        end,
+      );
+    expect(validate(new Date('2026-04-16T12:15:00.000Z'))).toBeUndefined();
+    expect(validate(new Date('2026-04-16T12:15:00.001Z'))).toContain('within 15 minutes');
+  });
+
+  it('still requires 80% archive coverage within the start grace period', () => {
+    expect(
+      performMatchWindowTemporalValidation(
+        { startedAt: new Date('2026-04-16T12:10:00.000Z'), endedAt: matchEnd },
+        matchStart,
+        matchEnd,
+      ),
+    ).toContain('less than 80%');
+  });
+
   it('rejects offline VOD starting long before match without overlap', () => {
     const err = performMatchWindowTemporalValidation(
       {
