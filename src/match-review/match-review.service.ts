@@ -30,6 +30,8 @@ import {
 import { VodAnalysisQueueService } from '../match-proof/vod-analysis-queue.service';
 import { VodAuthoritativeScoresService } from '../match-proof/vod-authoritative-scores.service';
 import { VodPipelineGateService } from '../match-proof/vod-pipeline-gate.service';
+import { mobileReviewAdvisory } from './mobile-review-advisory';
+import { FC_MOBILE_GAME_VERSION } from '../fc-mobile/fc-mobile.helpers';
 
 /** Same `matchRoom` graph as legacy `getReviewDetail` (proofs, streams, risk, VOD, etc.). */
 const ADMIN_PIPELINE_MATCH_ROOM_INCLUDE = {
@@ -240,6 +242,7 @@ export class MatchReviewService {
       matchRoom: {
         select: {
           mobileStreamEvidence: true,
+          mobileEvidenceMode: true,
           matchEndedAt: true,
           scoreConfirmationDeadline: true,
           player1ScoreConfirmedAt: true,
@@ -252,6 +255,7 @@ export class MatchReviewService {
           match: {
             select: {
               id: true,
+              league: { select: { gameVersion: true } },
               leagueId: true,
               seasonId: true,
               player1Id: true,
@@ -294,7 +298,8 @@ export class MatchReviewService {
 
     const { matchRoom } = review;
     const matchId = matchRoom.matchId;
-    const mobile = matchRoom.mobileStreamEvidence != null;
+    const mobile = matchRoom.mobileStreamEvidence != null || matchRoom.mobileEvidenceMode === 'LIVE_STREAM' ||
+      matchRoom.match.league?.gameVersion === FC_MOBILE_GAME_VERSION;
     if (mobile && decision === ReviewDecision.APPROVED) {
       if (
         matchRoom.scoreConfirmationDeadline &&
@@ -307,14 +312,10 @@ export class MatchReviewService {
       if (!matchRoom.matchEndedAt || !job || !['FAILED', 'COMPLETED'].includes(job.status)) {
         throw new BadRequestException('Wait for the FC Mobile recording review to finish');
       }
-      if (player1Score == null && player2Score == null) {
-        const scores = await this.vodAuthoritativeScores.resolveForRoom(matchRoomId);
-        player1Score = scores?.player1Score;
-        player2Score = scores?.player2Score;
-      }
-      if (player1Score == null || player2Score == null) {
+      if (![player1Score, player2Score].every(score =>
+        score != null && Number.isInteger(score) && score >= 0 && score <= 30)) {
         throw new BadRequestException(
-          'Inconclusive FC Mobile evidence: enter both verified scores',
+          'Enter both verified scores as whole numbers from 0 to 30',
         );
       }
     }
@@ -480,6 +481,9 @@ export class MatchReviewService {
 
     const enrichedMatchRoom = {
       ...matchRoom,
+      ...(matchRoom.match.league?.gameVersion === FC_MOBILE_GAME_VERSION && {
+        mobileReview: mobileReviewAdvisory(matchRoom),
+      }),
       player1ReplayUrl: replayLinks?.player1ReplayUrl ?? null,
       player2ReplayUrl: replayLinks?.player2ReplayUrl ?? null,
       broadcastReplayUrl: replayLinks?.broadcastReplayUrl ?? null,
@@ -702,6 +706,7 @@ export class MatchReviewService {
         matchRoom: {
           select: {
             mobileStreamEvidence: true,
+            mobileEvidenceMode: true,
             id: true,
             matchId: true,
             roomCode: true,
@@ -726,7 +731,7 @@ export class MatchReviewService {
     for (const review of expiredReviews) {
       try {
         const { matchRoom } = review;
-        if (matchRoom.mobileStreamEvidence != null) continue;
+        if (matchRoom.mobileEvidenceMode === 'LIVE_STREAM' || matchRoom.mobileStreamEvidence != null) continue;
         const matchId = matchRoom.matchId;
         if (await this.vodPipelineGate.shouldDeferMatchFinalization(matchRoom.id)) {
           this.logger.debug(

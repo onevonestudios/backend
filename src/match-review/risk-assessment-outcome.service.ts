@@ -53,9 +53,10 @@ export class RiskAssessmentOutcomeService {
     if (action === RiskAction.AUTO_APPROVE || action === RiskAction.SOFT_FLAG) {
       const room = await this.prisma.matchRoom.findUnique({
         where: { id: matchRoomId },
-        select: { mobileStreamEvidence: true },
+        select: { mobileEvidenceMode: true, mobileStreamEvidence: true },
       });
-      if (room?.mobileStreamEvidence != null) action = RiskAction.HARD_FLAG;
+      if (room?.mobileEvidenceMode === 'LIVE_STREAM' || room?.mobileStreamEvidence != null)
+        action = RiskAction.HARD_FLAG;
     }
     if (action === RiskAction.AUTO_APPROVE) {
       if (await this.vodPipelineGate.shouldDeferMatchFinalization(matchRoomId)) {

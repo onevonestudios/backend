@@ -57,6 +57,23 @@ const TRUST_COMPOUND_EXTRA = 15;
 const TRUST_THRESHOLD_AUTO_APPROVE_BONUS = 10;
 const TRUST_THRESHOLD_SOFT_FLAG_BONUS = 6;
 
+function mobileSampleCount(summary: Record<string, unknown>): number {
+  const observations = summary.observations as { frames?: unknown } | null;
+  function count(samples: unknown, left: string, right: string) {
+    if (!Array.isArray(samples)) return 0;
+    return samples.filter((sample) =>
+      [sample?.[left], sample?.[right]].every(
+        (score) => Number.isInteger(score) && score >= 0 && score <= 30,
+      ),
+    ).length;
+  }
+  // The timeline reuses observed frames and can be empty when sides are unmapped.
+  return Math.max(
+    count(observations?.frames, 'left', 'right'),
+    count(summary.scoreTimelineSamples, 'homeScore', 'awayScore'),
+  );
+}
+
 @Injectable()
 export class RiskScoringService {
   private readonly logger = new Logger(RiskScoringService.name);
@@ -92,6 +109,15 @@ export class RiskScoringService {
     });
 
     if (!room) throw new Error('Match room not found');
+
+    const mobileLive =
+      room.mobileStreamEvidence != null ||
+      room.mobileEvidenceMode === 'LIVE_STREAM' ||
+      room.streams.some(
+        (stream) =>
+          (stream.contentAnalysisSummary as { mobilePilot?: boolean } | null)
+            ?.mobilePilot === true,
+      );
 
     const config = await this.riskThresholdService.getActiveConfig();
     const weights = { ...DEFAULT_WEIGHTS, ...config.factorWeights };
@@ -131,6 +157,7 @@ export class RiskScoringService {
       kickoffStreamTitleHadToken?: boolean | null;
     };
     if (
+      !mobileLive &&
       roomKickoffTitle.kickoffStreamTitleHadToken === false &&
       room.streams.length > 0 &&
       (premiumStreamTiers.includes(room.match.player1.skillTier) ||
@@ -178,6 +205,7 @@ export class RiskScoringService {
     }
 
     if (
+      !mobileLive &&
       room.streams.length > 0 &&
       room.player1Side == null &&
       room.player2Side == null
@@ -312,24 +340,30 @@ export class RiskScoringService {
       });
     }
 
-    let anyStreamContentMismatch = false;
+    let anyStreamContentMismatch = mobileLive && room.streams.length === 0;
     for (const stream of room.streams) {
       const streamRow = stream as typeof stream & {
         contentAnalysisStatus?: string | null;
         contentAnalysisSummary?: unknown;
       };
       if (streamRow.contentAnalysisStatus !== 'COMPLETED') {
+        if (mobileLive && stream.contentAnalysisError === 'MISSING_FOOTAGE') {
+          anyStreamContentMismatch = true;
+        }
         continue;
       }
       const summary = streamRow.contentAnalysisSummary as
         | Record<string, unknown>
         | null
         | undefined;
-      if (!summary) continue;
+      if (!summary && !mobileLive) continue;
 
-      const samples = Number(summary.timelineSampleCount ?? 0);
+      const samples = mobileLive
+        ? mobileSampleCount(summary ?? {})
+        : Number(summary?.timelineSampleCount ?? 0);
       const hasReadableFinalHud =
-        typeof summary.finalHomeScore === 'number' &&
+        !mobileLive &&
+        typeof summary?.finalHomeScore === 'number' &&
         Number.isFinite(summary.finalHomeScore) &&
         typeof summary.finalAwayScore === 'number' &&
         Number.isFinite(summary.finalAwayScore);
@@ -340,9 +374,13 @@ export class RiskScoringService {
       ) {
         anyStreamContentMismatch = true;
       }
+      if (!summary) continue;
+      const reasons = mobileLive && Array.isArray(summary.reasonCodes)
+        ? summary.reasonCodes
+        : [];
       if (
-        summary.monotonicityOk === false &&
-        samples >= 3
+        (summary.monotonicityOk === false && samples >= 3) ||
+        reasons.includes('SCORE_REGRESSION')
       ) {
         factors.push({
           type: 'SCORE_MONOTONICITY_VIOLATED',
@@ -351,7 +389,7 @@ export class RiskScoringService {
           triggeredAt: now,
         });
       }
-      if (summary.verificationCodeFound === true) {
+      if (!mobileLive && summary.verificationCodeFound === true) {
         factors.push({
           type: 'STREAM_VERIFIED',
           points: DEFAULT_TRUST_MAGNITUDES.STREAM_VERIFIED,
@@ -361,6 +399,7 @@ export class RiskScoringService {
         });
       }
       if (
+        !mobileLive &&
         summary.verificationCodeFound === false &&
         stream.validationStatus === ProofValidationStatus.VALID &&
         (premiumStreamTiers.includes(room.match.player1.skillTier) ||
@@ -373,14 +412,17 @@ export class RiskScoringService {
           triggeredAt: now,
         });
       }
-      if (summary.overheadNameplateForeign === true) {
+      if (summary.overheadNameplateForeign === true || reasons.includes('IDENTITY_CONFLICT')) {
         factors.push({
           type: 'OVERHEAD_ID_MISMATCH',
           points: weights.OVERHEAD_ID_MISMATCH ?? 100,
-          details: `Overhead/nameplate OCR did not match linked gaming IDs (stream ${stream.id})`,
+          details: mobileLive
+            ? `Mobile identity conflict (stream ${stream.id})`
+            : `Overhead/nameplate OCR did not match linked gaming IDs (stream ${stream.id})`,
           triggeredAt: now,
         });
       }
+      if (mobileLive) continue;
       if (summary.vodScoreMatchesLive === true) {
         factors.push({
           type: 'VOD_SCORE_MATCHES_LIVE',
@@ -420,7 +462,9 @@ export class RiskScoringService {
       factors.push({
         type: 'STREAM_CONTENT_MISMATCH',
         points: weights.STREAM_CONTENT_MISMATCH ?? 35,
-        details: 'VOD analysis found no readable scoreboard frames on validated stream(s)',
+        details: mobileLive
+          ? 'Mobile footage missing or no readable score frames'
+          : 'VOD analysis found no readable scoreboard frames on validated stream(s)',
         triggeredAt: now,
       });
     }
@@ -512,7 +556,7 @@ export class RiskScoringService {
       normalizedScore,
       thresholdConfig,
     );
-    if (dualStreamDivergent || room.mobileStreamEvidence != null) {
+    if (dualStreamDivergent || mobileLive) {
       action = RiskAction.HARD_FLAG;
     }
 
