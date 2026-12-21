@@ -56,7 +56,11 @@ Transcribe both account names exactly from the lobby or result screen, not club 
 Read the displayed match clock in whole minutes, not elapsed video time. Never infer a minute from frame position.
 Match jerseys to ${JSON.stringify(kits)} only if clear.
 Return null for uncertain identities. Omit unreadable scores; clock and penalty tallies are not goals.
-KICKOFF requires visible opening play; FT requires explicit final result, never halftime or just 90:00.
+KICKOFF means opening play at 0–0 only. A second-half restart is PLAY at minute 45, not another opening.
+FT requires an explicit final result, never halftime or just 90:00. Include every visible final result.
+Omit menus, loading screens, post-match UI resets and normal in-game goal replays from frames.
+REPLAY means evidence of reused match footage, not an in-game highlight. Keep EDIT or REPLAY for suspicious cuts or repeated play.
+Sparse sampling and a return to menus after full time are not by themselves INCOMPLETE. Flag missing gameplay or a different match.
 Frames indexed from 0, VOD seconds: ${JSON.stringify(offsets)}. Return ONLY JSON:
 {"mode":"FC_MOBILE_H2H|WRONG_MODE|UNRELATED|UNKNOWN","issues":[],"broadcaster":"LEFT|RIGHT|null","home":"LEFT|RIGHT|null",
 "leftName":null,"rightName":null,"leftKit":null,"rightKit":null,"confidence":0.0,
@@ -87,7 +91,6 @@ export function evaluateMobileRead(
   if (read.broadcaster) signals.push((read.broadcaster === 'LEFT') === (p1 === broadcasterId));
   const { homeUserId } = resolveHomeAwayUserIds(p1, p2, room.player1Side, room.player2Side);
   if (room.player1Side && room.player1Side === room.player2Side) reasons.push('SIDE_CONFLICT');
-  if (read.home && homeUserId) signals.push((read.home === 'LEFT') === (homeUserId === p1));
   function corroborate(
     left: string | null,
     right: string | null,
@@ -109,6 +112,13 @@ export function evaluateMobileRead(
   }
   corroborate(read.leftName, read.rightName, names.get(p1), names.get(p2), true);
   corroborate(read.leftKit, read.rightKit, room.player1KitColor, room.player2KitColor);
+  // A declared home side can be wrong. Only override it with three independent,
+  // consistent signals: broadcaster, both distinct IGNs and both distinct kits.
+  const strongMapping = signals.length === 3 && read.leftName?.trim() && read.rightName?.trim()
+    && read.leftKit?.trim() && read.rightKit?.trim() && signals.every(s => s === signals[0]);
+  if (read.home && homeUserId && !strongMapping) {
+    signals.push((read.home === 'LEFT') === (homeUserId === p1));
+  }
   const mapped =
     !!read.broadcaster && signals.length >= 2 && signals.every((s) => s === signals[0]);
   if (!mapped) reasons.push('UNCLEAR_MAPPING');
@@ -117,10 +127,22 @@ export function evaluateMobileRead(
   if (frames.some((f, i) => offsets[f.index] == null || f.index === frames[i - 1]?.index)) {
     throw new Error('INVALID_FRAME_INDEX');
   }
+  // Some readers label the first seconds of opening play as PLAY. Never infer
+  // kickoff from a generic 0–0 score later in the game.
   const first = frames[0];
+  const opening = first?.phase === 'KICKOFF' ||
+    (first?.phase === 'PLAY' && first.minute === 0);
+  const finals = frames.filter(f => f.phase === 'FT');
+  const reset = frames.at(-1);
+  if (reset?.phase === 'PLAY' && reset.minute === 0 && !reset.left && !reset.right &&
+      finals.length >= 2 && frames.at(-2)?.phase === 'FT' && frames.at(-3)?.phase === 'FT' &&
+      offsets[reset.index] - kickoff >= duration * 0.95 &&
+      finals.every(f => f.left === finals[0].left && f.right === finals[0].right)) {
+    frames.pop();
+  }
   const last = frames.at(-1);
   if (
-    first?.phase !== 'KICKOFF' ||
+    !opening ||
     first.left ||
     first.right ||
     offsets[first.index] - kickoff > duration * 0.25
@@ -128,7 +150,18 @@ export function evaluateMobileRead(
     reasons.push('MISSING_KICKOFF');
   if (last?.phase !== 'FT' || offsets[last.index] - kickoff < duration * 0.7)
     reasons.push('MISSING_FT');
-  const play = frames.filter((f) => f.phase === 'PLAY' && f.minute != null);
+  // Dense sampling can produce several observations of the same opening.
+  // Only a contiguous, scoreless prefix can represent that single kickoff.
+  let openingCount = 0;
+  for (const f of frames) {
+    if (f.phase !== 'KICKOFF' || f.left || f.right || (f.minute ?? 0) > 1 ||
+        offsets[f.index] - kickoff > duration * 0.25) break;
+    openingCount++;
+  }
+  const restarts = frames.slice(openingCount).filter(f => f.phase === 'KICKOFF');
+  const restart = restarts.length === 1 && restarts[0].minute === 45 ? restarts[0] : null;
+  const play = frames.filter((f) =>
+    (f.phase === 'PLAY' || f === restart) && f.minute != null && f.minute > 0);
   if (
     play.length < 2 ||
     play.some((f, i) => i > 0 && f.minute! <= play[i - 1].minute!) ||
@@ -143,7 +176,9 @@ export function evaluateMobileRead(
           (f.left !== last?.left ||
             f.right !== last?.right ||
             frames.slice(i).some((next) => next.phase !== 'FT'))) ||
-        (i && f.phase === 'KICKOFF'),
+        (i >= openingCount && f.phase === 'KICKOFF' && f !== restart) ||
+        (f.phase === 'PLAY' && f.minute === 0 &&
+          frames.slice(0, i).some(prev => (prev.minute ?? 0) > 0)),
     )
   )
     reasons.push('PHASE_CONFLICT');

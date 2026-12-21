@@ -5,8 +5,89 @@ import { VodAuthoritativeScoresService } from './vod-authoritative-scores.servic
 import { VodAnalysisProcessor } from './vod-analysis.processor';
 import { VodScoreVisionService } from './vod-score-vision.service';
 import sharp from 'sharp';
+import { evaluateMobileRead, mobilePrompt, mobileRead } from './mobile-vod.util';
 
 const start = new Date('2026-01-01T00:00:00Z');
+
+describe('FC Mobile full-time evidence regression', () => {
+  const offsets = [0, 8, 20, 70, 154, 257, 350, 420, 452, 461];
+  const room = {
+    match: { player1Id: 'a', player2Id: 'b' },
+    player1Side: 'AWAY' as const, player2Side: 'HOME' as const,
+    player1KitColor: 'Black', player2KitColor: 'Red',
+  };
+  const fixture = () => mobileRead.parse({
+    mode: 'FC_MOBILE_H2H', broadcaster: 'LEFT', home: 'RIGHT',
+    leftName: 'Chidi', rightName: 'edidiong', leftKit: 'Red', rightKit: 'Black',
+    confidence: 0.91, issues: [],
+    frames: [
+      { index: 0, phase: 'PLAY', minute: 0, left: 0, right: 0 },
+      { index: 1, phase: 'PLAY', minute: 0, left: 0, right: 0 },
+      { index: 3, phase: 'PLAY', minute: 4, left: 0, right: 0 },
+      { index: 5, phase: 'KICKOFF', minute: 45, left: 0, right: 1 },
+      { index: 6, phase: 'PLAY', minute: 76, left: 0, right: 1 },
+      { index: 7, phase: 'FT', minute: 90, left: 0, right: 2 },
+      { index: 8, phase: 'FT', minute: 90, left: 0, right: 2 },
+      { index: 9, phase: 'PLAY', minute: 0, left: 0, right: 0 },
+    ],
+  });
+  const assess = (observations: ReturnType<typeof fixture>, samples = offsets) =>
+    evaluateMobileRead(observations, room, 'b', new Map([['a', 'edidiong'], ['b', 'chidi']]),
+      samples, 0, 467, 0.6);
+
+  it('treats repeated opening observations as one kickoff, never a later restart at zero', () => {
+    const samples = [0, 8, 20, 30, 40, 50, 60, 70, 154, 257, 350, 420, 452, 461];
+    const raw = fixture();
+    raw.confidence = 0.93;
+    raw.frames = [
+      { index: 0, phase: 'KICKOFF', minute: 0, left: 0, right: 0 },
+      { index: 1, phase: 'KICKOFF', minute: 0, left: 0, right: 0 },
+      { index: 6, phase: 'KICKOFF', minute: 1, left: 0, right: 0 },
+      { index: 7, phase: 'PLAY', minute: 4, left: 0, right: 0 },
+      { index: 9, phase: 'PLAY', minute: 45, left: 0, right: 1 },
+      { index: 10, phase: 'PLAY', minute: 76, left: 0, right: 1 },
+      { index: 11, phase: 'FT', minute: 90, left: 0, right: 2 },
+      { index: 12, phase: 'FT', minute: 90, left: 0, right: 2 },
+    ];
+    expect(assess(raw, samples)).toMatchObject({
+      reasons: [], scores: { player1Score: 2, player2Score: 0 },
+    });
+    raw.frames.splice(4, 0, { index: 8, phase: 'KICKOFF', minute: 0, left: 0, right: 0 });
+    expect(assess(raw, samples).reasons).toContain('PHASE_CONFLICT');
+  });
+
+  it('maps mirrored jerseys and names through a halftime restart and trailing menu reset', () => {
+    expect(assess(fixture())).toMatchObject({
+      reasons: [], scores: { player1Score: 2, player2Score: 0 },
+    });
+    expect(mobilePrompt(offsets, [])).toContain('normal in-game goal replays');
+  });
+
+  it('does not dismiss the original replay and incomplete warnings or an unexplained clock reset', () => {
+    const raw = fixture();
+    raw.issues = ['REPLAY', 'INCOMPLETE'];
+    raw.frames.splice(3, 0, { index: 4, phase: 'PLAY', minute: 0, left: 0, right: 1 });
+    expect(assess(raw).reasons).toEqual(expect.arrayContaining(['REPLAY', 'INCOMPLETE', 'PHASE_CONFLICT']));
+  });
+
+  it('requires both kits to override a home-side contradiction', () => {
+    const raw = fixture();
+    raw.leftKit = null;
+    expect(assess(raw).reasons).toContain('UNCLEAR_MAPPING');
+  });
+
+  it('holds conflicting finals, resumed gameplay and a reset after just one result', () => {
+    const raw = fixture();
+    raw.frames[6].right = 3;
+    expect(assess(raw).reasons).toContain('PHASE_CONFLICT');
+    raw.frames[6].right = 2;
+    raw.frames[7].minute = 1;
+    expect(assess(raw).reasons).toContain('SCORE_REGRESSION');
+    raw.frames[7].minute = 0;
+    raw.frames.splice(6, 1);
+    expect(assess(raw).reasons).toContain('MISSING_FT');
+  });
+});
 function read(reverse = false) {
   return {
     mode: 'FC_MOBILE_H2H',
@@ -20,9 +101,9 @@ function read(reverse = false) {
     rightKit: null,
     frames: [
       { index: 1, phase: 'KICKOFF', minute: 0, left: 0, right: 0 },
-      { index: 4, phase: 'PLAY', minute: 29, left: 0, right: 0 },
-      { index: 6, phase: 'PLAY', minute: 72, left: 1, right: 1 },
-      { index: 10, phase: 'FT', minute: null, left: reverse ? 1 : 2, right: reverse ? 2 : 1 },
+      { index: 6, phase: 'PLAY', minute: 29, left: 0, right: 0 },
+      { index: 8, phase: 'PLAY', minute: 72, left: 1, right: 1 },
+      { index: 12, phase: 'FT', minute: null, left: reverse ? 1 : 2, right: reverse ? 2 : 1 },
     ],
   };
 }
@@ -129,8 +210,8 @@ describe('mobile recorded-stream review', () => {
 
   it('holds a rising clock sampled only in the first half of the recording', async () => {
     const { service, first, room } = setup();
-    first.frames[1].index = 3; // 15% of the recording
-    first.frames[2].index = 4; // 33%
+    first.frames[1].index = 5; // 15% of the recording
+    first.frames[2].index = 6; // 33%
     await service.review(room);
     expect(room.streams[0].contentAnalysisSummary.reasonCodes).toContain('CLOCK_UNVERIFIED');
   });

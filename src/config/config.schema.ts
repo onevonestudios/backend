@@ -251,7 +251,7 @@ export const configSchema = z.object({
   /** Anthropic vision model used when provider resolves to Anthropic. */
   VOD_SCORE_AGENT_ANTHROPIC_MODEL: z
     .string()
-    .default('claude-sonnet-4-20250514'),
+    .default('claude-sonnet-4-6'),
   /** Base URL of the local Ollama server (used when provider is 'ollama' or 'auto'). */
   VOD_SCORE_OLLAMA_BASE_URL: z
     .string()

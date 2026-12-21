@@ -43,6 +43,8 @@ export function mobileSampleWindow(
   if (!(duration > 0)) throw new Error('MISSING_FOOTAGE');
   const samples = [
     0, 8, 20,
+    // Capture opening play after team selection/loading, within the 16-frame budget.
+    ...[30, 40, 50, 60].filter(sec => sec < duration * 0.15),
     ...[0.15, 0.33, 0.55, 0.75, 0.9].map(p => Math.round(duration * p)),
     duration - 15, duration - 6, duration - 1, duration + 4,
   ];

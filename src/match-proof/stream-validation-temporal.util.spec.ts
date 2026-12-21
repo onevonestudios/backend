@@ -124,6 +124,13 @@ describe('performMatchWindowTemporalValidation', () => {
       .toContain('15 minutes');
   });
 
+  it('covers delayed opening play without dropping the final result or exceeding 16 samples', () => {
+    const end = new Date(+matchStart + 467000);
+    const { offsets } = mobileSampleWindow(matchStart, end, matchStart, end, null);
+    expect(offsets).toEqual(expect.arrayContaining([30, 40, 50, 60, 420, 452, 461]));
+    expect(offsets.length).toBeLessThanOrEqual(16);
+  });
+
   it('samples the actual archive when it starts late or ends before reporting', () => {
     const end = new Date(+matchStart + 480000);
     const late = new Date(+matchStart + 180000);
