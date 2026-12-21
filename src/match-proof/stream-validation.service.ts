@@ -13,11 +13,13 @@ import {
   textContainsVerificationCode,
 } from './verification-code-text.util';
 import {
+  computeEffectiveStreamEndUtcMs,
   parseTwitchHelixDuration,
   parseYoutubeIso8601Duration,
   performMatchWindowTemporalValidation,
   streamMetadataOverlapsMatchWindow,
 } from './stream-validation-temporal.util';
+import { validateMobileWindow } from './mobile-vod-timing';
 
 interface StreamMetadata {
   isLive: boolean;
@@ -263,6 +265,7 @@ export class StreamValidationService {
   async validateStream(matchStreamId: string): Promise<{
     isValid: boolean;
     error?: string;
+    archiveEnd?: Date;
   }> {
     const stream = await this.prisma.matchStream.findUnique({
       where: { id: matchStreamId },
@@ -278,7 +281,11 @@ export class StreamValidationService {
             player1StreamPlatform: true,
             player2StreamPlatform: true,
             match: {
-              select: { player1Id: true, player2Id: true },
+              select: {
+                player1Id: true,
+                player2Id: true,
+                mobileDailyMatch: { select: { matchId: true } },
+              },
             },
           },
         },
@@ -335,16 +342,11 @@ export class StreamValidationService {
       return { isValid: false, error: 'Could not fetch stream metadata' };
     }
 
-    const validationError = performMatchWindowTemporalValidation(
-      {
-        isLive: metadata.isLive,
-        startedAt: metadata.startedAt,
-        endedAt: metadata.endedAt,
-        durationSec: metadata.durationSec,
-      },
-      stream.matchRoom.matchStartedAt,
-      stream.matchRoom.matchEndedAt,
-    );
+    const { match, matchStartedAt, matchEndedAt } = stream.matchRoom;
+    const validateWindow = match.mobileDailyMatch
+      ? validateMobileWindow
+      : performMatchWindowTemporalValidation;
+    const validationError = validateWindow(metadata, matchStartedAt, matchEndedAt);
 
     const isValid = !validationError;
 
@@ -364,6 +366,10 @@ export class StreamValidationService {
       },
     });
 
+    if (match.mobileDailyMatch && isValid && !metadata.isLive) {
+      const end = computeEffectiveStreamEndUtcMs(metadata);
+      if (end != null) return { isValid, archiveEnd: new Date(end) };
+    }
     return { isValid, error: validationError };
   }
 

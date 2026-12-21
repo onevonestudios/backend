@@ -10,7 +10,8 @@ import { evaluateMobileRead, mobileEvidence, reportConflict } from './mobile-vod
 import { StreamValidationService } from './stream-validation.service';
 import { StreamContentAnalysisService } from './stream-content-analysis.service';
 import { VodScoreVisionService } from './vod-score-vision.service';
-import { vodKickoffOffsetSecFromStream } from './score-timeline.util';
+import { mobileSampleWindow } from './mobile-vod-timing';
+import { FC_MOBILE_GAME_VERSION } from '../fc-mobile/fc-mobile.helpers';
 
 type Room = MatchRoom & {
   match: { player1Id: string; player2Id: string };
@@ -77,29 +78,19 @@ export class MobileVodReviewService {
           `https://www.twitch.tv/videos/${archiveId}`,
         );
     if (!url) throw new Error('PLAYBACK_UNAVAILABLE');
-    const kickoff =
-      stream.vodKickoffOffsetOverrideSec ??
-      vodKickoffOffsetSecFromStream(stream.streamStartedAt, room.matchStartedAt);
-    const duration = Math.round(
-      (room.matchEndedAt!.getTime() - room.matchStartedAt!.getTime()) / 1000,
+    const { kickoff, duration, offsets: samples } = mobileSampleWindow(
+      room.matchStartedAt!,
+      room.matchEndedAt!,
+      stream.streamStartedAt,
+      validation.archiveEnd ?? stream.streamEndedAt,
+      stream.vodKickoffOffsetOverrideSec,
     );
-    const samples = [
-      0,
-      8,
-      20,
-      ...[0.15, 0.33, 0.55, 0.75, 0.9].map((p) => Math.round(duration * p)),
-      duration - 15,
-      duration - 6,
-      duration - 1,
-      duration + 4,
-    ];
     const offsets: number[] = [];
     const frames: Buffer[] = [];
-    for (const sec of [...new Set(samples)].sort((a, b) => a - b)) {
-      if (sec < 0 || sec > duration + 4) continue;
-      const frame = await this.content.grabVodFrame(url, kickoff + sec);
+    for (const sec of samples) {
+      const frame = await this.content.grabVodFrame(url, sec);
       if (frame) {
-        offsets.push(kickoff + sec);
+        offsets.push(sec);
         frames.push(frame);
       }
     }
@@ -161,7 +152,13 @@ export class MobileVodReviewService {
       return false;
     }
     const links = await this.prisma.gamingPlatformLink.findMany({
-      where: { userId: { in: players }, platform: { in: ['MOBILE', 'IOS', 'ANDROID'] } },
+      where: {
+        userId: { in: players },
+        gameVersion: FC_MOBILE_GAME_VERSION,
+        platform: { in: ['MOBILE', 'IOS', 'ANDROID'] },
+      },
+      orderBy: { updatedAt: 'desc' },
+      distinct: ['userId'],
       select: { userId: true, platformId: true },
     });
     const names = new Map(links.map((link) => [link.userId, link.platformId]));

@@ -123,7 +123,7 @@ export function performMatchWindowTemporalValidation(
   const overlapEnd = Math.min(effectiveEndMs, matchEnd);
   const overlap = Math.max(0, overlapEnd - overlapStart);
   if (overlap / matchDur < overlapMinFraction) {
-    return 'Stream overlap with match duration is less than 80%';
+    return `Stream overlap with match duration is less than ${Math.round(overlapMinFraction * 100)}%`;
   }
 
   return undefined;

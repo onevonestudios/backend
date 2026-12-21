@@ -98,6 +98,43 @@ function setup(dual = false) {
 }
 
 describe('mobile recorded-stream review', () => {
+  it('accepts visible IGN matches and advancing short clocks across the recording', async () => {
+    const { service, first, room, scores } = setup();
+    first.leftName = ' ANN ';
+    first.frames[1].minute = 2;
+    first.frames[2].minute = 6;
+    await service.review(room);
+    expect(await scores.resolveForRoom('r')).toEqual({ player1Score: 2, player2Score: 1 });
+  });
+
+  it.each([
+    ['', 'IGN_UNVERIFIED'],
+    ['Other', 'IDENTITY_CONFLICT'],
+  ])('holds incomplete or conflicting IGN evidence (%s)', async (name, reason) => {
+    const { service, first, room, scores } = setup();
+    first.leftName = name;
+    await service.review(room);
+    expect(room.streams[0].contentAnalysisSummary.reasonCodes).toContain(reason);
+    expect(await scores.resolveForRoom('r')).toBeNull();
+  });
+
+  it.each([true, false])('identical IGNs require independent side evidence (home visible=%s)', async visible => {
+    const { service, first, room, scores, db } = setup();
+    db.gamingPlatformLink.findMany = async () => ['a', 'b'].map(userId => ({ userId, platformId: 'Ann' }));
+    first.rightName = 'Ann';
+    if (!visible) Object.assign(first, { home: null });
+    await service.review(room);
+    expect(await scores.resolveForRoom('r')).toEqual(visible ? { player1Score: 2, player2Score: 1 } : null);
+  });
+
+  it('holds a rising clock sampled only in the first half of the recording', async () => {
+    const { service, first, room } = setup();
+    first.frames[1].index = 3; // 15% of the recording
+    first.frames[2].index = 4; // 33%
+    await service.review(room);
+    expect(room.streams[0].contentAnalysisSummary.reasonCodes).toContain('CLOCK_UNVERIFIED');
+  });
+
   it.each([true, false])(
     'normalizes mirrored perspectives before comparison (dual=%s)',
     async (dual) => {

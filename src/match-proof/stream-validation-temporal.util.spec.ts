@@ -5,6 +5,7 @@ import {
   performMatchWindowTemporalValidation,
   streamMetadataOverlapsMatchWindow,
 } from './stream-validation-temporal.util';
+import { mobileSampleWindow, validateMobileWindow } from './mobile-vod-timing';
 
 describe('parseTwitchHelixDuration', () => {
   it('parses h/m/s segments', () => {
@@ -76,6 +77,61 @@ describe('performMatchWindowTemporalValidation', () => {
         matchEnd,
       ),
     ).toContain('less than 80%');
+  });
+
+  it('accepts exactly half of a mobile match but not the same console archive', () => {
+    const mobileEnd = new Date('2026-04-16T12:08:00.000Z');
+    const startedAt = new Date('2026-04-16T12:04:00.000Z');
+    expect(
+      performMatchWindowTemporalValidation(
+        { startedAt, endedAt: mobileEnd },
+        matchStart,
+        mobileEnd,
+      ),
+    ).toContain('less than 80%');
+    expect(
+      validateMobileWindow(
+        { startedAt, endedAt: mobileEnd },
+        matchStart,
+        mobileEnd,
+      ),
+    ).toBeUndefined();
+  });
+
+  it('still rejects a mobile archive that covers less than half the match', () => {
+    const mobileEnd = new Date('2026-04-16T12:08:00.000Z');
+    expect(
+      validateMobileWindow(
+        {
+          startedAt: new Date('2026-04-16T12:05:00.000Z'),
+          endedAt: mobileEnd,
+        },
+        matchStart,
+        mobileEnd,
+      ),
+    ).toContain('less than 50%');
+  });
+
+  it('uses the recorded window for delayed mobile reporting without relaxing console timing', () => {
+    const end = new Date(+matchStart + 480000);
+    const vod = { startedAt: matchStart, endedAt: null, durationSec: 300 };
+    expect(validateMobileWindow(vod, matchStart, end)).toBeUndefined();
+    expect(performMatchWindowTemporalValidation(vod, matchStart, end)).toContain('ended too early');
+    expect(validateMobileWindow({ ...vod, durationSec: 0 }, matchStart, end)).toBeDefined();
+    expect(validateMobileWindow({ ...vod, startedAt: end }, matchStart, end)).toBeDefined();
+    expect(validateMobileWindow(vod, end, matchStart)).toBeDefined();
+    expect(validateMobileWindow({ ...vod, startedAt: new Date(+matchStart + 960000) }, matchStart, matchEnd))
+      .toContain('15 minutes');
+  });
+
+  it('samples the actual archive when it starts late or ends before reporting', () => {
+    const end = new Date(+matchStart + 480000);
+    const late = new Date(+matchStart + 180000);
+    const window = mobileSampleWindow(matchStart, end, late, end, null);
+    expect(window.duration).toBe(300);
+    expect(window.offsets.at(-1)).toBe(299);
+    expect(mobileSampleWindow(matchStart, end, matchStart, end, 60).duration).toBe(420);
+    expect(() => mobileSampleWindow(matchStart, end, matchStart, end, 500)).toThrow('MISSING_FOOTAGE');
   });
 
   it('rejects offline VOD starting long before match without overlap', () => {
