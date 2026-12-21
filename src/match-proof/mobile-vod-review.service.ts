@@ -94,6 +94,16 @@ export class MobileVodReviewService {
         frames.push(frame);
       }
     }
+    if (frames.length < 4 && samples.length) {
+      const start = samples[0];
+      const span = Math.max(1, samples.at(-1)! - start);
+      const interval = Math.max(8, Math.round(span / 7));
+      const batch = await this.content.grabVodFramesRange(url, start, interval, 8);
+      batch.forEach((frame, i) => {
+        frames.push(frame);
+        offsets.push(start + i * interval);
+      });
+    }
     if (frames.length < 4) throw new Error('MISSING_FOOTAGE');
     const kits = [room.player1KitColor, room.player2KitColor].filter((k): k is string => !!k);
     const { read, model } = await this.vision.reviewMobileFrames(frames, offsets, kits);

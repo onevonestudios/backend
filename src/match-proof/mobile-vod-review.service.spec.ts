@@ -170,7 +170,10 @@ function setup(dual = false) {
     db,
     config,
     validation,
-    { grabVodFrame: async () => Buffer.from('frame') } as any,
+    {
+      grabVodFrame: async () => Buffer.from('frame'),
+      grabVodFramesRange: async () => [],
+    } as any,
     vision,
     new DualStreamFusionService(),
   );
@@ -179,6 +182,27 @@ function setup(dual = false) {
 }
 
 describe('mobile recorded-stream review', () => {
+  it('uses a batch extract when individual HLS seeks return no frames', async () => {
+    const { db, config, validation, vision, room } = setup();
+    const content = {
+      grabVodFrame: async () => null,
+      grabVodFramesRange: jest
+        .fn()
+        .mockResolvedValue(Array.from({ length: 16 }, () => Buffer.from('frame'))),
+    };
+    const service = new MobileVodReviewService(
+      db,
+      config,
+      validation,
+      content as any,
+      vision,
+      new DualStreamFusionService(),
+    );
+    expect(await service.review(room)).toBe(false);
+    expect(content.grabVodFramesRange).toHaveBeenCalled();
+    expect(room.streams[0].contentAnalysisError).not.toBe('MISSING_FOOTAGE');
+  });
+
   it('accepts visible IGN matches and advancing short clocks across the recording', async () => {
     const { service, first, room, scores } = setup();
     first.leftName = ' ANN ';

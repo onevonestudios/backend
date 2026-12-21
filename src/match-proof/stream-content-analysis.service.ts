@@ -13,6 +13,11 @@ import {
   textContainsRoomCode,
   textContainsVerificationCode,
 } from './verification-code-text.util';
+import {
+  ffmpegHttpInputArgs,
+  ffmpegPngFrameArgs,
+  resolveFfmpegBinary,
+} from './ffmpeg-extract.util';
 
 export type VodKickoffAnchorScanResult = {
   /** Seconds from VOD t=0 to first confirmed on-screen token (with confirm gap), or null. */
@@ -37,7 +42,9 @@ export class StreamContentAnalysisService {
     private readonly scoreScanner: ScoreScannerService,
     private readonly configService: ConfigService,
   ) {
-    this.ffmpegBinary = this.configService.get('FFMPEG_PATH').trim() || 'ffmpeg';
+    this.ffmpegBinary = resolveFfmpegBinary(
+      this.configService.get('FFMPEG_PATH'),
+    );
     this.ffmpegFrameTimeoutMs = this.configService.get(
       'VOD_FFMPEG_FRAME_TIMEOUT_MS',
     );
@@ -87,6 +94,7 @@ export class StreamContentAnalysisService {
           '-hide_banner',
           '-loglevel',
           'error',
+          ...ffmpegHttpInputArgs(vodUrl),
           '-ss',
           String(startSec),
           '-i',
@@ -155,46 +163,37 @@ export class StreamContentAnalysisService {
     inputUrl: string,
     offsetSec: number,
   ): Promise<Buffer | null> {
-    try {
-      const { stdout } = await execFileAsync(
-        this.ffmpegBinary,
-        [
-          '-hide_banner',
-          '-loglevel',
-          'error',
-          '-ss',
-          String(offsetSec),
-          '-i',
-          inputUrl,
-          '-frames:v',
-          '1',
-          '-f',
-          'image2pipe',
-          '-vcodec',
-          'png',
-          '-',
-        ],
-        {
-          encoding: 'buffer',
-          maxBuffer: 15 * 1024 * 1024,
-          timeout: this.ffmpegFrameTimeoutMs,
-        },
-      );
-      if (!stdout || !Buffer.isBuffer(stdout) || stdout.length < 100) {
-        return null;
+    for (const seekAfterInput of [false, true]) {
+      try {
+        const { stdout } = await execFileAsync(
+          this.ffmpegBinary,
+          [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            ...ffmpegPngFrameArgs(inputUrl, offsetSec, seekAfterInput),
+          ],
+          {
+            encoding: 'buffer',
+            maxBuffer: 15 * 1024 * 1024,
+            timeout: this.ffmpegFrameTimeoutMs,
+          },
+        );
+        if (stdout && Buffer.isBuffer(stdout) && stdout.length >= 100) {
+          return stdout;
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const enoentHint =
+          message.includes('ENOENT') && message.includes('ffmpeg')
+            ? ` ffmpeg binary ${this.ffmpegBinary} is missing. Unset FFMPEG_PATH in the container or set it to /usr/local/bin/ffmpeg.`
+            : '';
+        this.logger.warn(
+          `ffmpeg frame extract failed at ${offsetSec}s: ${message}${enoentHint}`,
+        );
       }
-      return stdout;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const enoentHint =
-        message.includes('ENOENT') && message.includes('ffmpeg')
-          ? ' Install ffmpeg or set FFMPEG_PATH (e.g. /opt/homebrew/bin/ffmpeg on Apple Silicon).'
-          : '';
-      this.logger.warn(
-        `ffmpeg frame extract failed at ${offsetSec}s: ${message}${enoentHint}`,
-      );
-      return null;
     }
+    return null;
   }
 
   async verificationCodeVisibleInEarlyFrames(
