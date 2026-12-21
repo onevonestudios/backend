@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { MobileLobbyController } from './mobile-lobby.controller';
+import type { MatchRoomService } from './match-room.service';
 import {
   MobileLobbyService,
   type MobileLobbyCommand,
@@ -24,10 +25,16 @@ const shared = {
   url: 'https://s.fcm.ea.com/abc',
   expiresAt: null,
 };
+const ready = { action: 'ready', revision: 3, side: 'HOME', kitColor: ' Blue ' } as const;
 
 function setup(invite: typeof claimed | typeof shared | null = null) {
   const room = {
     id: 'room',
+    status: 'ACTIVE',
+    playerAJoinedAt: new Date(),
+    playerBJoinedAt: new Date(),
+    mobileMatchdayV2: false,
+    streamSetupDeadlineAt: new Date(Date.now() + 60_000),
     match: {
       player1Id: 'p1',
       player2Id: 'p2',
@@ -56,8 +63,10 @@ function setup(invite: typeof claimed | typeof shared | null = null) {
       action: 'share',
       revision: 3,
       ...command,
-    });
-  return { tx, room, service, post };
+    } as MobileLobbyCommand);
+  const tryQuickKickoff = jest.fn();
+  const controller = new MobileLobbyController(service, { tryQuickKickoff } as unknown as MatchRoomService);
+  return { tx, room, service, post, controller, tryQuickKickoff };
 }
 
 describe('MobileLobbyService', () => {
@@ -67,8 +76,8 @@ describe('MobileLobbyService', () => {
   });
 
   it('returns only the private contract in the standard response', async () => {
-    const { service } = setup(shared);
-    const result = await new MobileLobbyController(service).get('ROOM01', {
+    const { controller } = setup(shared);
+    const result = await controller.get('ROOM01', {
       id: 'p1',
     });
     expect(result).toEqual({
@@ -83,6 +92,46 @@ describe('MobileLobbyService', () => {
       },
     });
   });
+
+  it('writes each side, kit and confirmation under lock, then attempts kickoff after both are ready', async () => {
+    const { room, tx, controller, tryQuickKickoff } = setup(shared);
+    room.mobileMatchdayV2 = true;
+    tx.matchRoom.update.mockImplementation(({ data }) => Object.assign(room, data));
+    await controller.update('ROOM01', { id: 'p1' }, ready);
+    expect(tx.matchRoom.update.mock.calls[0][0].data).toEqual({
+      player1Side: 'HOME', player1KitColor: 'Blue', mobileLobbyConfirmedP1: true,
+    });
+    expect(tryQuickKickoff).not.toHaveBeenCalled();
+    await expect(controller.update('ROOM01', { id: 'p2' }, ready)).rejects.toThrow(/taken/);
+    await controller.update('ROOM01', { id: 'p2' }, { ...ready, side: 'AWAY', kitColor: 'Red' });
+    expect(tx.$queryRaw.mock.calls[0][0].join('')).toContain('FOR UPDATE');
+    expect(tx.matchRoom.update.mock.calls[1][0].data).toEqual({
+      player2Side: 'AWAY', player2KitColor: 'Red', mobileLobbyConfirmedP2: true,
+    });
+    expect(tryQuickKickoff).toHaveBeenCalledWith('ROOM01');
+    expect(tryQuickKickoff).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects legacy and quick command crossover, stale invitations and missing joins', async () => {
+    const { room, tx, post } = setup(shared);
+    await expect(post(ready)).rejects.toThrow(BadRequestException);
+    room.mobileMatchdayV2 = true;
+    await expect(post({ action: 'confirm' })).rejects.toThrow(BadRequestException);
+    await expect(post({ ...ready, revision: 2 })).rejects.toThrow(ConflictException);
+    for (const override of [{ streamSetupDeadlineAt: new Date() }, { playerAJoinedAt: null }, { playerBJoinedAt: null }, { mobileLobby: claimed }, { matchStartedAt: new Date() }]) {
+      tx.matchRoom.findUnique.mockResolvedValueOnce({ ...room, ...override });
+      await expect(post(ready)).rejects.toThrow(ConflictException);
+    }
+    expect(tx.matchRoom.update).not.toHaveBeenCalled();
+  });
+
+  it.each([{ kitColor: ' ' }, { kitColor: 'a'.repeat(65) }, { side: 'OTHER' }, { code: 'x' }, { side: undefined }])(
+    'rejects malformed ready fields %j before taking the lock', async (invalid) => {
+      const { tx, post } = setup(shared);
+      await expect(post({ ...ready, ...invalid } as MobileLobbyCommand)).rejects.toThrow(BadRequestException);
+      expect(tx.$queryRaw).not.toHaveBeenCalled();
+    },
+  );
 
   it('denies nonparticipants, non-mobile and closed rooms', async () => {
     const { service, post, tx, room } = setup(shared);

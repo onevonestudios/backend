@@ -652,10 +652,12 @@ export class StreamValidationService {
     url: string,
     timeoutMs: number,
     maxRedirects = 10,
+    signal?: AbortSignal,
   ): Promise<AxiosResponse<string> | null> {
     try {
       const res = await axios.get<string>(url, {
         headers: StreamValidationService.youtubePublicFetchHeaders,
+        signal,
         timeout: timeoutMs,
         maxRedirects,
         responseType: 'text',
@@ -672,8 +674,9 @@ export class StreamValidationService {
   private async youtubeFetchPublicText(
     url: string,
     timeoutMs: number,
+    signal?: AbortSignal,
   ): Promise<string | null> {
-    const res = await this.youtubeFetchPublicResponse(url, timeoutMs);
+    const res = await this.youtubeFetchPublicResponse(url, timeoutMs, 10, signal);
     if (!res || typeof res.data !== 'string') {
       return null;
     }
@@ -892,13 +895,14 @@ export class StreamValidationService {
   private async youtubeRecentVideoIdsFromChannelFeed(
     channelId: string,
     maxIds: number,
+    signal?: AbortSignal,
   ): Promise<string[]> {
     const cid = channelId.trim();
     if (!cid.startsWith('UC') || cid.length < 3) {
       return [];
     }
     const url = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(cid)}`;
-    const xml = await this.youtubeFetchPublicText(url, 8000);
+    const xml = await this.youtubeFetchPublicText(url, 8000, signal);
     if (!xml) {
       return [];
     }
@@ -1005,6 +1009,7 @@ export class StreamValidationService {
   private async youtubeResolveUploadsPlaylistId(
     apiKey: string,
     channelId: string,
+    signal?: AbortSignal,
   ): Promise<string | null> {
     const cid = channelId.trim();
     const direct = this.youtubeUploadsPlaylistId(cid);
@@ -1014,6 +1019,7 @@ export class StreamValidationService {
         'https://www.googleapis.com/youtube/v3/channels',
         {
           params: { part: 'contentDetails', id: cid, key: apiKey },
+          signal,
           timeout: 8000,
         },
       );
@@ -1028,10 +1034,12 @@ export class StreamValidationService {
   private async youtubeFindLiveVideoFromUploads(
     apiKey: string,
     channelId: string,
+    signal?: AbortSignal,
   ): Promise<{ videoId: string; title: string | null } | null> {
     const playlistId = await this.youtubeResolveUploadsPlaylistId(
       apiKey,
       channelId,
+      signal,
     );
     if (!playlistId) return null;
 
@@ -1039,6 +1047,7 @@ export class StreamValidationService {
       const plRes = await axios.get(
         'https://www.googleapis.com/youtube/v3/playlistItems',
         {
+          signal,
           params: {
             part: 'contentDetails',
             playlistId,
@@ -1064,6 +1073,7 @@ export class StreamValidationService {
             id: ids.slice(0, 12).join(','),
             key: apiKey,
           },
+          signal,
           timeout: 8000,
         },
       );
@@ -1091,6 +1101,7 @@ export class StreamValidationService {
   private async isYouTubeChannelLiveDataApi(
     channelId: string,
     apiKey: string,
+    signal?: AbortSignal,
   ): Promise<{ isLive: boolean; videoId: string | null; title: string | null } | null> {
     const cid = channelId.trim();
     if (!cid) {
@@ -1101,6 +1112,7 @@ export class StreamValidationService {
       const fromUploads = await this.youtubeFindLiveVideoFromUploads(
         apiKey,
         cid,
+        signal,
       );
       if (fromUploads) {
         return {
@@ -1113,6 +1125,7 @@ export class StreamValidationService {
       const liveSearch = await axios.get(
         'https://www.googleapis.com/youtube/v3/search',
         {
+          signal,
           params: {
             part: 'snippet',
             channelId: cid,
@@ -1138,6 +1151,7 @@ export class StreamValidationService {
                 id: videoIds.join(','),
                 key: apiKey,
               },
+              signal,
               timeout: 8000,
             },
           );
@@ -1156,6 +1170,7 @@ export class StreamValidationService {
       const recentSearch = await axios.get(
         'https://www.googleapis.com/youtube/v3/search',
         {
+          signal,
           params: {
             part: 'snippet',
             channelId: cid,
@@ -1179,6 +1194,7 @@ export class StreamValidationService {
               id: recentIds.join(','),
               key: apiKey,
             },
+            signal,
             timeout: 8000,
           },
         );
@@ -1769,7 +1785,8 @@ export class StreamValidationService {
   }
 
   /** Live check by Twitch login (lowercase) for match-room kickoff gate. */
-  async isTwitchUserLive(login: string): Promise<{
+  async isTwitchUserLive(login: string, signal?: AbortSignal): Promise<{
+    providerError?: boolean;
     isLive: boolean;
     streamId: string | null;
     title: string | null;
@@ -1778,11 +1795,12 @@ export class StreamValidationService {
     const channelName = login.replace(/^#/, '').toLowerCase();
     const auth = await this.getTwitchHelixAuth();
     if (!auth) {
-      return { isLive: false, streamId: null, title: null, startedAt: null };
+      return { isLive: false, streamId: null, title: null, startedAt: null, providerError: true };
     }
 
     try {
       const streamsRes = await axios.get('https://api.twitch.tv/helix/streams', {
+        signal,
         params: { user_login: channelName },
         headers: {
           'Client-ID': auth.clientId,
@@ -1803,7 +1821,7 @@ export class StreamValidationService {
       return { isLive: false, streamId: null, title: null, startedAt: null };
     } catch (err) {
       this.logger.error(`Twitch live check error: ${(err as Error).message}`);
-      return { isLive: false, streamId: null, title: null, startedAt: null };
+      return { isLive: false, streamId: null, title: null, startedAt: null, providerError: true };
     }
   }
 
@@ -1811,6 +1829,7 @@ export class StreamValidationService {
   private async youtubeKeylessProbeLiveByVideoId(
     videoId: string,
     liveChannel?: string,
+    signal?: AbortSignal,
   ): Promise<{
     isLive: boolean;
     videoId: string;
@@ -1819,6 +1838,7 @@ export class StreamValidationService {
     const html = await this.youtubeFetchPublicText(
       `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
       9000,
+      signal,
     );
     if (!html) return null;
     const parsed = this.parseYouTubeWatchPage(html);
@@ -1835,7 +1855,8 @@ export class StreamValidationService {
    * Keyless live: channel `/live` (redirects to the current broadcast for many channels), then
    * candidate video ids from that HTML, then Atom feed. Uses ytInitialPlayerResponse when present.
    */
-  private async isYouTubeChannelLiveKeyless(channelId: string, strict = false): Promise<{
+  private async isYouTubeChannelLiveKeyless(channelId: string, strict = false, signal?: AbortSignal): Promise<{
+    providerError?: boolean;
     isLive: boolean;
     videoId: string | null;
     title: string | null;
@@ -1849,7 +1870,10 @@ export class StreamValidationService {
       const liveRes = await this.youtubeFetchPublicResponse(
         `https://www.youtube.com/channel/${encodeURIComponent(cid)}/live`,
         12000,
+        10,
+        signal,
       );
+      const tried = new Set<string>();
       if (liveRes && typeof liveRes.data === 'string') {
         const html = liveRes.data;
         const idRedirect = this.youtubeVideoIdFromUrl(
@@ -1873,7 +1897,8 @@ export class StreamValidationService {
           if (tryIds.length >= (strict ? 2 : 14)) break;
         }
         for (const videoId of tryIds) {
-          const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId, strict ? cid : undefined);
+          tried.add(videoId);
+          const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId, strict ? cid : undefined, signal);
           if (hit) {
             return {
               isLive: true,
@@ -1884,9 +1909,10 @@ export class StreamValidationService {
         }
       }
 
-      const ids = await this.youtubeRecentVideoIdsFromChannelFeed(cid, strict ? 2 : 20);
+      const ids = await this.youtubeRecentVideoIdsFromChannelFeed(cid, strict ? 2 : 20, signal);
       for (const videoId of ids) {
-        const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId, strict ? cid : undefined);
+        if (strict && tried.has(videoId)) continue;
+        const hit = await this.youtubeKeylessProbeLiveByVideoId(videoId, strict ? cid : undefined, signal);
         if (hit) {
           return {
             isLive: true,
@@ -1895,12 +1921,12 @@ export class StreamValidationService {
           };
         }
       }
-      return { isLive: false, videoId: null, title: null };
+      return { isLive: false, videoId: null, title: null, ...(!liveRes?.data && { providerError: true }) };
     } catch (err) {
       this.logger.warn(
         `YouTube live probe (keyless) failed: ${err instanceof Error ? err.message : String(err)}`,
       );
-      return { isLive: false, videoId: null, title: null };
+      return { isLive: false, videoId: null, title: null, providerError: true };
     }
   }
 
@@ -1908,7 +1934,8 @@ export class StreamValidationService {
    * Live on a YouTube channel (UC…). Source from {@link YOUTUBE_STREAM_SOURCE}:
    * keyless, data_api, or both (API first, then keyless if not live or API fails).
    */
-  async isYouTubeChannelLive(channelId: string, strict = false): Promise<{
+  async isYouTubeChannelLive(channelId: string, strict = false, signal?: AbortSignal): Promise<{
+    providerError?: boolean;
     isLive: boolean;
     videoId: string | null;
     title: string | null;
@@ -1927,11 +1954,11 @@ export class StreamValidationService {
       this.logger.warn(
         'YOUTUBE_STREAM_SOURCE=data_api requires YOUTUBE_API_KEY',
       );
-      return { isLive: false, videoId: null, title: null };
+      return { isLive: false, videoId: null, title: null, providerError: true };
     }
 
     if ((mode === 'data_api' || mode === 'both') && apiKey) {
-      const apiResult = await this.isYouTubeChannelLiveDataApi(cid, apiKey);
+      const apiResult = await this.isYouTubeChannelLiveDataApi(cid, apiKey, signal);
       if (apiResult !== null) {
         if (apiResult.isLive) {
           return apiResult;
@@ -1940,11 +1967,11 @@ export class StreamValidationService {
           return apiResult;
         }
       } else if (mode === 'data_api') {
-        return { isLive: false, videoId: null, title: null };
+        return { isLive: false, videoId: null, title: null, providerError: true };
       }
     }
 
-    return this.isYouTubeChannelLiveKeyless(cid, strict);
+    return this.isYouTubeChannelLiveKeyless(cid, strict, signal);
   }
 
   async matchesMobileBroadcast(

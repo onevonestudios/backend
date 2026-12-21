@@ -73,6 +73,16 @@ describe('MatchRoomDisconnectService.reportDisconnect', () => {
     return { service, prisma, gateway, notificationsService, vodQueue };
   };
 
+  it('links mobile disconnect notices to the paired mobile room', async () => {
+    const room = buildRoom({ matchStartedAt: new Date() });
+    Object.assign(room.match, { mobileDailyMatch: { matchId } });
+    const { service, notificationsService } = makeDeps(room);
+    await service.reportDisconnect(roomCode, player1Id);
+    expect(notificationsService.create).toHaveBeenCalledWith(
+      expect.objectContaining({ linkUrl: expect.stringMatching(/\/match\/ABC123$/) }),
+    );
+  });
+
   it('404s on unknown room', async () => {
     const { service } = makeDeps(null);
     await expect(

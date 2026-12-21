@@ -28,6 +28,7 @@ export const integritySelect = {
       },
       matchRoom: {
         select: {
+          mobileEvidenceMode: true,
           mobileStreamEvidence: true,
           forfeitType: true,
           forfeitWinnerId: true,
@@ -73,10 +74,13 @@ export function checkOutcome(row: IntegrityMatch) {
   if (review && !['APPROVED', 'REJECTED'].includes(review.decision))
     return 'REVIEW_OPEN';
   if (match.status === 'CANCELLED') return 'VOID';
+  if (room?.mobileEvidenceMode === 'PRIVATE_RECORDING') return 'VOID';
   if (match.status !== 'COMPLETED') return 'UNFINISHED';
   // Rejection completes the room without emitting a result. Never pay an old award.
   if (decision === 'REJECTED') return 'VOID';
   if (review?.decision === 'REJECTED') return 'REVIEW_OPEN';
+  if (room?.mobileEvidenceMode === 'LIVE_STREAM' && room.mobileStreamEvidence == null)
+    return 'HUMAN_REVIEW_REQUIRED';
   if (
     match.player1Id !== player1Id ||
     match.player2Id !== player2Id ||

@@ -7,6 +7,7 @@ const start = new Date('2026-01-01T10:00:00Z');
 
 function setup(inPlay = false) {
   const room = {
+    mobileMatchdayV2: false,
     id: 'id',
     roomCode: 'ROOM',
     verificationCode: 'TOKEN',
@@ -130,6 +131,115 @@ describe('mobile stream gate', () => {
         matchEndedAt: null,
       },
       data: { mobileStreamEvidence: { streams: [{ ...first, videoId: '202' }, second] } },
+    });
+  });
+});
+
+describe('quick setup stream verification', () => {
+  function quick() {
+    const fixture = setup();
+    fixture.room.mobileMatchdayV2 = true;
+    fixture.room.match.status = 'ROOM_ACTIVE';
+    return fixture;
+  }
+
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('polls opted-in pregame rooms without a client and shares strict observations with viewers', async () => {
+    const { gate, matchRoom, room, validation } = quick();
+    matchRoom.findMany.mockResolvedValue([room, { ...room, id: 'other' }]);
+    await Promise.all([gate.monitorQuickSetupStreams(), gate.monitorQuickSetupStreams()]);
+    expect(matchRoom.findMany).toHaveBeenCalledTimes(1);
+    expect(matchRoom.findMany.mock.calls[0][0]).toMatchObject({
+      where: {
+        mobileMatchdayV2: true, matchStartedAt: null, matchEndedAt: null,
+        NOT: { mobileLobbyConfirmedP1: true, mobileLobbyConfirmedP2: true },
+      },
+      take: 8,
+    });
+    expect(matchRoom.updateMany).toHaveBeenCalledTimes(2);
+    await expect(gate.probeByRoomCode('ROOM', null)).resolves.toMatchObject({
+      verificationCode: '', liveCount: 2, streamTitleTokenValid: true,
+    });
+    expect(validation.isYouTubeChannelLive).toHaveBeenCalledWith(second.subject, true, expect.any(AbortSignal));
+    expect(validation.isYouTubeChannelLive).toHaveBeenCalledTimes(1);
+    expect(validation.isTwitchUserLive).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a linked participant to opt in before going live', async () => {
+    const { gate, validation, matchRoom } = quick();
+    await expect(gate.activateStream('ROOM', 'p1', 'TWITCH')).resolves.toMatchObject({
+      activated: true, subject: first.subject,
+    });
+    expect(validation.isTwitchUserLive).not.toHaveBeenCalled();
+    expect(matchRoom.updateMany.mock.calls[0][0].data).toMatchObject({
+      player1StreamSubject: first.subject, streamLastProbeAt: null,
+    });
+  });
+
+  it('always rechecks at kickoff and replaces a cached live observation with offline', async () => {
+    const { gate, room, validation, matchRoom } = quick();
+    room.player2StreamActivatedAt = null;
+    await gate.monitorQuickSetupStreams();
+    validation.isTwitchUserLive.mockResolvedValue({ isLive: false });
+    await expect(gate.assertMobileKickoffAllowed('ROOM')).rejects.toMatchObject({
+      response: { code: 'STREAM_NOT_LIVE' },
+    });
+    const snapshot = await gate.probeByRoomCode('ROOM');
+    expect(snapshot.providerError).toBeFalsy();
+    expect(snapshot.liveCount).toBe(0);
+    expect(matchRoom.updateMany.mock.calls[1][0].data).toMatchObject({
+      streamFeaturedTwitchLogin: null, streamGateLiveSince: null, streamGateConsecutiveLive: 0,
+    });
+    expect(validation.isTwitchUserLive).toHaveBeenCalledTimes(2);
+    expect(validation.isYouTubeChannelLive).not.toHaveBeenCalled();
+  });
+
+  it('times out hung providers, aborts I/O and retries after the cache expires', async () => {
+    jest.useFakeTimers();
+    const { gate, validation } = quick();
+    validation.isTwitchUserLive.mockImplementationOnce(() => new Promise(() => {}));
+    validation.isYouTubeChannelLive.mockRejectedValueOnce(new Error('provider down'));
+    const probe = gate.probeByRoomCode('ROOM');
+    await jest.advanceTimersByTimeAsync(7_000);
+    await expect(probe).resolves.toMatchObject({ providerError: true, atLeastOneLive: false });
+    expect(validation.isTwitchUserLive.mock.calls[0][1].aborted).toBe(true);
+    await jest.advanceTimersByTimeAsync(3_000);
+    await expect(gate.probeByRoomCode('ROOM')).resolves.toMatchObject({ liveCount: 2 });
+  });
+
+  it('does not join an in-flight background check at kickoff or cache its late live result', async () => {
+    const { gate, room, validation } = quick();
+    room.player2StreamActivatedAt = null;
+    let finish!: (value: { isLive: boolean; streamId: string }) => void;
+    validation.isTwitchUserLive.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ isLive: false });
+    const background = gate.monitorQuickSetupStreams();
+    await Promise.resolve();
+    await expect(gate.assertMobileKickoffAllowed('ROOM')).rejects.toMatchObject({
+      response: { code: 'STREAM_NOT_LIVE' },
+    });
+    finish({ isLive: true, streamId: '101' });
+    await background;
+    await expect(gate.probeByRoomCode('ROOM')).resolves.toMatchObject({ liveCount: 0 });
+    expect(validation.isTwitchUserLive).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts one verified participant even when another provider is unavailable', async () => {
+    const { gate, validation } = quick();
+    validation.isYouTubeChannelLive.mockResolvedValue({ isLive: false, providerError: true });
+    await expect(gate.assertMobileKickoffAllowed('ROOM')).resolves.toMatchObject({ streams: [first] });
+    validation.isTwitchUserLive.mockRejectedValue(new Error('unavailable'));
+    await expect(gate.assertMobileKickoffAllowed('ROOM')).rejects.toMatchObject({
+      response: { code: 'STREAM_PROVIDER_ERROR' },
+    });
+  });
+
+  it('reports provider failure when the keyless channel and feed are unreachable', async () => {
+    const service = new StreamValidationService({} as never, { get: () => 'keyless' } as never);
+    Object.assign(service, { youtubeFetchPublicResponse: async () => null });
+    await expect(service.isYouTubeChannelLive('UCbob', true)).resolves.toMatchObject({
+      isLive: false, providerError: true,
     });
   });
 });

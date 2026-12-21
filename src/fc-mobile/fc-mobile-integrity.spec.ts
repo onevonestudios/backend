@@ -4,6 +4,18 @@ import { approval, mobileFixture } from './fc-mobile-integrity.fixture';
 const end = new Date('2026-12-15T23:00:00Z');
 
 describe('FC Mobile settlement integrity', () => {
+  it('blocks missing live evidence and never rewards private footage, even on override', () => {
+    const dm = mobileFixture();
+    const room = dm.match.matchRoom!;
+    room.review = approval;
+    dm.match.result!.confirmedBy = 'admin';
+    dm.match.result!.status = 'ADMIN_OVERRIDE';
+    room.mobileEvidenceMode = 'LIVE_STREAM';
+    expect(checkOutcome(dm)).toBe('HUMAN_REVIEW_REQUIRED');
+    room.mobileEvidenceMode = 'PRIVATE_RECORDING';
+    expect(checkOutcome(dm)).toBe('VOID');
+  });
+
   it('blocks missing results, unfinished matches and inconsistent confirmations', () => {
     const dm = mobileFixture();
     const room = dm.match.matchRoom!;

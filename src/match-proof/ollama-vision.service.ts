@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import axios from 'axios';
 import { Ollama } from 'ollama';
 import sharp from 'sharp';
 import { ConfigService } from '../config/config.service';
@@ -117,6 +118,34 @@ export class OllamaVisionService {
 
   isConfigured(): boolean {
     return this.ollama !== null;
+  }
+
+  // Private recordings never use provider fallback, SDK redirects or environment
+  // proxies. Provision the loopback daemon offline (OLLAMA_NO_CLOUD=1).
+  async reviewPrivateFrames(prompt: string, frames: Buffer[]) {
+    const url = new URL(this.configService.get('VOD_SCORE_OLLAMA_BASE_URL'));
+    if (
+      !this.configService.get('VOD_SCORE_AGENT_ENABLED') ||
+      !['auto', 'ollama'].includes(this.configService.get('VOD_SCORE_AGENT_PROVIDER')) ||
+      !['http://localhost:11434/', 'http://127.0.0.1:11434/'].includes(url.href) ||
+      !/^[\w.-]+(:[\w.-]+)?$/.test(this.model) || /cloud/i.test(this.model)
+    ) throw new Error('LOCAL_VISION_REQUIRED');
+
+    const { data } = await axios.post<{ message: { content: string } }>(
+      'http://127.0.0.1:11434/api/chat',
+      {
+        model: this.model,
+        stream: false,
+        format: 'json',
+        options: { temperature: 0, num_predict: 1800 },
+        messages: [{ role: 'user', content: prompt, images: frames.map(f => f.toString('base64')) }],
+      },
+      {
+        adapter: 'http', proxy: false, maxRedirects: 0,
+        signal: AbortSignal.timeout(90000), maxContentLength: 65536, maxBodyLength: 24000000,
+      },
+    );
+    return JSON.parse(data.message.content) as unknown;
   }
 
   async reviewMobileFrames(prompt: string, images: string[]) {

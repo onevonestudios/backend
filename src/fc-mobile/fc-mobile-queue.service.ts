@@ -99,6 +99,34 @@ export class FcMobileQueueService {
     return this.state(userId);
   }
 
+  // Queue acknowledgement removes the entry, not the player's right to resume.
+  async resume(userId: string, now = new Date()) {
+    const participant = {
+      OR: [{ player1Id: userId }, { player2Id: userId }],
+      mobileDailyMatch: { isNot: null },
+    };
+    const active = await this.prisma.matchRoom.findFirst({
+      where: {
+        match: { ...participant, status: { in: ACTIVE_MATCH_STATUSES } },
+        status: { in: [MatchRoomStatus.WAITING, MatchRoomStatus.ACTIVE] },
+        matchEndedAt: null,
+        OR: [{ matchStartedAt: { not: null } }, { expiresAt: { gt: now } }],
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { roomCode: true },
+    });
+    if (active) return { roomCode: active.roomCode, status: 'ACTIVE' };
+    const pending = await this.prisma.matchRoom.findFirst({
+      where: {
+        match: { ...participant, status: MatchStatus.PENDING_PROOF },
+        matchEndedAt: { not: null },
+      },
+      orderBy: { matchEndedAt: 'desc' },
+      select: { roomCode: true },
+    });
+    return { roomCode: pending?.roomCode ?? null, status: pending ? 'PENDING' : null };
+  }
+
   /** Heartbeat while searching. Also the only way a searcher learns they were paired if sockets drop. */
   async poll(userId: string, now: Date = new Date()): Promise<QueueState> {
     const entry = await this.prisma.mobileQueueEntry.findUnique({

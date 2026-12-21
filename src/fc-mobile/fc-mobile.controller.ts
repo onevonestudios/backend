@@ -253,6 +253,13 @@ export class FcMobileController {
     return response(await this.queue.retryRoom(user.id), 'Queue state');
   }
 
+  @Get('resume')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  async resume(@CurrentUser() user: { id: string }) {
+    return response(await this.queue.resume(user.id), 'Mobile room');
+  }
+
   @Get('queue')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')

@@ -24,6 +24,7 @@ export function mobileFixture(p1 = 2, p2 = 1): IntegrityMatch {
         dispute: null,
       },
       matchRoom: {
+        mobileEvidenceMode: null,
         mobileStreamEvidence: null,
         forfeitType: 'NONE',
         forfeitWinnerId: null,

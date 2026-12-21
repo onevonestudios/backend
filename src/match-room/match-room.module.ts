@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MatchRoomService } from './match-room.service';
 import { MobileLobbyModule } from './mobile-lobby.module';
+import { MobileLobbyController } from './mobile-lobby.controller';
 import { MatchRoomNudgeService } from './match-room-nudge.service';
 import { MatchRoomDisconnectService } from './match-room-disconnect.service';
 import { MatchRoomController } from './match-room.controller';
@@ -38,6 +39,7 @@ import { MatchRoomFeedbackModule } from '../match-room-feedback/match-room-feedb
     }),
   ],
   controllers: [
+    MobileLobbyController,
     MatchRoomController,
     MatchRoomOverlayController,
     StreamsPublicController,

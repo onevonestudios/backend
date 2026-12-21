@@ -1,3 +1,4 @@
+import { mobileRoomUrl } from './mobile-room-url';
 import {
   BadRequestException,
   ForbiddenException,
@@ -86,6 +87,7 @@ export class MatchRoomDisconnectService {
             id: true,
             player1Id: true,
             player2Id: true,
+            mobileDailyMatch: { select: { matchId: true } },
             league: { select: { name: true } },
           },
         },
@@ -176,7 +178,9 @@ export class MatchRoomDisconnectService {
         body: pastThreshold
           ? `Your opponent in ${room.match.league.name} reported a disconnect after ${minutesElapsed} minutes. The platform will derive the final score from VOD.`
           : `Your opponent in ${room.match.league.name} reported a disconnect after ${minutesElapsed} minutes. You'll be offered replay, reschedule, or manual review.`,
-        linkUrl: `${frontendUrl}/dashboard/match-room?matchId=${room.match.id}`,
+        linkUrl: room.match.mobileDailyMatch
+          ? mobileRoomUrl(roomCode)
+          : `${frontendUrl}/dashboard/match-room?matchId=${room.match.id}`,
         metadata: {
           matchId: room.match.id,
           roomCode,

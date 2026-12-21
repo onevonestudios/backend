@@ -55,6 +55,16 @@ describe('MatchRoomNudgeService.nudgeOpponent', () => {
     return { service, prisma, gateway, notifications };
   };
 
+  it('links mobile nudges to the paired room on the mobile frontend', async () => {
+    const room = buildRoom();
+    Object.assign(room.match, { mobileDailyMatch: { matchId: room.match.id } });
+    const { service, notifications } = makeDeps({ room });
+    await service.nudgeOpponent('abc123', senderId);
+    expect(notifications.create).toHaveBeenCalledWith(
+      expect.objectContaining({ linkUrl: expect.stringMatching(/\/match\/ABC123$/) }),
+    );
+  });
+
   it('creates a notification and reports `notification_only` when the opponent is fully offline', async () => {
     const { service, notifications, gateway } = makeDeps();
 

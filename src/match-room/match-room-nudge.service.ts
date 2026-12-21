@@ -1,3 +1,4 @@
+import { mobileRoomUrl } from './mobile-room-url';
 import {
   Injectable,
   Logger,
@@ -79,6 +80,7 @@ export class MatchRoomNudgeService {
             player1Id: true,
             player2Id: true,
             status: true,
+            mobileDailyMatch: { select: { matchId: true } },
             league: { select: { name: true } },
             player1: {
               select: { profile: { select: { displayName: true } } },
@@ -144,7 +146,9 @@ export class MatchRoomNudgeService {
         : match.player2.profile?.displayName) ?? 'Your opponent';
 
     const frontendUrl = this.configService.app?.frontendUrl ?? '';
-    const linkUrl = `${frontendUrl}/dashboard/match-room?matchId=${match.id}`;
+    const linkUrl = match.mobileDailyMatch
+      ? mobileRoomUrl(room.roomCode)
+      : `${frontendUrl}/dashboard/match-room?matchId=${match.id}`;
 
     try {
       await this.notifications.create({

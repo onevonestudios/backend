@@ -1738,6 +1738,11 @@ model AuditLog {
 
 // ─── Anti-Cheat System Models ────────────────────────────────────────────────
 
+enum MobileEvidenceMode {
+  LIVE_STREAM
+  PRIVATE_RECORDING
+}
+
 model MatchRoom {
   id              String          @id @default(cuid())
   matchId         String          @unique
@@ -1772,6 +1777,8 @@ model MatchRoom {
   player1KitColor             String?
   player2KitColor             String?
   mobileLobbyRevision         Int     @default(0)
+  mobileMatchdayV2            Boolean @default(false)
+  mobileEvidenceMode          MobileEvidenceMode?
   mobileLobbyConfirmedP1      Boolean @default(false)
   mobileLobbyConfirmedP2      Boolean @default(false)
   mobileStreamEvidence        Json?
@@ -2618,4 +2625,53 @@ model PilotApplication {
 
   @@index([createdAt])
   @@map("pilot_applications")
+}
+
+model MobilePracticeSession {
+  evidenceMode MobileEvidenceMode @default(PRIVATE_RECORDING)
+  id              String   @id @default(cuid())
+  createdAt       DateTime @default(now())
+  expiresAt       DateTime
+  playerAId       String
+  playerBId       String?
+  nameA           String?
+  nameB           String?
+  consentA        Boolean  @default(false)
+  consentB        Boolean  @default(false)
+  recorderId      String?
+  challenge       String?
+  invite          String?
+  readyA          Boolean  @default(false)
+  readyB          Boolean  @default(false)
+  startedAt       DateTime?
+  endedAt         DateTime?
+  reportA         Json?
+  reportB         Json?
+  uploadId        String?
+  uploadedBytes   Int      @default(0)
+  totalBytes      Int      @default(0)
+  submittedAt     DateTime?
+  dismissedA      Boolean  @default(false)
+  dismissedB      Boolean  @default(false)
+  sha256          String?
+  duplicate       Boolean  @default(false)
+  analysis        Json?
+  labels          MobilePracticeLabel[]
+
+  @@index([playerAId, expiresAt])
+  @@index([playerBId, expiresAt])
+  @@index([expiresAt])
+  @@index([sha256])
+  @@map("mobile_practice_sessions")
+}
+
+model MobilePracticeLabel {
+  sessionId  String
+  reviewerId String
+  verdict    String
+  createdAt  DateTime @default(now())
+  session    MobilePracticeSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, reviewerId])
+  @@map("mobile_practice_labels")
 }

@@ -34,8 +34,8 @@ describe('MatchRoomService — joinRoom opponent nudge', () => {
 
   const deps = () => {
     const prisma: any = {
-      matchRoom: { findUnique: jest.fn(), update: jest.fn() },
-      match: { update: jest.fn() },
+      matchRoom: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
+      match: { update: jest.fn(), findUnique: jest.fn() },
     };
     const gateway: any = {
       emitToRoom: jest.fn(),
@@ -72,6 +72,42 @@ describe('MatchRoomService — joinRoom opponent nudge', () => {
     return { service, prisma, gateway, eventEmitter, analytics, notifications };
   };
 
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['true', true, true],
+    ['false', true, false],
+    ['true', false, false],
+  ] as const)('pins quick setup on creation (flag=%s, mobile=%s)', async (flag, mobile, expected) => {
+    jest.replaceProperty(process, 'env', { ...process.env, FC_MOBILE_MATCHDAY_V2: flag });
+    const { service, prisma } = deps();
+    prisma.match.findUnique.mockResolvedValue({
+      ...baseRoom().match, scheduledDate: new Date(), mobileDailyMatch: mobile ? { matchId } : null,
+    });
+    prisma.matchRoom.create.mockResolvedValue(baseRoom());
+    await service.createRoom(matchId);
+    expect(prisma.matchRoom.create.mock.calls[0][0].data.mobileMatchdayV2).toBe(expected);
+    prisma.matchRoom.findUnique.mockResolvedValue(baseRoom({ mobileMatchdayV2: !expected }));
+    await service.createRoom(matchId);
+    expect(prisma.matchRoom.create).toHaveBeenCalledTimes(1);
+    expect(prisma.matchRoom.update).not.toHaveBeenCalled();
+  });
+
+  it('activates once if both v2 first visits initially saw an empty room', async () => {
+    const { service, prisma, gateway } = deps();
+    const empty = baseRoom({ mobileMatchdayV2: true, playerAJoinedAt: null });
+    const joined = { ...empty, playerAJoinedAt: new Date(), playerBJoinedAt: new Date() };
+    prisma.$transaction = jest.fn(run => run(prisma));
+    prisma.matchRoom.findUnique.mockResolvedValue(empty);
+    prisma.matchRoom.updateMany = jest.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
+    prisma.matchRoom.findUniqueOrThrow = jest.fn().mockResolvedValue(joined);
+    prisma.matchRoom.update.mockResolvedValue({ ...joined, status: 'ACTIVE' });
+    await expect(service.joinRoom(roomCode, p2)).resolves.toMatchObject({ bothReady: true });
+    await expect(service.joinRoom(roomCode, p2)).resolves.toMatchObject({ alreadyJoined: true });
+    expect(prisma.match.update).toHaveBeenCalledTimes(1);
+    expect(gateway.emitToRoom).toHaveBeenCalledTimes(2);
+  });
+
   it('when second join completes, creates MATCH_ROOM_OPPONENT_JOINED for opponent not in the match socket room', async () => {
     const { service, prisma, gateway, eventEmitter, notifications } = deps();
     prisma.matchRoom.findUnique.mockResolvedValue(baseRoom());
@@ -103,7 +139,9 @@ describe('MatchRoomService — joinRoom opponent nudge', () => {
   });
 
   it('sets and broadcasts the FC Mobile stream deadline on the second join', async () => {
-    const { service, prisma, gateway } = deps();
+    jest.replaceProperty(process, 'env', { ...process.env, MOBILE_FRONTEND_URL: 'https://mobile.test/' });
+    const { service, prisma, gateway, notifications } = deps();
+    gateway.isUserInMatchSocketRoom.mockResolvedValue(false);
     const room = baseRoom();
     room.match.mobileDailyMatch = { matchId };
     prisma.matchRoom.findUnique.mockResolvedValue(room);
@@ -113,6 +151,9 @@ describe('MatchRoomService — joinRoom opponent nudge', () => {
 
     const { streamSetupDeadlineAt } = prisma.matchRoom.update.mock.calls[0][0].data;
     expect(streamSetupDeadlineAt.getTime()).toBeGreaterThan(beforeJoin);
+    expect(notifications.create).toHaveBeenCalledWith(expect.objectContaining({
+      linkUrl: 'https://mobile.test/match/ROOM12',
+    }));
     expect(gateway.emitToRoom).toHaveBeenCalledWith(roomCode, 'room:both-ready', {
       roomCode,
       matchId,
@@ -223,6 +264,17 @@ describe('MatchRoomService — startMatch', () => {
     return { service, prisma, streamGate, probe, snapshot };
   };
 
+  it('blocks manual start and separate presentation on pinned quick rooms', async () => {
+    const { service, prisma, streamGate } = deps();
+    prisma.matchRoom.findUnique.mockResolvedValue(activeRoom({ mobileMatchdayV2: true }));
+    await expect(service.startMatch(roomCode, p1, 2)).rejects.toThrow(/automatically/);
+    await expect(service.setStreamPresentationForRoom(roomCode, p1, {
+      side: 'HOME', kitColor: 'Red', mobileLobbyRevision: 2,
+    })).rejects.toThrow(/ready/);
+    expect(streamGate.assertKickoffAllowed).not.toHaveBeenCalled();
+    expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
+  });
+
   it('requires home/away and jersey colour before kickoff', async () => {
     const { service, prisma, streamGate } = deps();
     prisma.matchRoom.findUnique.mockResolvedValue(
@@ -291,6 +343,7 @@ describe('MatchRoomService — startMatch', () => {
     expect(prisma.matchRoom.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: 'room-id-1', matchStartedAt: null, mobileLobbyRevision: 2 }),
       data: { matchStartedAt: expect.any(Date), kickoffStreamTitleHadToken: true,
+        mobileEvidenceMode: 'LIVE_STREAM',
         mobileStreamEvidence: { streams, gaps: [], startedAt: expect.any(String) } },
     });
   });

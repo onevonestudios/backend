@@ -30,6 +30,7 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
     const prisma: any = {
       matchRoom: {
         findMany: jest.fn(),
+        findUnique: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       match: {
@@ -73,11 +74,68 @@ describe('MatchRoomService.autoStartReadyRooms', () => {
       notifications,
       matchRoomFeedbackService,
     );
-    return { service, prisma, gateway, streamGate, eventEmitter };
+    return { service, prisma, gateway, streamGate, eventEmitter, notifications };
   };
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  const quickRoom = () => makeRoom({
+    mobileMatchdayV2: true,
+    match: { id: matchId, player1Id: 'p1', player2Id: 'p2' },
+    playerBJoinedAt: new Date(),
+    player1StreamActivatedAt: new Date(),
+    player1StreamSubject: 'player',
+    player1StreamPlatform: 'TWITCH',
+    player2StreamActivatedAt: null,
+  });
+
+  it('retries a bounded batch immediately, committing once across a worker/ready race', async () => {
+    const { service, prisma, streamGate, gateway, notifications } = deps();
+    const room = quickRoom();
+    prisma.matchRoom.findMany.mockResolvedValue([{ roomCode }]);
+    prisma.matchRoom.findUnique.mockResolvedValue(room);
+    prisma.matchRoom.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    await Promise.all([service.retryQuickKickoffs(), service.tryQuickKickoff(roomCode)]);
+    expect(prisma.matchRoom.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ mobileMatchdayV2: true, mobileLobbyConfirmedP1: true, mobileLobbyConfirmedP2: true }),
+      take: 8,
+    }));
+    expect(streamGate.assertMobileKickoffAllowed).toHaveBeenCalledTimes(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    // Another replica can still race and lose the database comparison.
+    await service.tryQuickKickoff(roomCode);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.matchRoom.updateMany.mock.calls[0][0].where).toMatchObject({
+      matchStartedAt: null, status: 'ACTIVE', mobileMatchdayV2: true, mobileLobbyRevision: 2,
+      playerAJoinedAt: room.playerAJoinedAt, playerBJoinedAt: room.playerBJoinedAt,
+      player1Side: 'HOME', player2Side: 'AWAY', player1KitColor: 'Blue', player2KitColor: 'Red',
+      player1StreamActivatedAt: room.player1StreamActivatedAt, player2StreamActivatedAt: null,
+      player1StreamSubject: 'player', player1StreamPlatform: 'TWITCH',
+    });
+    expect(prisma.match.update).toHaveBeenCalledTimes(1);
+    expect(gateway.emitToRoom).toHaveBeenCalledTimes(1);
+    expect(notifications.create.mock.calls.map(([notice]) => notice.userId)).toEqual(['p1', 'p2']);
+  });
+
+  it.each([{ mobileMatchdayV2: false }, { playerAJoinedAt: null }, { mobileLobbyConfirmedP2: false },
+    { player1KitColor: ' ' }, { player2Side: 'HOME' }])('does not probe an ineligible quick room %j', async override => {
+    const { service, prisma, streamGate } = deps();
+    prisma.matchRoom.findUnique.mockResolvedValue({ ...quickRoom(), ...override });
+    await service.tryQuickKickoff(roomCode);
+    expect(streamGate.assertMobileKickoffAllowed).not.toHaveBeenCalled();
+    expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to console kickoff on a failed or empty mobile probe', async () => {
+    const { service, prisma, streamGate } = deps();
+    prisma.matchRoom.findUnique.mockResolvedValue(quickRoom());
+    streamGate.assertMobileKickoffAllowed.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ streams: [] }).mockResolvedValueOnce(null);
+    for (let i = 0; i < 3; i++) await service.tryQuickKickoff(roomCode);
+    expect(streamGate.assertKickoffAllowed).not.toHaveBeenCalled();
+    expect(prisma.matchRoom.updateMany).not.toHaveBeenCalled();
   });
 
   it('auto-starts an eligible room after the 3-minute ready delay', async () => {

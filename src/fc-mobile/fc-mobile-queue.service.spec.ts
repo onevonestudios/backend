@@ -134,6 +134,27 @@ function createHarness() {
 describe('FcMobileQueueService', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  it('restores a participant’s active daily room before pending results', async () => {
+    const { service, prisma } = createHarness();
+    const findFirst = jest.fn().mockResolvedValue({ roomCode: 'ACTIVE' });
+    Object.assign(prisma, { matchRoom: { findFirst } });
+    expect(await service.resume('u1', NOW)).toEqual({ roomCode: 'ACTIVE', status: 'ACTIVE' });
+    expect(findFirst).toHaveBeenCalledTimes(1);
+    expect(findFirst.mock.calls[0][0].where.match).toMatchObject({
+      OR: [{ player1Id: 'u1' }, { player2Id: 'u1' }],
+      mobileDailyMatch: { isNot: null },
+    });
+  });
+
+  it('returns a pending link or no destination without requeueing', async () => {
+    const { service, prisma } = createHarness();
+    const findFirst = jest.fn().mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ roomCode: 'PAST' }).mockResolvedValue(null);
+    Object.assign(prisma, { matchRoom: { findFirst } });
+    expect(await service.resume('u2')).toEqual({ roomCode: 'PAST', status: 'PENDING' });
+    expect(await service.resume('u2')).toEqual({ roomCode: null, status: null });
+  });
+
   it('waits in the queue when nobody else is searching', async () => {
     const { service, matches } = createHarness();
     await expect(service.join('u1', NOW)).resolves.toMatchObject({

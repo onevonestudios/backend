@@ -45,6 +45,8 @@ import { CoinsModule } from './coins/coins.module';
 import { VasModule } from './vas/vas.module';
 import { TriviaModule } from './trivia/trivia.module';
 import { FcMobileModule } from './fc-mobile/fc-mobile.module';
+import { MobilePracticeModule } from './mobile-practice/mobile-practice.module';
+import { MatchdayMetricsModule } from './matchday-metrics/matchday-metrics.module';
 import { AppController } from './app.controller';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { SentryModule } from '@sentry/nestjs/setup';
@@ -61,6 +63,8 @@ import { SentryGlobalFilter } from '@sentry/nestjs/setup';
     VasModule,
     TriviaModule,
     FcMobileModule,
+    MobilePracticeModule,
+    MatchdayMetricsModule,
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
     ListenersModule,

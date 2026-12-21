@@ -11,6 +11,7 @@ import { ApiBearerAuth, ApiBody, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { response } from '../common/utils/response.util';
+import { MatchRoomService } from './match-room.service';
 import {
   MobileLobbyService,
   type MobileLobbyCommand,
@@ -21,7 +22,10 @@ import {
 @UseGuards(JwtAuthGuard)
 @Controller('match-rooms/:roomCode/mobile-lobby')
 export class MobileLobbyController {
-  constructor(private readonly lobby: MobileLobbyService) {}
+  constructor(
+    private readonly lobby: MobileLobbyService,
+    private readonly rooms: MatchRoomService,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
@@ -41,11 +45,13 @@ export class MobileLobbyController {
       properties: {
         action: {
           type: 'string',
-          enum: ['claim', 'takeover', 'share', 'confirm', 'release'],
+          enum: ['claim', 'takeover', 'share', 'confirm', 'release', 'ready'],
         },
         revision: { type: 'integer', minimum: 0 },
         code: { type: 'string', maxLength: 128 },
         url: { type: 'string', maxLength: 2048 },
+        side: { type: 'string', enum: ['HOME', 'AWAY'] },
+        kitColor: { type: 'string', minLength: 1, maxLength: 64 },
       },
     },
   })
@@ -54,9 +60,10 @@ export class MobileLobbyController {
     @CurrentUser() user: { id: string },
     @Body() command: MobileLobbyCommand,
   ) {
-    return response(
-      await this.lobby.update(roomCode, user.id, command),
-      'Mobile lobby updated',
-    );
+    const lobby = await this.lobby.update(roomCode, user.id, command);
+    if (command.action === 'ready' && lobby.confirmedPlayer1 && lobby.confirmedPlayer2) {
+      await this.rooms.tryQuickKickoff(roomCode);
+    }
+    return response(lobby, 'Mobile lobby updated');
   }
 }

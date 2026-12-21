@@ -58,6 +58,7 @@ import { RiskScoringModule } from '../risk-scoring/risk-scoring.module';
     VodScoreVisionService,
   ],
   exports: [
+    OllamaVisionService,
     MatchProofService,
     StreamValidationService,
     ProofTierService,

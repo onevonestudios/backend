@@ -13,16 +13,32 @@ import { PrismaService } from '../database/prisma.service';
 const CLAIM_MS = 5 * 60_000;
 const HOST_GRACE_MS = 60_000;
 const SETUP_GRACE_MS = 30 * 60_000;
-const commandSchema = z.strictObject({
+const invitationCommand = z.strictObject({
   action: z.enum(['claim', 'takeover', 'share', 'confirm', 'release']),
   revision: z.number().int().nonnegative(),
   code: z.string().trim().max(128).optional(),
   url: z.string().trim().max(2048).optional(),
 });
+const commandSchema = z.union([
+  invitationCommand,
+  z.strictObject({
+    action: z.literal('ready'),
+    revision: z.number().int().positive(),
+    side: z.enum(['HOME', 'AWAY']),
+    kitColor: z.string().trim().min(1).max(64).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+  }),
+]);
 export type MobileLobbyCommand = z.infer<typeof commandSchema>;
 
 const roomSelect = {
   id: true,
+  status: true,
+  mobileMatchdayV2: true,
+  streamSetupDeadlineAt: true,
+  playerAJoinedAt: true,
+  playerBJoinedAt: true,
+  player1Side: true,
+  player2Side: true,
   matchStartedAt: true,
   mobileLobbyRevision: true,
   mobileLobbyConfirmedP1: true,
@@ -162,6 +178,7 @@ export class MobileLobbyService {
     if (!parsed.success) throw new BadRequestException('Invalid lobby command');
     const command = parsed.data;
     if (
+      command.action !== 'ready' &&
       command.action !== 'share' &&
       (command.code !== undefined || command.url !== undefined)
     ) {
@@ -218,7 +235,29 @@ export class MobileLobbyService {
     command: MobileLobbyCommand,
     now: Date,
   ): Promise<Prisma.MatchRoomUpdateInput> {
+    if (command.action === 'ready') {
+      if (!room.mobileMatchdayV2)
+        throw new BadRequestException('Quick setup is not enabled for this room');
+      if (!room.streamSetupDeadlineAt || room.streamSetupDeadlineAt <= now)
+        throw new ConflictException('Stream setup time has expired');
+      if (room.status !== 'ACTIVE' || room.match.status !== 'ROOM_ACTIVE' ||
+          !room.playerAJoinedAt || !room.playerBJoinedAt) {
+        throw new ConflictException('Both players must join before readying up');
+      }
+      if (!current.code && !current.url)
+        throw new ConflictException('No invitation to confirm');
+      const isP1 = room.match.player1Id === userId;
+      if (command.side === (isP1 ? room.player2Side : room.player1Side))
+        throw new ConflictException('That side is already taken by your opponent');
+      // This command explicitly reconfirms the caller's new presentation.
+      // Kickoff compares both presentations again after the stream probe.
+      return isP1
+        ? { player1Side: command.side, player1KitColor: command.kitColor, mobileLobbyConfirmedP1: true }
+        : { player2Side: command.side, player2KitColor: command.kitColor, mobileLobbyConfirmedP2: true };
+    }
     if (command.action === 'confirm') {
+      if (room.mobileMatchdayV2)
+        throw new BadRequestException('Confirm your invitation, side and kit together');
       if (!current.code && !current.url)
         throw new ConflictException('No invitation to confirm');
       // Acknowledgements belong to the same revision, including retries.
